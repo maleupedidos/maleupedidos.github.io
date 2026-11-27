@@ -3435,6 +3435,10 @@ function _claveCombo(e,lug){
   /* Normalizado igual que en `_lugares`: si no, un cliente SIN teléfono con el
      lote tipeado distinto se seguía partiendo en dos por el mismo motivo. */
   var clienteId=tel||(nombre+'|'+_normLugar((L.l||'')+' '+(L.sb||'')));
+  /* (912) UNA VENTA = UNA ENTREGA: la base manda `vk` (el primer pedido de su venta) cuando la venta tiene más de un
+     pedido: misma fecha y mismo teléfono, nombre o CASA. La misma casa con otro teléfono (los Panelo, los Ustariz) es
+     una sola parada. Si el mismo teléfono va a dos lugares, el lote de abajo los sigue separando. */
+  if(e.vk)clienteId='vk|'+e.vk;
   var k=clienteId+'|'+dia;
   if(tel&&L.varios)k+='|'+_normLugar((L.sb||'')+' '+(L.l||''));
   return k;
@@ -9769,8 +9773,65 @@ function rutPreguntarAyer(quien,cb){
   document.getElementById('rutAyerNo').onclick=function(){fin(null);};
 }
 
+/* (912) UNA VENTA = UNA ENTREGA. Los otros pedidos SIN ENTREGAR de la misma venta (`vk` de la base) y el mismo día que
+   quedaron en otra tarjeta (el mismo teléfono en dos lugares). Uno separado a mano («solo») no trae `vk`: ya no es de la venta. */
+function _rutHermanosVenta(e){
+  if(!e||!e.vk||e.h==='Red')return [];
+  var dia=e.fe||e.de||'', k=eKey(e);
+  return (entregas||[]).filter(function(x){ return x&&x.vk===e.vk&&eKey(x)!==k&&(x.fe||x.de||'')===dia&&!isEntregado(x); });
+}
+/* «¿Entregás los dos?» (Tadeo 27/11). Por defecto, los dos: es el botón lleno. La respuesta ES la confirmación. */
+function rutPreguntarLosDos(e,herm,cb){
+  var v=document.getElementById('rutLosDosOv');if(v)v.remove();
+  var n=herm.length+1, esc=function(s){return String(s==null?'':s).replace(/[<>&"]/g,'');};
+  var tit=n===2?'¿Entregás los dos?':'¿Entregás los '+n+'?';
+  var nums=herm.map(function(x){return '#'+esc(x.id);}).join(' + ');
+  var bt='flex:1;font-family:inherit;border-radius:12px;padding:12px 10px;cursor:pointer;min-height:52px;font-size:15px;font-weight:800;';
+  var ov=document.createElement('div');
+  ov.id='rutLosDosOv';
+  ov.setAttribute('style','position:fixed;inset:0;z-index:2147483000;background:rgba(59,35,20,.55);display:flex;align-items:center;justify-content:center;padding:16px');
+  ov.innerHTML='<div role="dialog" aria-modal="true" style="background:#FBF6EF;border-radius:16px;max-width:400px;width:100%;padding:20px;box-shadow:0 12px 40px rgba(0,0,0,.3)">'
+    +'<div style="font-size:17px;font-weight:800;color:#3B2314">'+tit+'</div>'
+    +'<div style="font-size:14px;color:#6B5A4C;margin-top:4px">'+esc(String(e.c||'').trim())+' también tiene '+nums+' para hoy. Es la misma venta.</div>'
+    +'<div style="display:flex;gap:10px;margin-top:16px">'
+    +'<button type="button" id="rutLosDosSolo" style="'+bt+'background:#fff;color:#3B2314;border:1.5px solid #C9B8A8">Solo este</button>'
+    +'<button type="button" id="rutLosDosSi" style="'+bt+'background:#3B2314;color:#fff;border:0">'+(n===2?'Los dos':'Los '+n)+'</button></div>'
+    +'<button type="button" id="rutLosDosNo" style="display:block;width:100%;font-family:inherit;background:none;border:0;color:#6B5A4C;font-size:14px;font-weight:700;padding:14px 0 2px;cursor:pointer;min-height:44px">Volver</button>'
+    +'</div>';
+  document.body.appendChild(ov);
+  var fin=function(x){ ov.remove(); if(x!==null)cb(x); };
+  document.getElementById('rutLosDosSi').onclick=function(){fin(true);};
+  document.getElementById('rutLosDosSolo').onclick=function(){fin(false);};
+  document.getElementById('rutLosDosNo').onclick=function(){fin(null);};
+  try{document.getElementById('rutLosDosSi').focus();}catch(_){}
+}
+function _rutEntregarJuntos(set){
+  var fin=function(ay,dep){
+    set.forEach(function(p){_entregarCore(p,ay,dep);});
+    saveLocal();processSyncQueue();if(navigator.vibrate)navigator.vibrate(50);
+    showToast('Entregado a '+String(set[0].c||'').split(' ')[0]+(set.length>1?' ('+set.length+' pedidos)':''));
+    rutRender();
+  };
+  if(_rutFrzPregunta(set)){
+    rutPreguntarFreezer(set,function(dep){
+      if(_rutAyerAplica(set)){ rutPreguntarAyer(set[0]&&set[0].c,function(ay){ fin(ay,dep); }); return; }
+      fin(undefined,dep);
+    });
+    return;
+  }
+  if(_rutAyerAplica(set)){ rutPreguntarAyer(set[0]&&set[0].c,function(ay){ fin(ay); }); return; }
+  fin();
+}
+
 /* ── CONFIRMAR ENTREGADO ── */
-function confirmarEntregado(key){
+function confirmarEntregado(key,_soloEste){
+  if(!_esCombo(key)&&!_soloEste){
+    var _e0=findByKey(key), _hv=_rutHermanosVenta(_e0);
+    if(_hv.length){
+      rutPreguntarLosDos(_e0,_hv,function(todos){ _rutEntregarJuntos(todos?[_e0].concat(_hv):[_e0]); });
+      return;
+    }
+  }
   /* (717) Entre las 00:00 y las 05:59 con el pedido de ayer: el cartel pregunta el día (y eso confirma la entrega). */
   var _pAy=_esCombo(key)?_pedidosDelCombo(key):[findByKey(key)];
   /* (735) A quien tiene otro freezer: la pregunta del freezer ES la confirmación (un toque elige y entrega). */

@@ -120,12 +120,12 @@ const STUB = `
     const lun = await abrir('2026-09-14');
     chk('cada día es un botón y abre su detalle', /^Lunes 14\/9/.test(lun), lun);
     chk('dice que no hubo entregas', /No hubo entregas este día/.test(lun), lun);
-    chk('"Quedó sin marcar entregado · 1 pedido · $97.600" con Carolina y "ya cobrado"', /Quedó sin marcar entregado · 1 pedido · \$97\.600/.test(lun) && /· Carolina Prueba Pilara · #\d+ \$97\.600 ya cobrado/.test(lun), lun);
+    chk('"Quedó sin marcar entregado · 1 entrega · $97.600" con Carolina y "ya cobrado"', /Quedó sin marcar entregado · 1 entrega · \$97\.600/.test(lun) && /· Carolina Prueba Pilara · #\d+ \$97\.600 ya cobrado/.test(lun), lun);
 
     console.log('\n-- martes 15: quiénes fueron --');
     const cMar = await cuadro('2026-09-15');
     const mar = await abrir('2026-09-15');
-    const nMar = Number(((cMar || '').match(/mar 15 (\d+)/) || [])[1]);
+    const nMar = Number(((cMar || '').match(/mar\D{0,3} 15 (\d+)/) || [])[1]);
     chk('el cuadrado y el detalle dicen lo mismo (' + nMar + ' entregas)', nMar > 0 && new RegExp('Entregas ' + nMar + ' Vendido \\$106\\.400').test(mar), { cMar, mar });
     chk('margen bruto del día con su %: $106.400 − $75.000 = $31.400 (30%)', /Margen bruto \$31\.400 30%/.test(mar), mar);
     chk('ticket promedio: $106.400 / 3 = $35.467', /Ticket promedio \$35\.467/.test(mar), mar);
@@ -147,11 +147,11 @@ const STUB = `
     console.log('\n-- hoy miércoles 16 --');
     const mie = await abrir('2026-09-16');
     chk('Beto entregado y sin cobrar', /Entregas 1 Vendido \$17\.000/.test(mie) && /1 Beto Prueba Home · #\d+ \$17\.000 sin cobrar/.test(mie), mie);
-    chk('"Falta entregar hoy" el club, sin decir cobrado', /Falta entregar hoy · 1 pedido · \$26\.000/.test(mie) && /Socio Club \(Champagnat\) Club Champagnat · #\d+ \$26\.000/.test(mie) && !/ya cobrado/.test(mie), mie);
+    chk('"Falta entregar hoy" el club, sin decir cobrado', /Falta entregar hoy · 1 entrega · \$26\.000/.test(mie) && /Socio Club \(Champagnat\) Club Champagnat · #\d+ \$26\.000/.test(mie) && !/ya cobrado/.test(mie), mie);
 
     console.log('\n-- viernes 18: lo que viene --');
     const vie = await abrir('2026-09-18');
-    chk('"Para entregar · 2 pedidos · $70.000" (el cancelado no aparece)', /Para entregar · 2 pedidos · \$70\.000/.test(vie) && !/Cancelado/.test(vie), vie);
+    chk('"Para entregar · 2 entregas · $70.000" (el cancelado no aparece)', /Para entregar · 2 entregas · \$70\.000/.test(vie) && !/Cancelado/.test(vie), vie);
     chk('Eli "ya cobrado"', /Eli Prueba Home · #\d+ \$20\.000 ya cobrado/.test(vie), vie);
     await ev(cli, `rtDiaVer('2026-09-18')`); await pausa(200);
     chk('tocar de nuevo el mismo día lo cierra', (await ev(cli, `document.querySelectorAll('#hRetail .rt-dd').length`)) === 0);

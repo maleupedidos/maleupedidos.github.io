@@ -16224,6 +16224,11 @@ function _ventaKey(p, tramo){
      "tadeo ustariz " / "Tadeo"). Es el criterio que ya usaba la tarjeta semanal
      de Estancias; las otras dos pantallas contaban por nombre y por eso podian
      dar distinto sobre los mismos pedidos. */
+  /* (912) UNA VENTA = UNA ENTREGA. La base manda `vk` (el primer pedido de su venta, misma regla que el aviso de venta:
+     misma fecha de entrega y mismo teléfono, nombre o casa) cuando la venta tiene más de un pedido. Le gana a la clave de
+     abajo, que partía a Pato de Bary (#2592 + #2602) porque un pedido sin entregar cae a la fecha en que se PIDIÓ.
+     El corte por viaje (`_ocasiones`, con `he`) sigue igual. */
+  if(p&&p.vk)return 'vk:'+p.vk+(tramo?('|'+tramo):'');
   var tel=String(p.tel||'').replace(/\D/g,''); if(tel.length>10)tel=tel.slice(-10);
   var cli=tel||String(p.c||'').toLowerCase().trim().replace(/\s+/g,' ');
   var dia=String(p.fe||p.f||'');
@@ -29404,8 +29409,8 @@ function _rtDiaDetHTML(s){
     var est='';
     if(pend)est=x.cob>=x.f?'<em class="ok">ya cobrado</em>':(x.cob>0?'<em>$'+f$(x.cob)+' cobrado</em>':'');
     else if(!x.red)est=x.cob>=x.f?'<em class="ok">cobrado</em>':'<em class="mal">sin cobrar'+(x.cob>0?' $'+f$(x.f-x.cob):'')+'</em>';
-    var nums=x.peds.length>1?' · '+x.peds.map(function(p){return '<button type="button" class="rt-dd-n" onclick="event.stopPropagation();'+abre(p)+'">#'+_rtEsc(p.n)+'</button>';}).join(' '):(x.peds.length?' · #'+_rtEsc(x.peds[0].n):'');
-    var sub=_rtEsc(x.canal)+(x.he?' · '+_rtEsc(x.he)+' h':'')+(x.n>1?' · '+x.n+' entregas':(x.peds.length>1?' · '+x.peds.length+' pedidos en un viaje':''))+nums;
+    var nums=x.peds.length>1?' · '+x.peds.map(function(p){return '<button type="button" class="rt-dd-n" onclick="event.stopPropagation();'+abre(p)+'">#'+_rtEsc(p.n)+'</button>';}).join(pend?' + ':' '):(x.peds.length?' · #'+_rtEsc(x.peds[0].n):'');
+    var sub=_rtEsc(x.canal)+(x.he?' · '+_rtEsc(x.he)+' h':'')+(x.n>1?' · '+x.n+' entregas':(x.peds.length>1&&!pend?' · '+x.peds.length+' pedidos en un viaje':''))+nums;
     var can=x.peds.length&&x.peds[0].n!=null&&x.peds[0].n!=='';
     return '<div class="rt-dd-f'+(can?' rt-dd-ok':'')+'"'+(can?' role="button" tabindex="0" onclick="'+abre(x.peds[0])+'" onkeydown="if(event.key===\'Enter\')this.click()"':'')+'>'
       +'<span class="rt-dd-o'+(pend?' pend':'')+'">'+(pend?'·':i)+'</span>'
@@ -29430,10 +29435,14 @@ function _rtDiaDetHTML(s){
   }
   if(falta.length){
     var pas=s<hoyIso;
-    var fl=falta.map(function(p){var x=fila([p],p.h==='Red');x.he='';return x;}).sort(function(a,b){return b.f-a.f;});
-    var ft=fl.reduce(function(a,x){return a+x.f;},0);
+    /* (912) Un renglón por VENTA, no por pedido (Tadeo 27/11, Pato de Bary #2592 + #2602: «esos 2 pedidos el sistema
+       debería tomarlo como 1 VENTA»). Agrupa con la misma clave que lo entregado de arriba. */
+    var GF={}, oF=[];
+    falta.forEach(function(p){var k=p.h==='Red'?'R|'+_redVentaKey(p,s):'V|'+_ventaKey(p);if(!GF[k]){GF[k]={peds:[],red:p.h==='Red'};oF.push(k);}GF[k].peds.push(p);});
+    var fl=oF.map(function(k){var x=fila(GF[k].peds,GF[k].red);x.he='';return x;}).sort(function(a,b){return b.f-a.f;});
+    var ft=fl.reduce(function(a,x){return a+x.f;},0), fp=falta.length;
     h+='<div class="rt-dd-t rt-dd-fa'+(pas?' pas':'')+'">'+(pas?'Quedó sin marcar entregado':(s===hoyIso?'Falta entregar hoy':'Para entregar'))
-      +' · '+fl.length+(fl.length===1?' pedido':' pedidos')+' · $'+f$(ft)+'</div>'
+      +' · '+fl.length+(fl.length===1?' entrega':' entregas')+(fp!==fl.length?' · '+fp+' pedidos':'')+' · $'+f$(ft)+'</div>'
       +fl.map(function(x,i){return renglon(x,i+1,true);}).join('')
       +'<div class="rt-dd-p">No suma a lo entregado hasta que se marque entregado.</div>';
   }else if(!filas.length&&s>hoyIso){
@@ -29577,7 +29586,7 @@ function _rtEntregas(peds){
   /* El viaje se corta por la HORA DE ENTREGA (memoria una-venta-es-una-entrega): la del pedido, la de su venta (los pedidos
      livianos no la traen) o la real (`hx`). Sin hora, todo el día es un viaje. */
   var M=_vpIdx(), home=[],otras=[],clubes=[],bolsas={};
-  var conHora=function(p){ var h=p.he||M.he[p.h+'|'+p.n]||p.hx||''; return h===p.he?p:{tel:p.tel,c:p.c,fe:p.fe,f:p.f,he:h}; };
+  var conHora=function(p){ var h=p.he||M.he[p.h+'|'+p.n]||p.hx||''; return h===p.he?p:{tel:p.tel,c:p.c,fe:p.fe,f:p.f,he:h,vk:p.vk}; };   /* (912) con su venta */
   (peds||[]).forEach(function(p){
     if(p.h==='Home'||p.h==='Pilar')(_rtEsHome(p)?home:otras).push(conHora(p));
     else if(p.h==='Clubes')clubes.push(conHora(p));
