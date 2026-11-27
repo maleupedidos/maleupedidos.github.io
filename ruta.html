@@ -3435,7 +3435,7 @@ function _claveCombo(e,lug){
   /* Normalizado igual que en `_lugares`: si no, un cliente SIN teléfono con el
      lote tipeado distinto se seguía partiendo en dos por el mismo motivo. */
   var clienteId=tel||(nombre+'|'+_normLugar((L.l||'')+' '+(L.sb||'')));
-  /* (912) UNA VENTA = UNA ENTREGA: la base manda `vk` (el primer pedido de su venta) cuando la venta tiene más de un
+  /* (913) UNA VENTA = UNA ENTREGA: la base manda `vk` (el primer pedido de su venta) cuando la venta tiene más de un
      pedido: misma fecha y mismo teléfono, nombre o CASA. La misma casa con otro teléfono (los Panelo, los Ustariz) es
      una sola parada. Si el mismo teléfono va a dos lugares, el lote de abajo los sigue separando. */
   if(e.vk)clienteId='vk|'+e.vk;
@@ -9773,7 +9773,7 @@ function rutPreguntarAyer(quien,cb){
   document.getElementById('rutAyerNo').onclick=function(){fin(null);};
 }
 
-/* (912) UNA VENTA = UNA ENTREGA. Los otros pedidos SIN ENTREGAR de la misma venta (`vk` de la base) y el mismo día que
+/* (913) UNA VENTA = UNA ENTREGA. Los otros pedidos SIN ENTREGAR de la misma venta (`vk` de la base) y el mismo día que
    quedaron en otra tarjeta (el mismo teléfono en dos lugares). Uno separado a mano («solo») no trae `vk`: ya no es de la venta. */
 function _rutHermanosVenta(e){
   if(!e||!e.vk||e.h==='Red')return [];
@@ -16981,6 +16981,16 @@ function npGuardar(){
      · Lo que el alta contesta (numero, Orden de Compra, piezas que ya no estaban) completa el cartel si sigue a
        la vista, y siempre sale en un aviso. Un rechazo del servidor queda en rojo con «Volver a cargarlo». */
   var _enCola=_npColaLeer().map(function(x){return x.coid;});
+  /* (27/11/2026) EL MISMO PEDIDO DOS VECES (Tatu con Patricia Anselmi Nuñez, #2612 y #2613). Sin señal, el primero quedó
+     en la cola («Registrando…»: la base anotó el corte de red a los 24 s) y a los 53 s lo cargó de nuevo. Como el
+     primero seguía en la cola, el de arriba le daba OTRO id a propósito («es otro pedido igual») y llegaron los dos
+     juntos cuando volvió la señal. Ahora, si en la cola hay uno igual (mismo canal, cliente y productos), pregunta
+     antes; por defecto, es el mismo y no se carga. */
+  if(!npCoid&&window.__npOtroIgual!==npFirmaPedido(data)){
+    var _fi=npFirmaPedido(data), _igual=_npIgualEnCola(data);
+    if(_igual){ npPreguntarIgual(_igual,function(otro){ if(otro){ window.__npOtroIgual=_fi; npGuardar(); } }); return; }
+  }
+  window.__npOtroIgual='';
   if(!npCoid){ var _pc=npPendienteCoid(data); npCoid=(_pc&&_enCola.indexOf(_pc)<0)?_pc:('np-'+Date.now()+'-'+Math.random().toString(36).slice(2,8)); }
   data.clientOrderId=npCoid;
   npPendienteAnotar(data,npCoid);
@@ -17411,9 +17421,37 @@ function _npColaPintar(){
     if(x.est==='error')return '<div class="np-cola-item mal"><b>No se registró el pedido de '+_rtcEsc(x.nom)+'</b><div>'+_rtcEsc(x.err)+'</div>'
       +'<button type="button" onclick="npColaRecargar(\''+_rtcEsc(x.coid)+'\')">Volver a cargarlo</button>'
       +'<button type="button" class="sec" onclick="npColaDescartar(\''+_rtcEsc(x.coid)+'\')">Descartar</button></div>';
-    return '<div class="np-cola-item"><span class="np-cola-spin"></span><span>Registrando el pedido de <b>'+_rtcEsc(x.nom)+'</b> · '+npMoney(x.total)+'…'
-      +((x.intentos||0)>1?' <small>(reintentando, no lo cargues de nuevo)</small>':'')+'</span></div>';
+    /* (27/11/2026) Desde el primer intento: está GUARDADO en el celular y sale solo (Tatu lo cargó de nuevo a los 53 s). */
+    return '<div class="np-cola-item"><span class="np-cola-spin"></span><span>Guardado el pedido de <b>'+_rtcEsc(x.nom)+'</b> · '+npMoney(x.total)+'. '
+      +((typeof navigator!=='undefined'&&navigator.onLine===false)?'Sin señal: sale solo cuando vuelva.':'Se está mandando…')
+      +' <small>No lo cargues de nuevo.</small></span></div>';
   }).join('');
+}
+/* (27/11/2026) El pedido igual (mismo canal, cliente y productos) que sigue en la cola sin registrarse, o null. */
+function _npIgualEnCola(data){
+  var fi=npFirmaPedido(data||{});
+  return _npColaLeer().filter(function(x){ return x&&x.d&&x.est!=='error'&&npFirmaPedido(x.d)===fi; })[0]||null;
+}
+/* «Este pedido ya está guardado» (27/11/2026). El botón lleno es «Es el mismo»: no carga nada. */
+function npPreguntarIgual(it,cb){
+  var v=document.getElementById('npIgualOv');if(v)v.remove();
+  var bt='flex:1;font-family:inherit;border-radius:12px;padding:12px 10px;cursor:pointer;min-height:52px;font-size:15px;font-weight:800;';
+  var ov=document.createElement('div');
+  ov.id='npIgualOv';
+  ov.setAttribute('style','position:fixed;inset:0;z-index:2147483000;background:rgba(59,35,20,.55);display:flex;align-items:center;justify-content:center;padding:16px');
+  ov.innerHTML='<div role="dialog" aria-modal="true" style="background:#FBF6EF;border-radius:16px;max-width:400px;width:100%;padding:20px;box-shadow:0 12px 40px rgba(0,0,0,.3)">'
+    +'<div style="font-size:17px;font-weight:800;color:#3B2314">Este pedido ya está guardado</div>'
+    +'<div style="font-size:14px;color:#6B5A4C;margin-top:4px">El de '+_rtcEsc(it.nom)+' · '+npMoney(it.total)+' se está mandando'
+    +((typeof navigator!=='undefined'&&navigator.onLine===false)?' (sin señal: sale solo cuando vuelva)':'')+'. ¿Es otro pedido más, igual?</div>'
+    +'<div style="display:flex;gap:10px;margin-top:16px">'
+    +'<button type="button" id="npIgualOtro" style="'+bt+'background:#fff;color:#3B2314;border:1.5px solid #C9B8A8">Sí, es otro</button>'
+    +'<button type="button" id="npIgualMismo" style="'+bt+'background:#3B2314;color:#fff;border:0">Es el mismo</button></div>'
+    +'</div>';
+  document.body.appendChild(ov);
+  var fin=function(x){ ov.remove(); cb(x); };
+  document.getElementById('npIgualMismo').onclick=function(){ fin(false); try{ npReset(); }catch(_){} showToast('Listo: no se cargó de nuevo. El de '+String(it.nom||'').split(' ')[0]+' sale solo.'); };
+  document.getElementById('npIgualOtro').onclick=function(){ fin(true); };
+  try{document.getElementById('npIgualMismo').focus();}catch(_){}
 }
 /* Lo que quedo de antes (se cerro la app con algo en la cola): se retoma al abrir. */
 setTimeout(function(){ _npColaPintar(); _npColaProcesar(); },1500);

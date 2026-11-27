@@ -1,11 +1,11 @@
-/* UNA VENTA = UNA ENTREGA (912, 27/11/2026). Tadeo, con Pato de Bary #2592 + #2602: «esos 2 pedidos el sistema
+/* UNA VENTA = UNA ENTREGA (913, 27/11/2026). Tadeo, con Pato de Bary #2592 + #2602: «esos 2 pedidos el sistema
    debería tomarlo como 1 VENTA».
 
      node probar_una_venta.js [390|1440]
      APP=app_viejo_tmp.html node probar_una_venta.js 390    ← la dirección contraria (tiene que dar rojo)
 
    La base manda `vk` (el primer pedido de su venta) cuando la venta tiene más de un pedido: misma fecha de entrega y
-   mismo teléfono, nombre o CASA (la 909/912). Sostiene:
+   mismo teléfono, nombre o CASA (la 909, la 912 y la 913). Sostiene:
    · Inicio › el día: los dos pedidos de Pato (uno pedido el jueves y pasado al viernes: sin entregar caía a la fecha
      en que se PIDIÓ y se partía) son UN renglón «Pato de Bary · #2592 + #2602 · $163.022», y el título dice
      «Falta entregar hoy · 3 entregas · 4 pedidos»;
