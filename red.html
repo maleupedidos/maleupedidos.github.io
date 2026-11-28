@@ -570,6 +570,14 @@
     .cb-acc.cb-acc4 { display: grid; grid-template-columns: 1fr 1fr; }
     .cb-acc.cb-acc4 .cb-bt { font-size: .8rem; line-height: 1.15; }
     .cb-prom { color: #8d5a00; font-weight: 700; }
+    /* (922) Lo que faltó entregar: la tarjeta de Hoy y el bloque de la ficha del pedido. */
+    .fl-card { border-left-color: #8d5a00; }
+    .cf-fl:not(:empty) { margin: -.1rem 0 .5rem; }
+    .cf-fl .fl-abrir { width: 100%; flex: none; font-size: .82rem; }
+    .fl-form { background: #fdf8f2; border-radius: 10px; padding: .7rem .75rem; }
+    .fl-form label { display: block; font-size: .78rem; font-weight: 700; color: #5d4037; margin: .1rem 0 .3rem; }
+    .fl-form select, .fl-form input { width: 100%; min-height: 44px; border: 1px solid #e0d6cc; border-radius: 10px; padding: 0 .6rem; font-family: inherit; font-size: .95rem; background: #fff; margin-bottom: .6rem; }
+    .fl-form .fl-preg { font-weight: 800; font-size: .9rem; color: #2b211d; margin: .1rem 0 .4rem; }
     .cb-mal { color: #b23b3b; font-weight: 700; }
     .cb-alias { display: flex; justify-content: space-between; align-items: center; gap: .5rem; font-size: .82rem; color: #5d4037; padding: .1rem 0 .2rem; }
     .cb-alias small { color: #8a7a70; }
@@ -1198,6 +1206,7 @@
            de este reparto con «Entregado» de un toque (renderEntregasHoy), y dos renglones que llevan a Plata y a
            Clientes. «Lo que vas a cobrar», el bono y el nivel se mudaron a Plata; el objetivo y las tareas, a Clientes. -->
       <div class="cb-card hidden" id="cb-card"></div>
+      <div class="cb-card fl-card hidden" id="fl-card"></div>
       <div class="cons-card hidden" id="cons-card"></div>
       <div class="venc-card hidden" id="venc-card"></div>
       <div class="ent-card hidden" id="ent-card"></div>
@@ -2232,7 +2241,7 @@ function setMainTab(tab) {
   });
   window.scrollTo(0, 0);
   if (tab === 'pedidos') renderRuta();
-  if (tab === 'hoy') { renderEntregasHoy(); renderCobHoy(); }
+  if (tab === 'hoy') { renderEntregasHoy(); renderCobHoy(); try { redFlHoy(); } catch (e) {} }
   if (tab === 'plata') setPlataSub(plataSub);
 }
 /* PLATA EN UNA PANTALLA (18/11/2026). Ya no hay «Caja | Pagos a Maleu»: las dos se arman igual (sus números siguen
@@ -2804,6 +2813,7 @@ function renderDashboard(d) {
   renderVencidos(d.pedidos);
   renderEntregasHoy();
   renderCobHoy();   // (24/11/2026) lo entregado y sin pagar, arriba de todo
+  try { redFlHoy(); } catch (e) {}   // (922) lo que les debés a tus clientes
   // Tu escalon del mes
   renderEscala(s.escala, s.mes && s.mes.nombre);
   renderComisionProd(s.escala);
@@ -3393,6 +3403,124 @@ function renderCobHoy() {
   box.innerHTML = h;
   box.classList.remove('hidden');
 }
+/* ═══ PRODUCTO PAGADO Y NO ENTREGADO (922, 28/11/2026, C.2 [c09], caso Inés y la tarta) ═══════════════════════════
+   En un pedido ya entregado, el representante marca «Faltó algo»: qué producto, cuántos, y si le vino en la bolsa.
+   - «No vino»: vuelve al freezer de Maleu y va en su próxima bolsa (sale de nuevo con ella).
+   - «La tengo yo»: queda en su mano hasta «Ya se la entregué».
+   El pedido NO cambia: ni el importe, ni el cobro, ni la comisión (el cliente ya lo pagó). La base: `red_faltante_directo`
+   y `red_faltantes_pantalla`. Sin la 922 la lectura falla y no se muestra nada: el botón tampoco. */
+const _redFl = { l: [], t: 0, vuelo: null, ok: false, abierto: '', enVuelo: false, p: null };   // p: el pedido que muestra la tarjeta de Pedidos
+function _redFlLeer(forzar) {
+  if (_redFl.vuelo) return _redFl.vuelo;
+  if (!forzar && Date.now() - _redFl.t < 20000) return Promise.resolve(_redFl);
+  _redFl.vuelo = _redEfRpc('red_faltantes_pantalla', { p_k: '' }).then(function (d) {
+    _redFl.vuelo = null; _redFl.t = Date.now();
+    if (d && d.ok) { _redFl.l = d.f || []; _redFl.ok = true; }
+    return _redFl;
+  }).catch(function () { _redFl.vuelo = null; _redFl.t = Date.now(); return _redFl; });
+  return _redFl.vuelo;
+}
+function _redFlRepintar() {
+  try { redFlHoy(); } catch (e) {}
+  /* La ficha del cliente: un contenedor por pedido entregado (`data-fln`, lo arma redCliAbrir). */
+  document.querySelectorAll('[data-fln]').forEach(function (box) {
+    try { const p = _redFlPed(box.getAttribute('data-fln')); if (p) _redFlFicha(p, box); } catch (e) {}
+  });
+}
+function _redFlPed(n) {
+  n = _normN(n);
+  return ((lastDashboardData && lastDashboardData.pedidos) || []).find(function (x) { return x && _normN(x.n) === n; }) || null;
+}
+function _redFlFilaHTML(f, conCliente) {
+  const que = redEsc(String(f.q)) + ' ' + redEsc(f.nom || f.a);
+  let h = '<div class="cb-fila"><div class="cb-top"><span style="flex:1;min-width:0">'
+    + (conCliente ? '<b>' + redEsc(f.c || 'Cliente') + '</b> · #' + redEsc(String(f.n)) + '<br>' : 'Faltó ') + que + '</span></div>';
+  if (f.est === 'pendiente') h += '<div class="cb-nota">No vino en la bolsa: va en tu próxima bolsa.</div>';
+  else if (f.est === 'en_mano') h += '<div class="cb-nota">La tenés vos para entregársela.</div>'
+    + '<div class="cb-acc"><button type="button" class="cb-bt" onclick="redFlEntregado(' + Number(f.id) + ')"' + (_redFl.enVuelo ? ' disabled' : '') + '>Ya se la entregué</button></div>';
+  return h + '</div>';
+}
+/* Hoy: lo que les debés a tus clientes. */
+function redFlHoy() {
+  const box = $id('fl-card');
+  if (!box) return;
+  if (Date.now() - _redFl.t > 20000 && !_redFl.vuelo) {
+    const f0 = JSON.stringify(_redFl.l);
+    _redFlLeer().then(function () { if (JSON.stringify(_redFl.l) !== f0) _redFlRepintar(); });
+  }
+  const l = (_redFl.l || []).filter(function (f) { return f.est === 'pendiente' || f.est === 'en_mano'; });
+  if (!l.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  let h = '<div class="hy-h"><span>Lo que les debés a tus clientes</span></div>';
+  l.forEach(function (f) { h += _redFlFilaHTML(f, true); });
+  box.innerHTML = h;
+  box.classList.remove('hidden');
+}
+/* Los productos que se pueden marcar: los del pedido que no son carne (la carne va por pieza), con lo que queda sin marcar. */
+function _redFlProds(p) {
+  const ya = {};
+  (_redFl.l || []).forEach(function (f) { if (_normN(f.n) === _normN(p.n)) ya[f.a] = (ya[f.a] || 0) + Number(f.q || 0); });
+  return (p.prods || []).filter(function (pr) { return pr && !RED_CARNE_KG[pr.a] && Number(pr.q) - (ya[pr.a] || 0) >= 1; })
+    .map(function (pr) { return { a: pr.a, nom: PROD_NAME_BY_ABBR[pr.a] || pr.a, max: Math.floor(Number(pr.q) - (ya[pr.a] || 0)) }; });
+}
+function _redFlFicha(p, box) {
+  if (!box) return;
+  const n = _normN(p.n);
+  let h = '';
+  (_redFl.l || []).filter(function (f) { return _normN(f.n) === n; }).forEach(function (f) { h += _redFlFilaHTML(f, false); });
+  const prods = p.es === 'Entregado' && _redFl.ok ? _redFlProds(p) : [];
+  if (prods.length) {
+    if (_redFl.abierto === n) {
+      h += '<div class="fl-form"><label for="fl-prod">¿Qué no le entregaste?</label><select id="fl-prod" onchange="redFlTope()">'
+        + prods.map(function (x) { return '<option value="' + redEsc(x.a) + '" data-max="' + x.max + '">' + redEsc(x.nom) + '</option>'; }).join('')
+        + '</select><label for="fl-cant">¿Cuántos?</label><input id="fl-cant" type="number" inputmode="numeric" min="1" step="1" value="1" max="' + prods[0].max + '">'
+        + '<div class="fl-preg">¿Te vino en la bolsa?</div>'
+        + '<div class="cb-acc"><button type="button" class="cb-bt" onclick="redFlMarcar(false)"' + (_redFl.enVuelo ? ' disabled' : '') + '>No, no vino</button>'
+        + '<button type="button" class="cb-bt" onclick="redFlMarcar(true)"' + (_redFl.enVuelo ? ' disabled' : '') + '>Sí, la tengo yo</button></div>'
+        + '<div class="cb-nota">El pedido no cambia: el cliente ya lo pagó.</div>'
+        + '<button type="button" class="cb-des" onclick="redFlCerrar()">Cancelar</button></div>';
+    } else {
+      h += '<button type="button" class="cb-bt sec fl-abrir" onclick="redFlAbrir(\'' + redEsc(n) + '\')">Faltó algo en este pedido</button>';
+    }
+  }
+  box.innerHTML = h;
+}
+/* Un formulario abierto a la vez: el del pedido que se tocó. */
+function redFlAbrir(n) { const p = _redFlPed(n); if (!p) return; _redFl.p = p; _redFl.abierto = _normN(p.n); _redFlRepintar(); }
+function redFlCerrar() { _redFl.abierto = ''; _redFlRepintar(); }
+function redFlTope() {
+  const s = $id('fl-prod'), c = $id('fl-cant');
+  if (!s || !c) return;
+  const o = s.options[s.selectedIndex];
+  c.max = o ? o.getAttribute('data-max') : 1;
+  if (Number(c.value) > Number(c.max)) c.value = c.max;
+}
+function _redFlMandar(body, ok) {
+  if (_redFl.enVuelo) return;
+  _redFl.enVuelo = true; _redFlRepintar();
+  const fin = function (msg) { _redFl.enVuelo = false; _redFlRepintar(); if (msg) redToast(msg); };
+  _redEfRpc('red_faltante_directo', { p: body }).then(function (r) {
+    if (!r || r.ok === false || r.directo === false) return fin('No se guardó: ' + ((r && r.err) || 'probá de nuevo en un rato'));
+    if (Array.isArray(r.f)) { _redFl.l = r.f; _redFl.t = Date.now(); }
+    _redFl.abierto = '';
+    fin(ok(r));
+  }).catch(function (e) { fin('No se guardó: ' + ((e && e.message) || 'sin conexión')); });
+}
+function redFlMarcar(tiene) {
+  const p = _redFl.p, s = $id('fl-prod'), c = $id('fl-cant');
+  if (!p || !s || !c) return;
+  const q = Math.floor(Number(c.value));
+  if (!(q >= 1) || q > Number(c.max || 1)) { redToast('La cantidad va de 1 a ' + (c.max || 1)); return; }
+  _redFlMandar({ action: 'faltanteRed', n: String(p.n), a: s.value, q: q, tiene: !!tiene,
+                 clientOpId: 'rfl_' + _normN(p.n) + '_' + Date.now().toString(36) }, function (r) {
+    return tiene ? 'Anotado: tenés ' + r.q + ' ' + (r.nom || r.a) + ' para entregarle a ' + (r.c || 'tu cliente')
+                 : 'Anotado: ' + r.q + ' ' + (r.nom || r.a) + ' va en tu próxima bolsa';
+  });
+}
+function redFlEntregado(id) {
+  _redFlMandar({ action: 'faltanteRedEntregado', id: Number(id), clientOpId: 'rfe_' + id + '_' + Date.now().toString(36) }, function (r) {
+    return 'Listo: ' + (r.nom || r.a) + ' entregada a ' + (r.c || 'tu cliente');
+  });
+}
 /* «Me dijo que transfirió» (839). No es un cobro: le avisa a Maleu, que lo confirma en el banco. Se deshace igual. */
 function redTrAvisar(n, row, deshacer) {
   n = String(n || ''); if (!n || _redEf.enVuelo[n]) return;
@@ -3611,10 +3739,14 @@ function redCliAbrir(k, pRef) {
   peds.forEach(function (p) {
     h += '<div class="cf-ped"><span>#' + redEsc(p.n) + ' · ' + redEsc(_hoyDia(p.fe) || p.f || '') + '<small>' + redEsc((p.prods || []).map(function (x) { const nm = PROD_NAME_BY_ABBR[x.a] || x.a; return RED_CARNE_KG[x.a] ? nm + ' ' + redCantProd(x, []) : (Number(x.q) || 1) + ' ' + nm; }).join(', ')) + '</small></span>'
       + '<span style="text-align:right"><b>' + ars(_cobroCliente(p)) + '</b><br>' + _redCliEstado(p) + '</span></div>';
+    if (p.es === 'Entregado') h += '<div class="cf-fl" data-fln="' + redEsc(_normN(p.n)) + '"></div>';   // (922) «Faltó algo»: lo pinta _redFlFicha
   });
   if (c && c.count > peds.length) h += '<div class="cb-nota">Se ven los últimos ' + peds.length + ' de ' + c.count + '.</div>';
   h += '</div>';
   o.innerHTML = h;
+  _redFl.abierto = '';
+  _redFlRepintar();
+  _redFlLeer().then(_redFlRepintar);
 }
 /* (584, 7/11/2026) LO QUE TENES DE MALEU: la mercaderia que Maleu te despacho y todavia no entregaste. Sigue siendo
    de Maleu hasta que llega al cliente. Sale de tu cuenta en la base (`rep_stock_base`, solo lo tuyo). */
