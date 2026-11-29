@@ -9825,6 +9825,7 @@ div.rb-esq .rb-n{color:#bbb}
     <div id="hAlerts"></div>
     <div id="hGerente"></div>
     <div id="hDeudaAviso"></div>
+    <div id="hRedSinCerrar"></div>
     <div id="hWati"></div>
     <div id="hRetail"></div>
     <div id="hResultado"></div>
@@ -19451,7 +19452,7 @@ function _leerVersion(app){
    "El HTML no sabe que version es" dejo de ser cierto: el build le escribe
    adentro el CACHE_NAME de sw-panel.js, el mismo que deploy.sh obliga a subir en
    cada cambio. Si lo publicado dice otra cosa, esta pagina es vieja. Punto. */
-var _APP_CN_PAGINA='maleu-panel-v1378';
+var _APP_CN_PAGINA='maleu-panel-v1379';
 
 /* Devuelve [{k,v}] si lo publicado no es lo que esta pagina corre. */
 function _chequearVersiones(){
@@ -33231,6 +33232,7 @@ function rHSnap(){
   html+='</div>';
   try{ _inicioDeudaAviso(); }catch(e){ console.error('_inicioDeudaAviso',e); }
   try{ _inicioWati(); }catch(e){ console.error('_inicioWati',e); }
+  try{ _inicioRedSinCerrar(); }catch(e){ console.error('_inicioRedSinCerrar',e); }
   box.innerHTML=html;
 }
 
@@ -33711,6 +33713,59 @@ function _inicioDeudaAviso(){
     +  '<span class="hoy-av-m">$'+f$(Math.round(d))+(ir?' <i>›</i>':'')+'</span>'
     +'</div></div>';
 }
+/* RED SIN CERRAR (29/11/2026, encargo Q). Un Red con la bolsa ya dada que el representante no cerró (no lo marcó
+   entregado, o no lo cobró) quedaba sin que nadie lo viera: #2448 de Fede D'Andrea estuvo 16 días así y Tadeo se enteró
+   por el Organizador. Sale de `red_pedidos_abiertos_pantalla` (la misma de Mi Portal, solo admin): `entVend` = la bolsa
+   dada; la fecha es `dia`, el viernes de la bolsa. Solo lo que pasa de 3 días; sin ninguno, no aparece. */
+var _redSC=null, _redSCPedido=0, _redSCAbierto=false;
+var RED_SC_DIAS=3;
+function _inicioRedSinCerrar(){
+  var box=document.getElementById('hRedSinCerrar'); if(!box)return;
+  if(typeof SESSION==='undefined'||!SESSION||SESSION.rol!=='admin'||typeof _baseRpc!=='function'){ box.innerHTML=''; return; }
+  _inicioRedSCPintar();
+  if(Date.now()-_redSCPedido<60000)return;
+  _redSCPedido=Date.now();
+  _baseRpc('red_pedidos_abiertos_pantalla',{}).then(function(d){ if(d&&d.ok)_redSC=d; _inicioRedSCPintar(); }).catch(function(){});
+}
+function _redSCDias(dia,hoy){
+  var m=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(dia||'')); if(!m)return -1;
+  var d0=new Date(Number(m[3]),Number(m[2])-1,Number(m[1]));
+  return Math.round((hoy-d0)/86400000);
+}
+function _redSCLista(d,ahora){
+  var n=ahora||new Date(), hoy=new Date(n.getFullYear(),n.getMonth(),n.getDate()), out=[];
+  ((d&&d.vendedores)||[]).forEach(function(v){
+    (v.pedidos||[]).forEach(function(p){
+      if(String(p.entVend||'')!=='Entregado')return;
+      var ent=p.es==='Entregado', cob=p.ep==='Cobrado';
+      if(ent&&cob)return;
+      var dias=_redSCDias(p.dia,hoy); if(!(dias>RED_SC_DIAS))return;
+      var falta=!ent&&!cob?'entregar y cobrar':(!ent?'marcar entregado (ya está cobrado)':'cobrar');
+      out.push({rep:v.nombre,n:p.n,c:p.c,bp:p.bp||'',cobro:p.cobro,dias:dias,dia:p.dia,falta:falta});
+    });
+  });
+  return out;
+}
+function _inicioRedSCPintar(){
+  var box=document.getElementById('hRedSinCerrar'); if(!box)return;
+  var L=_redSCLista(_redSC); if(!L.length){ box.innerHTML=''; return; }
+  var por={}, orden=[];
+  L.forEach(function(x){ if(!por[x.rep]){ por[x.rep]={n:0,dias:0}; orden.push(x.rep); } por[x.rep].n++; if(x.dias>por[x.rep].dias)por[x.rep].dias=x.dias; });
+  orden.sort(function(a,b){ return por[b].dias-por[a].dias; });
+  var res=orden.map(function(r){ return _rtEsc(r)+' '+por[r].n+' ('+por[r].dias+' días)'; }).join(' · ');
+  L.sort(function(a,b){ return b.dias-a.dias; });
+  var det=L.map(function(x){
+    return '<div class="hoy-av-n red-sc-it"><b>#'+_rtEsc(String(x.n))+' '+_rtEsc(x.c)+'</b>'+(x.bp?' · '+_rtEsc(x.bp):'')
+      +' · '+_rtEsc(x.rep)+' · bolsa del '+_rtEsc(String(x.dia).slice(0,5))+' ('+x.dias+' días)'
+      +(x.cobro?' · $'+f$(Math.round(x.cobro)):'')+'<br>Falta: '+x.falta+'</div>';
+  }).join('');
+  box.innerHTML='<div class="hoy-av">'
+    +'<div class="hoy-av-f" onclick="_redSCToggle()" role="button" tabindex="0" aria-expanded="'+(_redSCAbierto?'true':'false')+'">'
+    +  '<span class="hoy-av-t"><b>Red sin cerrar: '+L.length+'</b> · '+res+'</span>'
+    +  '<span class="hoy-av-m"><i class="k-chev-s'+(_redSCAbierto?' up':'')+'"></i></span>'
+    +'</div><div id="redSCBox"'+(_redSCAbierto?'':' class="hidden"')+'>'+det+'</div></div>';
+}
+function _redSCToggle(){ _redSCAbierto=!_redSCAbierto; _inicioRedSCPintar(); }
 /* EL SALDO DE WATI (727, 16/11/2026). El 7/11 y el 11/11 WATI se quedó sin créditos sin que nadie se enterara y no
    salieron las confirmaciones. La base lo trae de WATI cada 10 min (`wati_credito_pantalla`, solo admin); acá se pinta con
    su hora. Debajo del mínimo (palanca WATI_CREDITO_MINIMO) va como aviso. La recarga no tiene API: el toque abre el
