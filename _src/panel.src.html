@@ -6416,9 +6416,13 @@ div.rb-esq .rb-n{color:#bbb}
       <!-- Card resumen: titulo y monto cambian segun el rol (admin vs repartidor) -->
       <!-- (12/11/2026, 677) Los clientes nuevos que consiguió el empleado en la quincena: el premio va con el sueldo. -->
       <div id="mrPremios" class="mr-premios" hidden></div>
+      <!-- (29/11/2026, 937) Solo el admin: lo que se les debe de propinas a los repartidores que no son socios, día por día. -->
+      <div id="mrPropAdmin" class="mr-premios" hidden></div>
       <div id="mrSummary" style="background:linear-gradient(135deg,#FF7A00,#FF5722);color:#fff;padding:20px;border-radius:14px;box-shadow:0 4px 14px rgba(255,87,34,0.25);margin-bottom:14px">
         <div id="mrSumLbl" style="font-size:13px;opacity:0.85;text-transform:uppercase;letter-spacing:0.5px">Te llevás por este día</div>
         <div id="mrTotal" style="font-size:42px;font-weight:800;line-height:1.1;margin:6px 0">$0</div>
+        <!-- (29/11/2026, 937) Tadeo: Tatu entrega TODO el efectivo y las propinas se le pagan con la quincena. -->
+        <div id="mrPropQuin" style="display:none;font-size:14px;line-height:1.35;margin:-2px 0 4px"></div>
         <!-- (8/11/2026, Tadeo) El fijo de $50.000 por día quedó viejo: Santos es empleado, con sueldo MENSUAL, y las
              propinas son 100% suyas. Acá van solo las propinas del día. -->
         <div style="display:flex;gap:14px;font-size:14px;margin-top:10px;flex-wrap:wrap" id="mrSumBreakdown">
@@ -6655,7 +6659,7 @@ div.rb-esq .rb-n{color:#bbb}
         <div class="fg"><label>Semana</label><input type="text" id="gSem" class="auto" readonly></div>
         <div class="fg"><label>Mes</label><input type="text" id="gMes" class="auto" readonly></div>
       </div>
-      <div class="fg"><label>Categoría</label><select id="gCat" required><option value="">Seleccionar...</option><option>Proveedor</option><option>Herramienta</option><option>Marketing</option><option>Imprenta/Diseño</option><option>Catering</option><option>Nafta</option><option>Impuesto</option><option>Sueldo</option><option>Repartidor</option><option>Bolsas</option><option>Percepciones a recuperar</option><option>Retiro de rendimientos</option><option>Retiro del dueño</option><option>Saldo a favor ARCA</option><option>A cobrar a Grupo Matriz</option><option>Faltante de caja</option><option>Otro</option></select></div>
+      <div class="fg"><label>Categoría</label><select id="gCat" required><option value="">Seleccionar...</option><option>Proveedor</option><option>Herramienta</option><option>Marketing</option><option>Imprenta/Diseño</option><option>Catering</option><option>Nafta</option><option>Impuesto</option><option>Sueldo</option><option>Propinas pagadas</option><option>Repartidor</option><option>Bolsas</option><option>Percepciones a recuperar</option><option>Retiro de rendimientos</option><option>Retiro del dueño</option><option>Saldo a favor ARCA</option><option>A cobrar a Grupo Matriz</option><option>Faltante de caja</option><option>Otro</option></select></div>
       <!-- Un pago a proveedor cargado aca baja la caja pero NO la deuda: la deuda
            solo lee el registro de Abastecimiento → Pagos (13/9/2026). -->
       <div class="g-prov-aviso" id="gProvAviso" hidden>Si le estás pagando lo que le debés, registralo en <b>Pagos</b>: cargado acá baja la caja pero <b>la deuda no baja</b>. Dejalo acá solo si no es deuda (una muestra, algo suelto).
@@ -13339,9 +13343,12 @@ function mrApplyRoleMode(){
   // Card Día: titulo y visibilidad
   var sumLbl=document.getElementById('mrSumLbl');
   if(sumLbl){
+    /* (937) Al que no es socio no le decimos «tus propinas de este día» como si se las llevara: se le pagan con la quincena. */
+    var _pq=_mrPropDe(verAOtroRep?_mrAdminOverride:_mrGetUsuario());
     if(verAOtroRep) sumLbl.textContent='Propinas de '+_mrAdminOverride.split(' ')[0]+' este día';
-    else sumLbl.textContent='Tus propinas de este día';
+    else sumLbl.textContent=_pq?'Propinas de este día':'Tus propinas de este día';
   }
+  try{ _mrPropQuinPintar(); }catch(ePQ){}
   var totEl=document.getElementById('mrTotal');
   if(totEl)totEl.style.display=showLevaCard?'block':'none';
   var bd=document.getElementById('mrSumBreakdown');
@@ -13910,7 +13917,10 @@ function mrCopiarMsgRepartidor(){
   var saludo = MR_APODOS[nombre] || (nombre.split(' ')[0]) || 'Hola';
   var msg = 'Hola '+saludo+'! Te pasamos el detalle de tu reparto del '+raw+':\n\n' +
             '🛵 Entregas: '+cntTxt+'\n' +
-            '💰 Propinas (100% tuyas): '+propTxt+'\n\n' +
+            /* (937) Las propinas se le pagan con la quincena: el mensaje dice el acumulado. */
+            (function(){ var pq=_mrPropDe(nombre);
+              return pq?'💰 Propinas de este día: '+propTxt+'\nTe las pagamos con la quincena · acumulado '+_mrPropFmt(pq.saldo)+'\n\n'
+                       :'💰 Propinas (100% tuyas): '+propTxt+'\n\n'; })() +
             'Abrazo!!';
   var lbl = document.getElementById('mrBtnCopiarLbl');
   function ok(){if(lbl){lbl.textContent='Copiado';setTimeout(function(){lbl.textContent='Copiar mensaje para WhatsApp';},1800);}}
@@ -14003,6 +14013,66 @@ setTimeout(_mrVivoPrender, 0);
 // Input fecha es dd/mm/aaaa (texto con máscara). Se convierte a ISO para el backend.
 /* (12/11/2026, 677) «Clientes nuevos esta quincena: N · $X» con los nombres, y los que trajo y todavía no se entregaron.
    Solo para los empleados (repartidor/empleado en Usuarios): la base lo dice con `esEmpleado`. */
+/* ═══ PROPINAS CON LA QUINCENA (29/11/2026, 937 · encargo V2 del Organizador) ═══════════════════════════════════════════
+   Tadeo: Tatu le entrega TODO el efectivo, propinas incluidas, y se las paga «al cierre sueldo quincenal», con el sueldo.
+   `propinas_saldo_pantalla` (la base) dice lo que se le debe a cada repartidor que no es socio desde el 16/11: sale del mismo
+   renglón «Propinas» de su quincena, menos lo pagado como «Propinas pagadas». Un repartidor recibe solo lo suyo; el admin,
+   a todos. Los socios no vienen: sus propinas no se tocan (siguen «Tus propinas de este día»).
+   · La card del día: «Propinas de este día $X · te las pagamos con la quincena · acumulado $Y».
+   · El admin: arriba, «Propinas a pagarle a Santos: $Y» con el detalle por día (y en Liquidaciones, el pago separado). */
+var _mrProp={d:null,t:0,gen:0,err:''};
+function _mrPropNorm(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').trim().split(/\s+/)[0]||''; }
+function _mrPropDe(per){
+  var k=_mrPropNorm(per); if(!k||!_mrProp.d)return null;
+  return (_mrProp.d.personas||[]).filter(function(x){ return _mrPropNorm(x.persona)===k; })[0]||null;
+}
+function _mrPropFmt(n){ return '$'+Math.round(Number(n)||0).toLocaleString('es-AR'); }
+var _MR_DSEM=['dom','lun','mar','mié','jue','vie','sáb'];
+function _mrPropDia(dm){
+  var m=String(dm||'').match(/^(\d{2})\/(\d{2})$/); if(!m)return _kEsc(dm||'');
+  var d=new Date(new Date().getFullYear(),Number(m[2])-1,Number(m[1])); return _MR_DSEM[d.getDay()]+' '+m[1]+'/'+m[2];
+}
+function _mrPropQuinPintar(){
+  var el=document.getElementById('mrPropQuin'); if(!el)return;
+  var p=_mrPropDe(_mrGetUsuario());
+  if(!p){ el.style.display='none'; el.textContent=''; return; }
+  var otro=mrIsAdmin()&&_mrAdminOverride;
+  el.innerHTML=(otro?'Se le pagan con la quincena':'Te las pagamos con la quincena')+' · acumulado <b>'+_mrPropFmt(p.saldo)+'</b>';
+  el.style.display='block';
+}
+function _mrPropAdminPintar(){
+  var box=document.getElementById('mrPropAdmin'); if(!box)return;
+  if(!mrIsAdmin()||!_mrProp.d){ box.hidden=true; box.innerHTML=''; return; }
+  var ps=(_mrProp.d.personas||[]).filter(function(x){ return Math.abs(Number(x.saldo)||0)>=0.5||(Number(x.pagadas)||0)>0; });
+  if(!ps.length){ box.hidden=true; box.innerHTML=''; return; }
+  var h='';
+  ps.forEach(function(p){
+    var pila=String(p.nombre||p.persona||'').split(' ')[0];
+    h+='<details class="mr-pq"><summary class="mr-pr-h"><span>Propinas a pagarle a '+_kEsc(pila)+'</span><b>'+_mrPropFmt(p.saldo)+'</b></summary>'
+      +'<div class="mr-pr-sub">Desde el '+_kEsc(_eqDM(p.desde))+' · se pagan con la quincena, aparte del sueldo (Empresa › Liquidaciones)'
+      +((Number(p.pagadas)||0)>0?' · ya pagadas '+_mrPropFmt(p.pagadas)+' de '+_mrPropFmt(p.ganadas):'')+'</div>';
+    h+='<ul class="mr-pq-l">'+(p.dias||[]).map(function(d){
+      var peds=(d.pedidos||[]).map(function(x){ return _kEsc(x.c||'')+' '+_mrPropFmt(x.m)+(x.n?' <small>(#'+_kEsc(x.n)+')</small>':''); }).join(', ');
+      return '<li><span class="mr-pq-d"><b>'+_mrPropDia(d.dia)+'</b><small>'+peds+'</small></span><span class="mr-pq-m">'+_mrPropFmt(d.m)+'</span></li>';
+    }).join('')+'</ul></details>';
+  });
+  box.innerHTML=h; box.hidden=false;
+}
+function mrPropinasPintar(intento){
+  if(typeof _baseRpc!=='function')return;
+  var g=++_mrProp.gen;
+  Promise.resolve(typeof _sbPermiso==='function'?_sbPermiso():null).catch(function(){}).then(function(){ return _baseRpc('propinas_saldo_pantalla',{p:{}}); }).then(function(d){
+    if(g!==_mrProp.gen)return;
+    _mrProp.d=d; _mrProp.t=Date.now(); _mrProp.err='';
+    try{ window.__mrProp=d; }catch(e){}
+    try{ mrApplyRoleMode(); }catch(e){}
+    _mrPropAdminPintar();
+  }).catch(function(e){
+    _mrProp.err=String(e&&e.message||e);
+    if(g!==_mrProp.gen)return;
+    if((intento||0)<2)setTimeout(function(){ if(g===_mrProp.gen)mrPropinasPintar((intento||0)+1); },2500);
+  });
+}
 var _mrPremGen=0;
 function mrPremiosPintar(usuario,fechaISO,intento){
   var box=document.getElementById('mrPremios'); if(!box||typeof _baseRpc!=='function')return;
@@ -14045,6 +14115,7 @@ function loadMiReparto(opts){
   var listEl=document.getElementById('mrList');
   var emEl=document.getElementById('mrEmpty');
   try{ mrPremiosPintar(usuario,fechaISO); }catch(ePr){}
+  try{ if(!opts.d||!_mrProp.d||Date.now()-_mrProp.t>60000)mrPropinasPintar(); else _mrPropQuinPintar(); }catch(ePq){}
   /* (28/10) `opts.d`: Mi Reparto en vivo ya trajo la respuesta de la base (del mismo usuario y fecha). */
   if(opts.d&&(opts.usuario!==usuario||opts.fecha!==fechaISO))return Promise.resolve(false);
   if(!opts.d&&listEl)listEl.innerHTML='<div style="text-align:center;padding:20px;color:#888">Cargando...</div>';
@@ -14099,8 +14170,10 @@ function loadMiReparto(opts){
     /* (8/11/2026) La lista también: un día sin reparto la escondía (IDS_HIDE) y nadie la volvía a mostrar. */
     var mrListEl=document.getElementById('mrList'); if(mrListEl) mrListEl.style.display='';
 
-    /* (8/11/2026) Sin el fijo por día: lo que se lleva en el día son las propinas (el sueldo es mensual). */
+    /* (8/11/2026) Sin el fijo por día: el número grande son las propinas del día (el sueldo es mensual).
+       (29/11/2026, 937) Al que no es socio no se las lleva en el día: se le pagan con la quincena (`_mrPropQuinPintar`). */
     var tot=document.getElementById('mrTotal');if(tot)tot.textContent=fmt(d.propinas);
+    try{ _mrPropQuinPintar(); }catch(ePQ2){}
     var fij=document.getElementById('mrFijo');if(fij)fij.textContent=fmt(d.fijo);
     var pro=document.getElementById('mrPropinas');if(pro)pro.textContent=fmt(d.propinas);
     /* (12/11/2026) Cuenta ENTREGAS, no pedidos: dos pedidos de la misma casa ese día (Mercedes Girado, #2446 + #2447)
@@ -42597,6 +42670,9 @@ function _gastoLinea(g){
      economico: la venta de Red ya entra neta de comision (el A Pagar). Si es
      plata que salio: va al financiero, en su renglon. Va primero: la categoria
      manda sobre cualquier palabra del concepto. */
+  /* (937) «Propinas pagadas» en la regla vieja (FINANCIERO, PDF): como el Sueldo de antes, que las incluía. El EERR nuevo
+     (`eerr_clasificar`, la base) las saca afuera: son plata de los clientes para el repartidor. */
+  if(cat==='propinas pagada'||cat==='propinas pagadas')return T('estructura','sueldo');
   if(cat==='comision red')return T('fuera','liqred');
   /* Lo que Tadeo se pasa de los rendimientos de MP (21/10/2026) no es sueldo ni
      gasto: es ganancia financiera que retira. Fuera del economico; en el
@@ -43781,7 +43857,7 @@ function _eqHistHtml(p){
     var x=e.x;
     if(e.tipo==='q')return '<div class="eqf-ev"><div class="eqf-ev-1"><span>Cerró la quincena '+_eqH(x.corto||'')+'</span><b>'+_eqP(x.monto)+'</b></div><div class="eqf-ev-2">'+_eqH(_eqDMY(x.hasta))+' · pagado '+_eqP(x.pagado)+'</div></div>';
     var puede=x.hoy&&!x.anulada&&(x.tipo==='liq'?!!x.id:!!x.row);
-    return '<div class="eqf-ev pago'+(x.anulada?' anulado':'')+'"><div class="eqf-ev-1"><span>'+(x.anulada?'Pago anulado':'Pago')+(x.q||x.qLbl?' · '+_eqH(_eqQCorto(x.q)||x.qLbl):'')+'</span><b>'+_eqP(x.m)+'</b></div>'
+    return '<div class="eqf-ev pago'+(x.anulada?' anulado':'')+'"><div class="eqf-ev-1"><span>'+(x.anulada?'Pago anulado':(x.prop?'Propinas':'Pago'))+(x.q||x.qLbl?' · '+_eqH(_eqQCorto(x.q)||x.qLbl):'')+'</span><b>'+_eqP(x.m)+'</b></div>'
       +'<div class="eqf-ev-2">'+_eqH(_eqDMY(x.f)||x.f)+' · '+_eqH(x.cuenta||'')+(x.nota&&x.tipo!=='liq'?' · '+_eqH(x.nota):'')+'</div>'
       +'<div class="eqf-ev-acc">'+(x.anulada?'':'<button type="button" class="eqf-ev-x" data-k="'+_eqH(x.tipo==='liq'?x.id:(x.row||x.k))+'" data-t="'+x.tipo+'" onclick="eqRecibo(this.dataset.t,this.dataset.k)">Recibo</button>')
       +(puede?'<button type="button" class="eqf-ev-x" data-k="'+_eqH(x.tipo==='liq'?x.id:x.row)+'" data-t="'+x.tipo+'" onclick="eqDeshacer(this.dataset.t,this.dataset.k)">Deshacer</button>':'')+'</div></div>';
@@ -43886,6 +43962,13 @@ function eqPagarAbrir(){
   var hoy=Number(p.hoy)||0, def=hoy>0.5?hoy:(Number(p.enCurso)||0);
   EQ.pago={per:p.persona,monto:String(Math.round(def*100)/100).replace('.',','),dia:0,fecha:'',op:'',enviando:false,foco:p.grupo!=='red'};
   _eqFichaRepintar(true);
+  /* (937) Lo que se le debe de propinas, quincena por quincena: el pago se separa en sueldo + propinas. */
+  if(p.grupo!=='red'&&typeof _baseRpc==='function'){
+    var per=p.persona; EQ.prop=EQ.prop||{};
+    _baseRpc('propinas_saldo_pantalla',{p:{persona:per}}).then(function(d){
+      EQ.prop[per]=((d&&d.personas)||[])[0]||{quincenas:[]}; if(EQ.pago&&EQ.pago.per===per)_eqFichaRepintar(true);
+    }).catch(function(e){ EQ.prop[per]={err:String(e&&e.message||e),quincenas:[]}; if(EQ.pago&&EQ.pago.per===per)_eqFichaRepintar(true); });
+  }
   /* Los saldos salen de Caja: si todavía no llegó, se pide y se repinta. */
   if(!(typeof _lugAct==='function'&&_lugAct())||!(typeof _cajaCuentas==='function'&&_cajaCuentas())){
     try{ Promise.resolve(_recargarCaja()).then(function(){ if(EQ.pago)_eqFichaRepintar(true); }); }catch(e){}
@@ -43941,8 +44024,11 @@ function _eqPagoHtml(p){
       return '<button type="button" class="eqp-op'+(g.op===o.id?' on':'')+'" aria-pressed="'+(g.op===o.id)+'" data-o="'+_eqH(o.id)+'" onclick="EQ.pago.op=(EQ.pago.op===this.dataset.o?\'\':this.dataset.o);_eqFichaRepintar(true)">'+_eqH(o.n)+(o.s!=null?'<small>'+_eqP(o.s)+'</small>':'')+'</button>';
     }).join('')+'</div>';
   if(!red){
-    var plan=_eqPlan(p,st.m);
-    if(plan.length)h+='<div class="eqp-nota">'+plan.map(function(x){return _eqH(x.corto)+': '+_eqP(x.m);}).join(' · ')+'</div>';
+    var plan=_eqPlanSep(p,st.m), pr=(EQ.prop||{})[p.persona];
+    if(plan.length)h+='<div class="eqp-nota">'+plan.map(function(x){return _eqH(x.corto)+': '+_eqP(x.m)+(x.prop>0.004?' (sueldo '+_eqP(x.sue)+' + propinas '+_eqP(x.prop)+')':'');}).join(' · ')+'</div>';
+    var tp=plan.reduce(function(s,x){return s+x.prop;},0);
+    if(tp>0.004)h+='<div class="eqp-nota">Las propinas ('+_eqP(tp)+') se cargan aparte, como «Propinas pagadas»: son plata de los clientes para '+_eqH(_eqNom1(p))+' y no entran al resultado. El sueldo va a Logística.</div>';
+    else if(pr&&pr.err)h+='<div class="eqp-nota">No pude leer sus propinas ('+_eqH(pr.err)+'): todo se carga como sueldo.</div>';
   }
   h+='<div class="eqp-acc" style="margin-top:14px"><button type="button" class="eqf-pagar" id="eqpBtn" onclick="eqPagarConfirmar()"'+(st.falta||g.enviando?' disabled':'')+'>'+(g.enviando?'Guardando…':(st.falta||('Pagar '+_eqP(st.m))))+'</button></div></div>';
   return h;
@@ -43975,18 +44061,37 @@ function _eqPlan(p,m){
   }
   return out;
 }
+/* (937) El plan de arriba, con cada quincena partida en propinas + sueldo. Las propinas de cada quincena salen de
+   `propinas_saldo_pantalla` (lo que se le debe de ESA quincena); van primero, y el resto es sueldo. Una quincena sin
+   propinas en la base (las de antes del 16/11, que ya se pagaron como sueldo) va entera como sueldo. */
+function _eqPlanSep(p,m){
+  var pr=(EQ.prop||{})[p.persona], deb={};
+  ((pr&&pr.quincenas)||[]).forEach(function(q){ deb[q.key]=Math.max(0,Math.round((Number(q.saldo)||0)*100)/100); });
+  return _eqPlan(p,m).map(function(x){
+    var pp=Math.min(x.m,deb[x.key]||0); pp=Math.round(pp*100)/100; deb[x.key]=Math.round(((deb[x.key]||0)-pp)*100)/100;
+    return Object.assign({},x,{prop:pp,sue:Math.round((x.m-pp)*100)/100});
+  });
+}
 function eqPagarConfirmar(){
   var p=_eqDe(EQ.abierto), g=EQ.pago; if(!p||!g||g.enviando)return;
   var st=_eqPagoEstado(p); if(st.falta)return;
+  /* (937) Sin la lectura de propinas todavía, esperar: si no, todo saldría como sueldo. */
+  if(p.grupo!=='red'&&!(EQ.prop&&EQ.prop[p.persona])){ toast('Esperá un segundo: estoy leyendo sus propinas'); return; }
   g.enviando=true; _eqPagoBoton();
   var antes={}; (p.historial||[]).forEach(function(x){ antes[(x.tipo==='liq'?x.id:x.k)]=1; });
   var base='eq-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7), pasos;
   if(p.grupo==='red'){
     pasos=(p.pagar||[]).map(function(x,i){ return {action:'redLiquidacionPagar',vendedor:p.persona,quincena:x.key,cuenta:st.op.cta,lugar:st.op.lug||'',totalVisto:x.saldo,clientOpId:base+'-'+i}; });
   }else{
-    pasos=_eqPlan(p,st.m).map(function(x,i){
-      var montos={}; montos[st.op.cta]=x.m;
-      return {action:'gasto',fecha:st.f,hora:'',categoria:'Sueldo',concepto:p.persona,notas:x.nota,montos:montos,lugar:st.op.lug||'',ajusteDec:'',clientOpId:base+'-'+i};
+    /* (937) Cada quincena en dos gastos: «Propinas pagadas» (fuera del resultado) y «Sueldo» (Logística). La nota lleva la
+       quincena en las dos, así `_quincena_de_nota` las imputa a la misma y la quincena queda paga con las dos partes. */
+    pasos=[];
+    _eqPlanSep(p,st.m).forEach(function(x,i){
+      [['prop','Propinas pagadas',String(x.nota||'').replace(/^Sueldo\b/i,'Propinas')],['sue','Sueldo',x.nota]].forEach(function(t){
+        if(!(x[t[0]]>0.004))return;
+        var montos={}; montos[st.op.cta]=x[t[0]];
+        pasos.push({action:'gasto',fecha:st.f,hora:'',categoria:t[1],concepto:p.persona,notas:t[2],montos:montos,lugar:st.op.lug||'',ajusteDec:'',clientOpId:base+'-'+i+t[0]});
+      });
     });
   }
   var hechos=[], err='';
@@ -68180,6 +68285,15 @@ html:not(#_e1):not(#_e2):not(#_e3) :is(button,input,select,textarea){font-family
 
 /* (12/11/2026, 677) Mi Reparto: los clientes nuevos de la quincena. */
 .mr-premios{background:#fff;border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:12px}
+/* (937) Propinas a pagar con la quincena (admin) */
+.mr-pq + .mr-pq{border-top:1px solid var(--border);margin-top:10px;padding-top:10px}
+.mr-pq > summary{cursor:pointer;list-style:none}
+.mr-pq > summary::-webkit-details-marker{display:none}
+.mr-pq-l{list-style:none;margin:8px 0 0;padding:0}
+.mr-pq-l li{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:7px 0;border-top:1px solid var(--border);font-size:14px}
+.mr-pq-d{display:flex;flex-direction:column;gap:2px;min-width:0}
+.mr-pq-d small{font-size:12px;color:var(--ink3);line-height:1.35}
+.mr-pq-m{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
 .mr-pr-h{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:14px;font-weight:700;color:var(--ink)}
 .mr-pr-h b{font-size:16px;font-variant-numeric:tabular-nums;color:#2E7D32;white-space:nowrap}
 .mr-pr-sub{font-size:12px;color:var(--ink3);margin-top:4px;line-height:1.4}
