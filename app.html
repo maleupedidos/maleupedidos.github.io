@@ -18971,7 +18971,9 @@ function loadMiReparto(opts){
 
     // ★ Caso "sin entregas en este día": ocultar TODAS las cards y mostrar mensaje claro.
     // Si Santos no repartió el 26/06, los datos de billetera/fijo no aplican a él ese día.
-    var sinEnt = !(d.cantidad>0);
+    /* (935) Un día sin entregas propias pero con cobros que hizo esta persona (`cobrosOtros`) también tiene caja. */
+    var _mrCobOt=(d.cobrosOtros||[]);
+    var sinEnt = !(d.cantidad>0) && !_mrCobOt.length;
     var sinEntBox = document.getElementById('mrSinEntregas');
     var IDS_HIDE = ['mrCaja','mrSummary','mrPendBanner','mrList','mrEmpty','mrEntregaInfo','mrBtnCopiar'];
     if(sinEnt){
@@ -19038,23 +19040,30 @@ function loadMiReparto(opts){
     // ★ Bloque transferencia + total recaudado (estilo Rappi/PYa)
     var cobTr=Number(d.cobradoTrHoy)||0;
     var nCobEf=0,nCobTr=0;
+    /* (935) La plata es de quien cobró: lo que cobró otro (`e.co`) no cuenta en «Recibiste en efectivo»; lo que esta
+       persona cobró de entregas de otro (`cobrosOtros`), sí. */
+    var _ventaCob=0;
     (d.entregas||[]).forEach(function(e){
       if(String(e.ep||'').trim()!=='Cobrado')return;
-      if((Number(e.ef)||0)>0)nCobEf++;
+      _ventaCob+=(Number(e.ef)||0)+(Number(e.tr)||0);
+      if((Number(e.ef)||0)>0&&!e.co)nCobEf++;
       if((Number(e.tr)||0)>0)nCobTr++;
     });
+    _mrCobOt.forEach(function(x){ if((Number(x.ef)||0)+(Number(x.pEf)||0)>0)nCobEf++; });
     var cCobN=document.getElementById('mrCajaCobN');if(cCobN)cCobN.textContent=nCobEf?'· '+nCobEf+(nCobEf===1?' pedido':' pedidos'):'';
     var cTr=document.getElementById('mrCajaTr');if(cTr)cTr.textContent=fmt(cobTr);
     var cTrN=document.getElementById('mrCajaTrN');if(cTrN)cTrN.textContent=nCobTr?'· '+nCobTr+(nCobTr===1?' pedido':' pedidos'):'';
     // Venta cobrada = lo que pagaron por los productos (ef + transf, SIN propina).
-    var propTot=Number(d.propinas)||0;
-    var cRec=document.getElementById('mrCajaRecaudado');if(cRec)cRec.textContent=fmt(Math.max(0,cobEf+cobTr-propTot));
+    /* (935) Se suma entrega por entrega (efectivo + transferencia, sin propina): «cobEf + cobTr − propinas» metía los
+       cobros de entregas ajenas y sacaba propinas que no estaban adentro. */
+    var cRec=document.getElementById('mrCajaRecaudado');if(cRec)cRec.textContent=fmt(Math.max(0,_ventaCob));
     // Desglose expandible del efectivo recibido, por pedido.
     var efDet=document.getElementById('mrCajaEfDetalle');
     if(efDet){
       var detHtml='';
       (d.entregas||[]).forEach(function(e){
         if(String(e.ep||'').trim()!=='Cobrado')return;
+        if(e.co)return;   /* (935) lo cobró otra persona: está en su mano, no en la tuya */
         var efp=Number(e.ef)||0, pe=Number(e.pEf)||0, vt=Number(e.vto)||0;
         var recib=efp+pe+vt;
         if(recib<=0)return;
@@ -19067,6 +19076,19 @@ function loadMiReparto(opts){
           +'<span style="opacity:0.92;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+(e.c||'(sin nombre)')
           +(extras.length?' <span style="opacity:0.7;font-size:11px">('+extras.join(' · ')+')</span>':'')
           +'</span><strong>'+fmt(recib)+'</strong></div>';
+      });
+      /* (935) Cobros tuyos de entregas de otro (o retiradas): «Rodrigo Ustariz (entregó Santos el 25/11)». */
+      _mrCobOt.forEach(function(x){
+        var r2=(Number(x.ef)||0)+(Number(x.pEf)||0); if(r2<=0)return;
+        var ex2=[];
+        ex2.push(x.rep?'entregó '+_lugCorto(x.rep):'sin repartidor');
+        if(x.fe&&x.fe!==fechaISO)ex2[0]+=' el '+x.fe.slice(8,10)+'/'+x.fe.slice(5,7);
+        if((Number(x.pEf)||0)>0)ex2.push('+'+fmt(x.pEf)+' propina');
+        /* de quién era la entrega es la información: baja de renglón en vez de cortarse (390 px) */
+        detHtml+='<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0">'
+          +'<span style="opacity:0.92;min-width:0">'+(x.c||'(sin nombre)')
+          +' <span style="opacity:0.7;font-size:11px;white-space:nowrap">('+ex2.join(' · ')+')</span>'
+          +'</span><strong>'+fmt(r2)+'</strong></div>';
       });
       efDet.innerHTML=detHtml||'<div style="opacity:0.7">Sin cobros en efectivo hoy.</div>';
     }
@@ -19164,7 +19186,7 @@ function loadMiReparto(opts){
 
     if(!entregas.length){
       if(listEl)listEl.innerHTML='';
-      if(emEl)emEl.style.display='block';
+      if(emEl)emEl.style.display=_mrCobOt.length?'none':'block';   /* (935) solo cobros: la caja ya los muestra */
       return true;
     }
     if(emEl)emEl.style.display='none';
@@ -19201,6 +19223,8 @@ function loadMiReparto(opts){
         if(cobrado){
           var _ef=(Number(e.ef)||0)+(Number(e.pEf)||0), _tr=(Number(e.tr)||0)+(Number(e.pTr)||0);
           var _pago=[]; if(_ef>0)_pago.push(''+fmt(_ef)+' en efectivo'); if(_tr>0)_pago.push(''+fmt(_tr)+' por transferencia');
+          /* (935) Lo cobró otra persona: la entrega es tuya, la plata no. */
+          if(e.co&&_ef>0)_pago[0]+=' · lo cobró '+_lugCorto(e.co)+', no va a tu mano';
           if(_pago.length)html+='<div class="mr-ent-pago">'+_pago.join(' · ')+'</div>';
         }
       }
@@ -19507,7 +19531,7 @@ function _leerVersion(app){
    "El HTML no sabe que version es" dejo de ser cierto: el build le escribe
    adentro el CACHE_NAME de sw-panel.js, el mismo que deploy.sh obliga a subir en
    cada cambio. Si lo publicado dice otra cosa, esta pagina es vieja. Punto. */
-var _APP_CN_PAGINA='maleu-panel-v1381';
+var _APP_CN_PAGINA='maleu-panel-v1382';
 
 /* Devuelve [{k,v}] si lo publicado no es lo que esta pagina corre. */
 function _chequearVersiones(){
