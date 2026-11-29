@@ -525,6 +525,10 @@ const rpc = (fn, p) => ev(`(async function(){ var sb=await _sbPermiso(true); if(
       var hoy=npIsoDe(new Date()), fb=[].filter.call(document.querySelectorAll('#npFechas [onclick^="npSetFecha"]'),function(b){return (b.getAttribute('onclick')||'').indexOf(hoy)>=0;}); if(fb[0])fb[0].click();
       var ee=document.getElementById('npEstadoEntrega'); ee.value='Entregado'; ee.dispatchEvent(new Event('change',{bubbles:true}));
       /* (27/11/2026) «Sale de» son botones en el pie (npDepWrap); al robot se le ofrece «prueba» sin nada marcado. */
+      /* (29/11/2026, alerta #983) La lista de depósitos llega con el stock (NP_STOCK._deps), que a veces tarda más que los
+         2,5 s de arriba: sin ella no hay botones («ve: » vacío). Se espera a que esté el depósito prueba, hasta 20 s. */
+      for(var wd=0;wd<40&&!(typeof npDepLista==='function'&&npDepLista().some(function(d){return d.id===${JSON.stringify(DEP)};}));wd++)await new Promise(function(r){setTimeout(r,500);});
+      try{ npDepRender(); }catch(e){}
       if(document.querySelector('.np-dep-op[data-dep='+JSON.stringify(${JSON.stringify(DEP)})+']')&&typeof npDepElegir==='function')npDepElegir(${JSON.stringify(DEP)});
       /* (24/11/2026) Sin el depósito prueba, el Entregado saldría del freezer por defecto (ustariz): corta. */
       if(typeof npDepElegido!=='function'||npDepElegido()!==${JSON.stringify(DEP)})return {err:'el selector «Sale de» no tiene el depósito prueba: no guardo (saldría de un freezer real) · ve: '+[].map.call(document.querySelectorAll('.np-dep-op'),function(b){return b.getAttribute('data-dep');}).join()+' · rol '+((typeof SESSION!=='undefined'&&SESSION&&SESSION.rol)||'?')};
@@ -643,7 +647,7 @@ const rpc = (fn, p) => ev(`(async function(){ var sb=await _sbPermiso(true); if(
      verse; el paso «stock a los 2 min» lo vuelve a leer antes de la limpieza. */
   const stockPd = async () => { const d = await rpc('stock_tab_pantalla', {}); const p = ((d && d.stock) || []).find((x) => String(x.a || x.abbr || '').trim() === SKU);
     const pd = (p && (p.pd || p.porDep)) || {}; return { prueba: Number(pd[DEP]) || 0, ustariz: Number(pd.ustariz) || 0 }; };
-  let STOCK_ESPERADO = null, T_ULTIMO_MOV = 0;
+  let STOCK_ESPERADO = null, T_ULTIMO_MOV = 0, LB0_PORTAL, SE_PORTAL = null;
   await paso('traspaso PRUEBA ida y vuelta', async () => {
     const libro = stockPd;
     const reintentar = async (fn) => { let r = null; for (let k = 0; k < 12; k++) { r = await fn(); if (!(r && r.acomodando)) break; await pausa(10000); } return r; };
@@ -802,7 +806,11 @@ const rpc = (fn, p) => ev(`(async function(){ var sb=await _sbPermiso(true); if(
     const ep = await rpc('red_efectivo_pantalla', {}).catch(() => null);
     if (!(ep && ep.avisosTr)) return { ok: true, salteado: true, detalle: 'espera la migración 839 (aviso de transferencia y señal a Cobranza)' };
     const libroPrueba = async () => { const lv = await rpc('robot_verificar', { p: {} }).catch(() => null); return lv && lv.libro ? Number((lv.libro[DEP] || {}).q) || 0 : null; };
-    const lb0 = STOCK_ESPERADO ? await libroPrueba() : null;
+    /* (29/11/2026, #957 la tercera) La base del libro se toma UNA vez, en la primera vuelta. Si el paso falla después de
+       entregar y se reintenta, la 2ª vuelta leía el libro ya con la salida adentro: medía 0, no descontaba nada y «stock a
+       los 2 min» daba «¡EL LIBRO VOLVIÓ PARA ATRÁS!» con el libro bien (29/11 a la mañana). */
+    if (LB0_PORTAL === undefined) { LB0_PORTAL = STOCK_ESPERADO ? await libroPrueba() : null; SE_PORTAL = STOCK_ESPERADO; }
+    const lb0 = LB0_PORTAL;
     const r = await require('./portal_rep.js')({ cdp, url: URL_APP, usuario: CRED.repUsuario, pin: CRED.repPin, n: REP_PED_N, admin: { ev, esperar }, observador: process.env.ROBOT_OBSERVADOR || '' });
     Object.assign(METRICAS, r.metricas || {});
     /* (26/11/2026, alerta #957) Entregar el autopedido saca 1 PRUEBA del depósito prueba (-SAL del Red). Pasa DESPUÉS de
@@ -812,11 +820,13 @@ const rpc = (fn, p) => ev(`(async function(){ var sb=await _sbPermiso(true); if(
        con stock. Si en ese momento no alcanzaba el PRUEBA, el alta lo mandó a OC (`sinLibro`) y entregarlo no mueve el
        libro: desde b9ff113 las corridas daban «esperado 2 · libro 3» con el libro bien. Se mide lo que movió la entrega
        (el libro antes y después de Mi Portal): 0 o −1 es correcto; otra cosa resta 1 y queda dicha en el detalle. */
-    if (STOCK_ESPERADO && lb0 != null && /(^| · )1 entregar \(#/.test(String(r.detalle || ''))) {
+    /* Se mide siempre que haya base, no solo si el detalle dice «1 entregar»: la entrega pudo pasar en la vuelta que falló. */
+    /* Cada vuelta recalcula desde lo esperado ANTES de la 1ª (SE_PORTAL): reintentar no descuenta dos veces. */
+    if (SE_PORTAL && lb0 != null) {
       const lb1 = await libroPrueba(), dl = lb1 == null ? -1 : lb1 - lb0;
       const ok01 = dl === 0 || dl === -1;
-      STOCK_ESPERADO = { prueba: STOCK_ESPERADO.prueba + (ok01 ? dl : -1), ustariz: STOCK_ESPERADO.ustariz,
-        de: STOCK_ESPERADO.de + (dl === 0 ? ' (la entrega del autopedido #' + REP_PED_N + ' no movió el libro: nació sin stock)' : ' menos la entrega del autopedido #' + REP_PED_N) + (ok01 ? '' : ' (¡la entrega movió ' + dl + '!)') };
+      STOCK_ESPERADO = { prueba: SE_PORTAL.prueba + (ok01 ? dl : -1), ustariz: SE_PORTAL.ustariz,
+        de: SE_PORTAL.de + (dl === 0 ? ' (la entrega del autopedido #' + REP_PED_N + ' no movió el libro: nació sin stock)' : ' menos la entrega del autopedido #' + REP_PED_N) + (ok01 ? '' : ' (¡la entrega movió ' + dl + '!)') };
     }
     return { ok: r.ok, detalle: r.detalle };
   }, { escribe: true, topeMs: 90000 });
@@ -1064,7 +1074,10 @@ const rpc = (fn, p) => ev(`(async function(){ var sb=await _sbPermiso(true); if(
   });
 
   await paso('nadie lee la foto de Apps Script', async () => {
-    const f = JSON.parse(await ev(`JSON.stringify(window.__fotoApps||null)`).catch(() => 'null'));
+    /* (29/11/2026) Desde hoy el front no tiene NINGÚN fetch a erp_screen_snapshot (los 6 caminos contestan [] sin red):
+       este paso cuida que no vuelva uno. Si la página está recargando, el ev falla y se leía «no existe»: se reintenta. */
+    let f = JSON.parse(await ev(`JSON.stringify(window.__fotoApps||null)`).catch(() => 'null'));
+    if (f === null) { await pausa(3000); f = JSON.parse(await ev(`JSON.stringify(window.__fotoApps||null)`).catch(() => 'null')); }
     if (f === null) return { ok: false, detalle: 'el ERP no tiene el corte de la foto (window.__fotoApps no existe)' };
     return { ok: !f.length, detalle: f.length ? 'intentaron leer erp_screen_snapshot: ' + [...new Set(f)].join(', ') : 'ninguna lectura de erp_screen_snapshot' };
   });
