@@ -25,7 +25,7 @@ const hoyISO = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America
     console.log('\n=== ' + caso + (caso === 'A' ? ': sin pedidos suyos' : ': con un pedido suyo por dar') + ' (390, ' + MOTOR + ') ===');
     const br = await pw[MOTOR].launch();
     try {
-      const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: MOTOR !== 'firefox', hasTouch: true });
+      const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: MOTOR !== 'firefox', hasTouch: true, serviceWorkers: 'block' });   /* en vivo el SW se come las llamadas y route no las ve */
       await ctx.addInitScript(CORTE);
       let tocadas = 0;
       await ctx.route(/\/rest\/v1\/rpc\/ruta_entregas_(pantalla|base)/, async (route) => {
