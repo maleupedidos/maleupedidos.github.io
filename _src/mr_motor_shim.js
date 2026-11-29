@@ -10,12 +10,19 @@ function _billeterasVivas_() { var b = (_MR.bil || {}).billeteras || {}; return 
 
 function _mrmCargar_(d) {
   var H = {}, cab = (d.cab || []).slice(), filas = [cab];
+  /* (935) «Cobró en persona» no es una columna de la planilla (vive en la base, 648): se agrega al final para que
+     `_doGetMiReparto` sepa quién cobró. «Fecha de Cobro» sí está; si faltara, también. */
+  ['Cobró en persona', 'Fecha de Cobro'].forEach(function (h) { if (cab.indexOf(h) < 0) cab.push(h); });
   var ix = function (n, def) { var i = cab.indexOf(n); return i >= 0 ? i : def; };
   var c = { n: ix('N° Pedido', 1), cli: ix('Cliente', 7), est: ix('Estado de Entrega', 10), pago: ix('Estado de Pago', 12),
     tot: ix('Total ($)', ix('Total', 13)), ef: ix('Efectivo', 15), tr: ix('Transferencia', 16), pef: ix('Propina Efectivo', 19),
-    ptr: ix('Propina Transferencia', 20), rep: ix('Repartidor', -1), sb: ix('Sub Barrio', -1), fent: ix('Fecha Entrega', ix('Fecha de Entrega', -1)) };
-  (d.home || []).forEach(function (x) {
+    ptr: ix('Propina Transferencia', 20), rep: ix('Repartidor', -1), sb: ix('Sub Barrio', -1), fent: ix('Fecha Entrega', ix('Fecha de Entrega', -1)),
+    qp: ix('Cobró en persona', -1), fcob: ix('Fecha de Cobro', -1) };
+  /* (935) `cobros`: lo que cobró esta persona ese día y entregó otro (o nadie). Son filas de Home como las otras. */
+  (d.home || []).concat(d.cobros || []).forEach(function (x) {
     var f = []; for (var i = 0; i < Math.max(cab.length, 60); i++) f.push('');
+    if (c.qp >= 0) f[c.qp] = x.qp || '';
+    if (c.fcob >= 0) f[c.fcob] = _motFecha_(x.fcob) || '';
     f[c.n] = x.n; f[c.cli] = x.cli; f[c.est] = x.est; f[c.pago] = x.pago; f[c.tot] = Number(x.sub) || 0;
     f[c.ef] = Number(x.ef) || 0; f[c.tr] = Number(x.tr) || 0; f[c.pef] = Number(x.pef) || 0; f[c.ptr] = Number(x.ptr) || 0;
     if (c.rep >= 0) f[c.rep] = x.rep;

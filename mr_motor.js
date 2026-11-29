@@ -274,28 +274,37 @@ function _doGetMiReparto(e) {
   var entregas = [];
   var sumPropEf = 0, sumPropTr = 0;
   var sumCobEf = 0, sumCobTr = 0;
+  /* (935, 29/11/2026) LA PLATA ES DE QUIEN COBRÓ, NO DE QUIEN ENTREGÓ (regla del 13/9). Home #2589: Tatu lo entregó el
+     25/11 y Tadeo cobró los $74.100 el 26/11; a Tatu le figuraba como plata en mano. Ahora la entrega queda en su lista
+     con `co` y no le suma; a quien cobró le suma el día del cobro (`cobrosOtros`). La col «Cobró en persona» no está en
+     la planilla: la pone el shim de la base (648/650). Sin ella, todo como antes. */
+  var iCobP = idx['Cobró en persona'] != null ? idx['Cobró en persona'] : -1;
+  var iFCob = idx['Fecha de Cobro'] != null ? idx['Fecha de Cobro'] : -1;
+  var cobrosOtros = [], sumCobEfOtros = 0, propEfOtros = 0;
 
   for (var r = 1; r < data.length; r++) {
     var row = data[r];
     var estEnt = String(row[iEstadoEnt] || '').trim();
     if (estEnt !== 'Entregado') continue;
     var rep = String(row[iRep] || '').trim();
-    if (!rep || rep.toLowerCase() !== usuarioLow) continue;
+    /* (935) Quién cobró en persona. Vacío = el repartidor (lo de antes de la 648). */
+    var quienP = iCobP >= 0 ? String(row[iCobP] || '').trim() : '';
+    var cobroAjeno = !!quienP && quienP.toLowerCase() !== rep.toLowerCase();
+    if (!rep || rep.toLowerCase() !== usuarioLow) {
+      /* Lo entregó otro (o nadie) y lo cobró esta persona: suma a SU mano, el día del cobro. */
+      if (!quienP || quienP.toLowerCase() !== usuarioLow) continue;
+      if (String(row[iEstadoPago] || '').trim() !== 'Cobrado') continue;
+      if (_mrDiaISO_(iFCob >= 0 ? row[iFCob] : null) !== fechaISO) continue;
+      var efO = Number(row[iEf]) || 0, peO = Math.max(0, Number(row[iPropEf]) || 0);
+      if (efO + peO <= 0) continue;
+      sumCobEfOtros += efO + peO; propEfOtros += peO;
+      cobrosOtros.push({ n: String(row[iN] || '').trim(), c: String(row[iCliente] || '').trim(), ef: efO, pEf: peO,
+        rep: rep, fe: _mrDiaISO_(iFEnt >= 0 ? row[iFEnt] : null) });
+      continue;
+    }
 
     // Comparar fecha entrega real con la pedida (ISO)
-    var fRaw = (iFEnt >= 0) ? row[iFEnt] : null;
-    var fISO = '';
-    if (fRaw instanceof Date) {
-      fISO = Utilities.formatDate(fRaw, 'America/Argentina/Buenos_Aires', 'yyyy-MM-dd');
-    } else if (fRaw) {
-      var s = String(fRaw).trim().split(' ')[0];
-      var m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-      if (m) {
-        fISO = m[3] + '-' + (m[2].length===1?'0'+m[2]:m[2]) + '-' + (m[1].length===1?'0'+m[1]:m[1]);
-      } else if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
-        fISO = s.substring(0,10);
-      }
-    }
+    var fISO = _mrDiaISO_((iFEnt >= 0) ? row[iFEnt] : null);
     if (fISO !== fechaISO) continue;
 
     var nPed   = String(row[iN] || '').trim();
@@ -314,7 +323,8 @@ function _doGetMiReparto(e) {
     sumPropTr += propTr;
     // Solo cuenta para la billetera lo cobrado en efectivo.
     // Propina ef se incluye aparte porque se suma al cobro físico que recibe el repartidor.
-    if (cobrado) { sumCobEf += ef + propEf; sumCobTr += tr + propTr; }
+    /* (935) Si lo cobró otra persona, el efectivo es de ella: la entrega queda en la lista (`co`), no en la mano. */
+    if (cobrado) { if (!cobroAjeno) sumCobEf += ef + propEf; sumCobTr += tr + propTr; }
 
     entregas.push({
       n: nPed, c: cliente, $: total,
@@ -322,9 +332,10 @@ function _doGetMiReparto(e) {
       ef: ef, tr: tr,
       vto: vueltoPorPed[nPed] || 0,   // vuelto en efectivo dado en este pedido
       sb: subBarrio, l: lote,
-      ep: estPag, cb: cobrado
+      ep: estPag, cb: cobrado, co: (cobrado && cobroAjeno) ? quienP : ''
     });
   }
+  sumCobEf += sumCobEfOtros;
 
   var propinasTot = sumPropEf + sumPropTr;
   return ContentService.createTextOutput(JSON.stringify({
@@ -347,8 +358,19 @@ function _doGetMiReparto(e) {
     cobradoTrHoy: sumCobTr,
     plataEnMano: billeteraIni + sumCobEf + ajusteCruzado,
     cierreDia: cierreDia,
-    entregas: entregas
+    entregas: entregas,
+    cobrosOtros: cobrosOtros,              // (935) lo que cobró esta persona hoy y entregó otro: ya está en cobradoEfHoy
+    propinasEfOtros: propEfOtros           // sus propinas en efectivo (no son de esta persona: van aparte de «venta cobrada»)
   })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function _mrDiaISO_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, 'America/Argentina/Buenos_Aires', 'yyyy-MM-dd');
+  if (!v) return '';
+  var s = String(v).trim().split(' ')[0];
+  var m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (m) return m[3] + '-' + (m[2].length === 1 ? '0' + m[2] : m[2]) + '-' + (m[1].length === 1 ? '0' + m[1] : m[1]);
+  return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.substring(0, 10) : '';
 }
 
 function _bilDeQuienConsulta_(bv, usuario, colD) {
@@ -364,12 +386,19 @@ function _bilDeQuienConsulta_(bv, usuario, colD) {
 
 function _mrmCargar_(d) {
   var H = {}, cab = (d.cab || []).slice(), filas = [cab];
+  /* (935) «Cobró en persona» no es una columna de la planilla (vive en la base, 648): se agrega al final para que
+     `_doGetMiReparto` sepa quién cobró. «Fecha de Cobro» sí está; si faltara, también. */
+  ['Cobró en persona', 'Fecha de Cobro'].forEach(function (h) { if (cab.indexOf(h) < 0) cab.push(h); });
   var ix = function (n, def) { var i = cab.indexOf(n); return i >= 0 ? i : def; };
   var c = { n: ix('N° Pedido', 1), cli: ix('Cliente', 7), est: ix('Estado de Entrega', 10), pago: ix('Estado de Pago', 12),
     tot: ix('Total ($)', ix('Total', 13)), ef: ix('Efectivo', 15), tr: ix('Transferencia', 16), pef: ix('Propina Efectivo', 19),
-    ptr: ix('Propina Transferencia', 20), rep: ix('Repartidor', -1), sb: ix('Sub Barrio', -1), fent: ix('Fecha Entrega', ix('Fecha de Entrega', -1)) };
-  (d.home || []).forEach(function (x) {
+    ptr: ix('Propina Transferencia', 20), rep: ix('Repartidor', -1), sb: ix('Sub Barrio', -1), fent: ix('Fecha Entrega', ix('Fecha de Entrega', -1)),
+    qp: ix('Cobró en persona', -1), fcob: ix('Fecha de Cobro', -1) };
+  /* (935) `cobros`: lo que cobró esta persona ese día y entregó otro (o nadie). Son filas de Home como las otras. */
+  (d.home || []).concat(d.cobros || []).forEach(function (x) {
     var f = []; for (var i = 0; i < Math.max(cab.length, 60); i++) f.push('');
+    if (c.qp >= 0) f[c.qp] = x.qp || '';
+    if (c.fcob >= 0) f[c.fcob] = _motFecha_(x.fcob) || '';
     f[c.n] = x.n; f[c.cli] = x.cli; f[c.est] = x.est; f[c.pago] = x.pago; f[c.tot] = Number(x.sub) || 0;
     f[c.ef] = Number(x.ef) || 0; f[c.tr] = Number(x.tr) || 0; f[c.pef] = Number(x.pef) || 0; f[c.ptr] = Number(x.ptr) || 0;
     if (c.rep >= 0) f[c.rep] = x.rep;
