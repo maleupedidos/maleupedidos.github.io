@@ -19762,7 +19762,7 @@ function _leerVersion(app){
    "El HTML no sabe que version es" dejo de ser cierto: el build le escribe
    adentro el CACHE_NAME de sw-panel.js, el mismo que deploy.sh obliga a subir en
    cada cambio. Si lo publicado dice otra cosa, esta pagina es vieja. Punto. */
-var _APP_CN_PAGINA='maleu-panel-v1405';
+var _APP_CN_PAGINA='maleu-panel-v1406';
 
 /* Devuelve [{k,v}] si lo publicado no es lo que esta pagina corre. */
 function _chequearVersiones(){
@@ -46676,6 +46676,7 @@ function eerrFetchDeudaProv(cb,forzar){
     // Backend devuelve d.deudas[] (no d.provs). Cada item: {n, total (deuda viva FIFO), semanas[]}.
     /* Una copia mala guardada antes del 15/9/2026 ({ok:false}) no se pinta como deuda 0 */
     if(!d||!Array.isArray(d.deudas))return;
+    try{ _consigAbPoner(d.deudas); }catch(eCs){}   /* (959) */
     var total=0,det=[];
     (d.deudas||[]).forEach(function(p){
       var deudaProv=Number(p.total)||0;
@@ -48443,7 +48444,16 @@ function _sueldoComprometido(mn,anio){
    `_eerrStockT`: de cuando es la foto (para decirlo si quedo vieja).
    `forzar` (el ↻ de Inicio) vuelve a pedir aunque ya haya un valor. */
 var _eerrStockVal=null,_eerrStockFallo=0,_eerrStockN=0,_eerrStockT=0,_eerrStockMal=false;
-function _eerrStockSuma(st){var t=0;(st||[]).forEach(function(s){var v=Number(s.iv||0);if(v>0)t+=v;});return t;}
+/* (959, 30/11/2026) Lo que está EN CONSIGNACIÓN es del proveedor, no de Maleu: no suma al stock al costo (ni, con eso, a
+   «Lo que tenés neto»). Las abreviaturas las dice el motor de Pagos (`deudas[].consig.abbrs`); cuando llegan, se recalcula
+   con la última lista. El CMV no cambia: sale del EERR de la base. */
+var _consigAb={}, _eerrStockUlt=null;
+function _eerrStockSuma(st){_eerrStockUlt=st;var t=0;(st||[]).forEach(function(s){if(_consigAb[String(s.a||s.abbr||'').trim()])return;var v=Number(s.iv||0);if(v>0)t+=v;});return t;}
+function _consigAbPoner(deudas){
+  var n={}; (deudas||[]).forEach(function(p){ ((p&&p.consig&&p.consig.abbrs)||[]).forEach(function(a){ n[String(a).trim()]=1; }); });
+  if(Object.keys(n).sort().join('|')===Object.keys(_consigAb).sort().join('|'))return false;
+  _consigAb=n; if(_eerrStockUlt&&_eerrStockVal!==null)_eerrStockVal=_eerrStockSuma(_eerrStockUlt); return true;
+}
 function _eerrStockCuenta(st){var n=0;(st||[]).forEach(function(s){if(Number(s.iv||0)>0)n++;});return n;}
 /* (20/11/2026) «Maximum call stack size exceeded» en Inicio (ventana nueva, sin palancas todavía): con la copia guardada de
    `stockTab1`, `traer` pintaba AL TOQUE → el repintado de Inicio volvía a llamar acá → arriba se recalculaba desde D.stock
@@ -98667,6 +98677,14 @@ function _renderPagosInner() {
               : (_alDia ? '<span class="deuda-aldia">Al día</span>' : '<span class="deuda-total">' + abaFormatMoney(neto) + '</span>'))
             + (_retC.falta > 0.01 ? '<span class="deuda-ret">+ ' + abaFormatMoney(_retC.falta) + ' por retirar</span>' : '') + '</div>';
     html += _sinRecH;
+    /* (959, 30/11/2026) EN CONSIGNACIÓN: se le debe lo vendido; lo que sigue en el depósito es de ellos (no es stock de
+       Maleu ni deuda). Lo arma el motor (`_consigAplicar_`) con la marca de la ficha del proveedor. */
+    if (d.consig) {
+      var _cu = Math.round(Number(d.consig.unidades) || 0), _cv = Math.round(Number(d.consig.vendidas) || 0);
+      html += '<div class="pago-libre-p deuda-consig"><b>En consignación</b> · ' + _cu + (_cu === 1 ? ' unidad' : ' unidades') + ' en el depósito (' +
+              abaFormatMoney(Number(d.consig.valor) || 0) + ', son de ellos). Se le debe lo vendido' +
+              (_cv > 0 ? ': ' + _cv + (_cv === 1 ? ' unidad' : ' unidades') : ': nada todavía') + '.</div>';
+    }
 
     /* Arriba queda solo lo que sirve para decidir (9/10/2026): lo que se debe (en
        el encabezado) y lo que hay a favor. «Original $25.007.100 · Pagado

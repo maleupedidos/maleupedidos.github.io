@@ -40,7 +40,9 @@ _Hoja.prototype.getRange = function (r, c, nr, nc) {
 _Hoja.prototype.getDataRange = function () { return this.getRange(1, 1, this.getLastRow(), this.getLastColumn()); };
 _Hoja.prototype.appendRow = function () {};
 _Hoja.prototype.setFrozenRows = function () {};
-var _HOJAS = {}, _PAGOS = [];
+var _HOJAS = {}, _PAGOS = [], _CONSIG = [];
+/* (959) Los proveedores en consignación los da la base (`busqueda_pantalla` → `consig`, de la ficha del proveedor). */
+function _consigDatos_() { return _CONSIG || []; }
 var SS = { getSheetByName: function (n) { return _HOJAS[n] || null; },
   insertSheet: function (n) { return (_HOJAS[n] = new _Hoja(n, [])); } };
 var CacheService = { getScriptCache: function () { return { get: function () { return null; }, put: function () {}, remove: function () {} }; } };
@@ -333,6 +335,39 @@ function _pagosProvDesdePg_(filasHoja) {
   } catch (e) {
     return { ok: false, porQue: String((e && e.message) || e).slice(0, 120) };
   }
+}
+
+function _consigAplicar_(deudas) {
+  var lista = _consigDatos_() || [], out = {};
+  if (!lista.length) return out;
+  var norm = function (s) { return String(s || '').toLowerCase().replace(/\s*\(.*\)\s*$/, '').replace(/\s+/g, ' ').trim(); };
+  var marca = {}; lista.forEach(function (n) { marca[norm(n)] = true; });
+  var st = {}, hP = SS.getSheetByName('Productos');
+  if (hP && hP.getLastRow() > 1) hP.getRange(2, 1, hP.getLastRow() - 1, 8).getValues().forEach(function (f) {
+    var a = String(f[2] || '').trim(); if (a) st[a] = Math.max(0, Number(f[5]) || 0);
+  });
+  Object.keys(deudas).forEach(function (prov) {
+    if (!marca[norm(prov)]) return;
+    var d = deudas[prov], rec = {}, info = { unidades: 0, valor: 0, vendidas: 0, abbrs: [] };
+    (d.rows || []).forEach(function (rw) { if (rw.abbr && !rw.redondeo) rec[rw.abbr] = (rec[rw.abbr] || 0) + (Number(rw.q) || 0); });
+    var debe = {}; Object.keys(rec).forEach(function (a) { debe[a] = Math.max(0, rec[a] - (st[a] || 0)); info.abbrs.push(a); });
+    var sems = {}, total = 0, rows = [];
+    (d.rows || []).slice().sort(function (x, y) { return String(x.sem).localeCompare(String(y.sem)) || (x.r - y.r); }).forEach(function (rw) {
+      if (rw.redondeo || !rw.abbr) { sems[rw.sem] = (sems[rw.sem] || 0) + rw.costo; total += rw.costo; rows.push(rw); return; }
+      var qr = Number(rw.q) || 0, cu = Number(rw.costoU) || (qr ? rw.costo / qr : 0);
+      var q = Math.min(qr, debe[rw.abbr] || 0); debe[rw.abbr] = (debe[rw.abbr] || 0) - q;
+      info.unidades += qr - q; info.valor += (qr - q) * cu;
+      if (q > 0) {
+        var c = Math.round(q * cu * 100) / 100;
+        var nr = {}; Object.keys(rw).forEach(function (k) { nr[k] = rw[k]; }); nr.q = q; nr.costo = c; nr.consig = true;
+        rows.push(nr); sems[rw.sem] = (sems[rw.sem] || 0) + c; total += c; info.vendidas += q;
+      }
+    });
+    info.valor = Math.round(info.valor * 100) / 100;
+    deudas[prov] = { total: total, semanas: sems, rows: rows };
+    out[prov] = info;
+  });
+  return out;
 }
 
 function _doGetBusqueda() {
@@ -814,6 +849,10 @@ function _doGetBusqueda() {
     dR.rows.push({ r: 0, prod: x.monto < 0 ? 'Redondeo (pagaste de menos)' : 'Redondeo (pagaste de más)', abbr: '', q: 1, costoU: x.monto, costo: x.monto, sem: x.sem,
                    canal: 'Redondeo', cliente: x.id + ' del ' + x.fecha, nped: '', redondeo: x.id });
   });
+  /* (959) Los proveedores en consignación: se les debe lo vendido, no lo recibido. */
+  var _consig = {};
+  try { _consig = _consigAplicar_(deudas); } catch (eCsg) { try { _logError_('busqueda consignacion: ' + eCsg); } catch (_e) {} }
+  Object.keys(_consig).forEach(function (p) { if (!deudas[p]) deudas[p] = { total: 0, semanas: {}, rows: [] }; });
   var SALDO_FAVOR_DESDE_TS = new Date('2026-10-02T00:00:00-03:00').getTime();
   /* Notas de credito vigentes (20/10/2026): ver NC_HOJA_. */
   var _ncPorProv = {};
@@ -913,9 +952,10 @@ function _doGetBusqueda() {
     /* Con un redondeo marcado en los ultimos 30 dias sigue en la lista aunque
        quede saldado: es donde esta el «Deshacer» (14/10/2026). */
     var _redRec = _redVig.some(function (x) { return x.prov === prov && x.fDate && (Date.now() - x.fDate.getTime()) < 30 * 86400000; });
-    if (totalPendiente > 0.0001 || saldoLibre > 0.01 || aFavor > 0.01 || _redRec || ncLista.length || (porRetirar[prov] || []).length) {
+    if (totalPendiente > 0.0001 || saldoLibre > 0.01 || aFavor > 0.01 || _redRec || ncLista.length || (porRetirar[prov] || []).length || _consig[prov]) {
       deudasArr.push({
         n: prov,
+        consig: _consig[prov] || null,   /* (959) {unidades, valor, vendidas, abbrs}: lo que sigue en el depósito es de ellos */
         total: totalPendiente,
         original: totalOriginal,
         pagado: totalPagado,
@@ -1471,7 +1511,7 @@ function _bqmCargar_(d) {
   H[NC_HOJA_] = new _Hoja(NC_HOJA_, [NC_CAB_.slice()].concat((d.nc || []).map(function (x) {
     return [x.id, _bqmFecha_(x.f) || '', x.prov, Number(x.monto) || 0, x.motivo, x.det, x.quien, x.est, '', ''];
   })));
-  _PAGOS = d.pagos || [];
+  _PAGOS = d.pagos || []; _CONSIG = Array.isArray(d.consig) ? d.consig : [];
   var pg = [['Fecha']]; _PAGOS.forEach(function () { pg.push(['x']); });
   H['Pagos Proveedores'] = new _Hoja('Pagos Proveedores', pg);
   H.Productos = new _Hoja('Productos', [['N°', 'Producto', 'Abreviatura']].concat((d.prod || []).map(function (x, i) {
@@ -1492,7 +1532,7 @@ G.BQ_MOTOR = {
       var o = JSON.parse(_doGetBusqueda().getContent());
       o.base = true;
       return o;
-    } finally { _ahora = null; _HOJAS = {}; _PAGOS = []; }
+    } finally { _ahora = null; _HOJAS = {}; _PAGOS = []; _CONSIG = []; }
   }
 };
 

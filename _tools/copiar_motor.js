@@ -119,7 +119,7 @@ const MOTORES = [
      config de la base) lo reemplaza el shim; los pagos los contesta `datos.pagos`. */
   { salida: 'bq_motor.js', armar: () => envolver(
       cierre(fs.readFileSync(CODE, 'utf8'), '_doGetBusqueda', new Set(['_logError_', '_crmPgConfig_', '_uf_', '_alertaTecnica_',
-        '_avisar_', '_avisarPedido_', '_avisarNegocio_', '_avisarCanal_', '_avisarFallo_', '_mlAvisar_', '_medRed_', '_wati429_'])),
+        '_avisar_', '_avisarPedido_', '_avisarNegocio_', '_avisarCanal_', '_avisarFallo_', '_mlAvisar_', '_medRed_', '_wati429_', '_consigDatos_'])),
       fs.readFileSync(path.join(RAIZ, '_src', 'bq_motor_shim.js'), 'utf8'), 'El motor de Abastecimiento (200)') },
   /* (201) La escala de Red (`redEscala`). Las consultas a la base las contesta el shim con lo que
      trajo `red_escala_pantalla`; el mapa de columnas de Red, tambien. No escribe ni avisa. */
