@@ -2063,7 +2063,10 @@ function abaArranque(silent) {
 function abaRedondeo(btn) {
   if (!btn || btn.disabled) return;
   var prov = btn.getAttribute('data-prov'), sem = btn.getAttribute('data-sem'), monto = Number(btn.getAttribute('data-monto')) || 0;
-  if (!confirm('¿Los ' + abaFormatMoney(monto) + ' que le pagaste de más a ' + prov + ' son redondeo?\n\nSe suman a la compra de la semana ' + sem +
+  var _lbl = btn.textContent, _menos = monto < 0;   /* (957) negativo: lo que se pagó de menos y se cerró así */
+  if (!confirm(_menos
+      ? '¿Los ' + abaFormatMoney(-monto) + ' que faltan de la semana ' + sem + ' de ' + prov + ' son redondeo?\n\nSe descuentan de la compra de esa semana (baja Mercadería) y la semana queda en $0. Se puede deshacer.'
+      : '¿Los ' + abaFormatMoney(monto) + ' que le pagaste de más a ' + prov + ' son redondeo?\n\nSe suman a la compra de la semana ' + sem +
                ' (van a Mercadería) y dejan de quedar a cuenta. Se puede deshacer.')) return;
   btn.disabled = true; btn.textContent = 'Guardando…';
   var _rdBody = { action: 'provRedondeo', prov: prov, sem: sem, monto: monto };   /* (302) por la base si esta prendida */
@@ -2071,9 +2074,9 @@ function abaRedondeo(btn) {
     body: JSON.stringify(_rdBody) }))
     .then(function (r) { return r.json(); })
     .then(function (d) {
-      if (d && d.ok) { abaShowToast('Listo: ' + abaFormatMoney(monto) + ' sumados a la semana ' + sem); abaRefresh(true); }
-      else { btn.disabled = false; btn.textContent = 'Es redondeo, no lo cuentes'; abaShowToast((d && d.err) || 'No se pudo', 6000); }
-    }).catch(function () { btn.disabled = false; btn.textContent = 'Es redondeo, no lo cuentes'; abaShowToast('Sin conexión: probá de nuevo', 6000); });
+      if (d && d.ok) { abaShowToast(_menos ? 'Listo: semana ' + sem + ' saldada (' + abaFormatMoney(-monto) + ' de redondeo)' : 'Listo: ' + abaFormatMoney(monto) + ' sumados a la semana ' + sem); abaRefresh(true); }
+      else { btn.disabled = false; btn.textContent = _lbl; abaShowToast((d && d.err) || 'No se pudo', 6000); }
+    }).catch(function () { btn.disabled = false; btn.textContent = _lbl; abaShowToast('Sin conexión: probá de nuevo', 6000); });
 }
 function abaRedondeoDeshacer(id) {
   if (!confirm('¿Deshacer el redondeo ' + id + '? La diferencia vuelve a quedar a cuenta del proveedor.')) return;
@@ -3929,6 +3932,13 @@ function _renderPagosInner() {
         out += '<div class="sem-row"><span class="label">Original</span><span class="val">' + abaFormatMoney(s.original) + '</span></div>';
         out += '<div class="sem-row"><span class="label">Pagado</span><span class="val pag">' + abaFormatMoney(s.pagado) + '</span></div>';
       }
+      /* (30/11/2026, 957) Se pagó casi todo y falta poco (hasta REDONDEO_PROV_MAX y menos del 10%): «Se cerró así». Bernardo
+         Pisano, semana 47: $124.100, pagado $124.000 → un toque y la semana queda en $0 (redondeo −$100, con Deshacer). */
+      var _rMxS = Number(busqueda.redondeoMax) || 0, _pend = Number(s.pendiente) || 0;
+      if (!saldada && _rMxS > 0 && (Number(s.pagado) || 0) > 0.01 && _pend <= _rMxS + 0.001 && _pend < (Number(s.original) || 0) * 0.1) {
+        out += '<button type="button" class="btn-redondeo" data-prov="' + _abaH(d.n) + '" data-sem="' + _abaH(s.sem) + '" data-monto="' + (-Math.round(_pend * 100) / 100) + '" ' +
+               'onclick="abaRedondeo(this)">Se cerró así: los ' + abaFormatMoney(_pend) + ' son redondeo</button>';
+      }
       if (s.pagosImp && s.pagosImp.length > 0) {
         out += '<div class="sem-pagos-list">';
         s.pagosImp.forEach(function(p) {
@@ -4017,8 +4027,9 @@ function _renderPagosInner() {
     html += '<div class="deuda-historia">Comprado ' + abaFormatMoney(orig) + ' · pagado ' + abaFormatMoney(_abaPagadoReal(d)) +
             (_ncAp > 0.01 ? ' (más ' + abaFormatMoney(_ncAp) + ' compensados con nota de crédito)' : '') + '</div>';
     (d.redondeos || []).forEach(function (x) {
-      html += '<div class="deuda-historia">Redondeo ' + _abaH(x.id) + ' del ' + _abaH(x.fecha) + ': ' + abaFormatMoney(x.monto) +
-              ' sumados a la semana ' + _abaH(x.sem) + _abaSemTxt(x.sem) + ' <button type="button" class="btn-link" onclick="abaRedondeoDeshacer(\'' + _abaH(x.id) + '\')">Deshacer</button></div>';
+      /* (957) negativo = pagaste de menos: se descontó de la semana */
+      html += '<div class="deuda-historia">Redondeo ' + _abaH(x.id) + ' del ' + _abaH(x.fecha) + ': ' + (Number(x.monto) < 0 ? '−' + abaFormatMoney(-Number(x.monto)) + ' descontados de' : abaFormatMoney(x.monto) + ' sumados a') +
+              ' la semana ' + _abaH(x.sem) + _abaSemTxt(x.sem) + ' <button type="button" class="btn-link" onclick="abaRedondeoDeshacer(\'' + _abaH(x.id) + '\')">Deshacer</button></div>';
     });
 
     /* (13/11/2026) Un camino por caso: la deuda se paga con «Pagar semana N», lo que se retira con «Pagar al retirar», y
@@ -4503,6 +4514,14 @@ function confirmarPago(key, idx, semana, fz) {
       else if (/^todo_/.test(key) && !confirm('Son ' + abaFormatMoney(_exc) + ' más de lo que se debe (' + abaFormatMoney(_obj) + ').\n\n'
                + 'Si le pagaste de más a propósito, queda como saldo a favor y se descuenta de lo próximo que le compres.\n\n¿Lo cargo así?')) return;
     }
+    /* (30/11/2026, 957) PAGAR DE MENOS HASTA EL TOPE TAMBIÉN ES REDONDEO, SOLO. Bernardo Pisano, semana 47: se debían
+       $124.100 y se pagaron $124.000 («se cerró con esos 124.000», Tadeo). Lo que falta, si es hasta REDONDEO_PROV_MAX y
+       menos del 10% de lo que se debía (un pago parcial a propósito, $300 de $600, NO es redondeo), se marca como redondeo
+       NEGATIVO en esa semana: queda en $0, con su renglón «Redondeo −$100 descontados de la semana 47» y su Deshacer. */
+    else if (_obj != null && _tt > 0 && _tt < _obj - 0.5) {
+      var _fal = Math.round((_obj - _tt) * 100) / 100, _rMx2 = Number(busqueda.redondeoMax) || 0;
+      if (_rMx2 > 0 && _fal <= _rMx2 + 0.001 && _fal < _obj * 0.1 && _semRd && _dP) _redAuto = { prov: _dP.n, sem: _semRd, monto: -_fal };
+    }
   }
   var deudas = busqueda.deudas || [];
   var d = deudas[idx];
@@ -4617,8 +4636,9 @@ function confirmarPago(key, idx, semana, fz) {
       (typeof _hojaPost === 'function' ? _hojaPost(_rdB) : fetch(ABA_APPS_SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(_rdB) }))
         .then(function (r) { return r.json(); })
         .then(function (x) {
-          if (x && x.ok) abaShowToast('Pago registrado · ' + abaFormatMoney(_redAuto.monto) + ' de redondeo en la semana ' + _redAuto.sem + ': queda saldada', 5000);
-          else abaShowToast('El pago está, pero el redondeo de ' + abaFormatMoney(_redAuto.monto) + ' no: ' + ((x && (x.err || x.error)) || 'error') + '. Tocá «Es redondeo, no lo cuentes».', 8000);
+          var _rdTx = _redAuto.monto < 0 ? abaFormatMoney(-_redAuto.monto) + ' que faltaban, de redondeo,' : abaFormatMoney(_redAuto.monto) + ' de redondeo';
+          if (x && x.ok) abaShowToast('Pago registrado · ' + _rdTx + ' en la semana ' + _redAuto.sem + ': queda saldada', 5000);
+          else abaShowToast('El pago está, pero el redondeo de ' + abaFormatMoney(Math.abs(_redAuto.monto)) + ' no: ' + ((x && (x.err || x.error)) || 'error') + (_redAuto.monto < 0 ? '. La semana sigue debiendo esa diferencia.' : '. Tocá «Es redondeo, no lo cuentes».'), 8000);
           try { abaRefresh(true); } catch (eR) {}
         })
         .catch(function () { abaShowToast('El pago está, pero el redondeo no se pudo marcar: tocá «Es redondeo, no lo cuentes».', 8000); });

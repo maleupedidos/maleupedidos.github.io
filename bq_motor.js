@@ -810,7 +810,8 @@ function _doGetBusqueda() {
     var dR = deudas[x.prov];
     dR.semanas[x.sem] = (dR.semanas[x.sem] || 0) + x.monto;
     dR.total += x.monto;
-    dR.rows.push({ r: 0, prod: 'Redondeo (pagaste de más)', abbr: '', q: 1, costoU: x.monto, costo: x.monto, sem: x.sem,
+    /* (957) negativo = pagaste de menos: baja la semana */
+    dR.rows.push({ r: 0, prod: x.monto < 0 ? 'Redondeo (pagaste de menos)' : 'Redondeo (pagaste de más)', abbr: '', q: 1, costoU: x.monto, costo: x.monto, sem: x.sem,
                    canal: 'Redondeo', cliente: x.id + ' del ' + x.fecha, nped: '', redondeo: x.id });
   });
   var SALDO_FAVOR_DESDE_TS = new Date('2026-10-02T00:00:00-03:00').getTime();

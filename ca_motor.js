@@ -910,7 +910,8 @@ function _redondeosLeer_() {
 function _redondeosParaEerr_() {
   var MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
   try {
-    return _redondeosLeer_().filter(function (x) { return x.estado === 'Vigente' && x.fDate && x.monto > 0; }).map(function (x) {
+    /* (957) el de menos (negativo) también: baja Mercadería */
+    return _redondeosLeer_().filter(function (x) { return x.estado === 'Vigente' && x.fDate && Math.abs(x.monto) >= 0.005; }).map(function (x) {
       return { id: x.id, f: x.fecha, mes: MESES[x.fDate.getMonth()], anio: x.fDate.getFullYear(), $: x.monto,
                cat: 'Redondeo proveedor', con: 'Redondeo ' + x.prov + ' (semana ' + x.sem + ')' };
     });
