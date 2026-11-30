@@ -40958,11 +40958,14 @@ function _sueldoPersonas(){
    seria inventar. `__total` es todo lo girado del mes. */
 function _sueldoGirosPorMes(){
   var o={}, pers=_sueldoPersonas();
-  ((typeof D!=='undefined'&&D&&D.gastos)||[]).forEach(function(g){
-    if(_gastoLinea(g).linea!=='sueldo')return;
+  /* (30/11/2026, 946) Lo girado a los socios es la cuenta «Sueldo pagado a Tadeo y Lucas» del plan (`fue_sueldo_socios`),
+     de la caja clasificada en la base. Antes era «todo lo de categoría Sueldo» (`_gastoLinea`): el sueldo de un
+     repartidor sin nombre en la nota se le asignaba al único socio que cobraba ese mes. */
+  (_ecCopia()||[]).forEach(function(g){
+    if(g.t!=='g'||g.c!=='fue_sueldo_socios')return;
     var m=String(g.f||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
     if(!m)return;
-    var ym=m[3]+'-'+('0'+m[2]).slice(-2), mn=Number(m[2]), an=Number(m[3]), $=Number(g.$)||0;
+    var ym=m[3]+'-'+('0'+m[2]).slice(-2), mn=Number(m[2]), an=Number(m[3]), $=Number(g.m)||0;
     var txt=' '+_sueldoNorm((g.con||'')+' '+(g.not||'')).replace(/[^a-z0-9]+/g,' ')+' ';
     var quien='';
     pers.forEach(function(p){ if(!quien&&txt.indexOf(' '+p.k+' ')>=0)quien=p.k; });
@@ -41302,7 +41305,9 @@ function rEERR(){
   if(!VD){body.innerHTML='<div class="eerr-empty">Cargando ventas…</div>';loadVentas();return;}
   if(!_eerrFuentesListas(body))return;
   if(eerrModo==='financiero')rEERR_financiero(body);
-  else rEERR_dual(body);
+  /* (30/11/2026, 946) El económico de acá (`rEERR_dual`, la regla vieja) se borró: desde el 14/11 Inicio › EERR manda a
+     Resultados, donde el ECONÓMICO es el libro de la base. Si algo llegara acá, va allá. */
+  else if(typeof go==='function')go('resultados');
 }
 /* No hay nada que mirar en un mes que no empezo (8/10/2026: noviembre mostraba
    una perdida de $2.489.087 con los sueldos enteros y cero ventas). */
@@ -42432,21 +42437,6 @@ function rCierreInsights(box){
   box.innerHTML=h;
 }
 
-// Helper: KPIs económicos clave (totFact, totMB, totMC, ebitda, resNeto, totEstr) de cualquier mes.
-// Pure-function: usado por la tendencia 6 meses en el EERR económico.
-/* LOS GASTOS DE UN MES, por renglon, con las provisiones del EERR (14/9/2026).
-   Lo usan los KPIs del EERR y el PDF de la semana, que reparte los fijos del mes por
-   dia. El mismo criterio que la pantalla del EERR: `_gastoLinea` para cada gasto,
-   el sueldo FIJO del mes (no lo girado, ver `_sueldoCuenta`), max(real, piso) para
-   servicios, ocupacion y monotributo, mas la amortizacion imputada. Filtra por el NOMBRE del mes, como el EERR (el año es un
-   pendiente de todo el EERR, ver "Filtros de mes sin año").
-   `estr`: estructura (fijos) · `amort` · `imp`: impuestos · `ext`: extraordinarios. */
-/* Pagos anuales (6/10/2026). Un egreso con "· Anual" en el concepto (Microsoft
-   · Anual) se paga una vez y sirve doce meses: el ECONOMICO lo reparte en 12
-   cuotas iguales desde el mes en que salio. El financiero lo sigue viendo entero
-   el dia que se pago. `_eerrGastosEcon` son los egresos que el economico imputa
-   a un mes: los del mes, salvo los anuales, mas la cuota de cada anual vivo.
-   Cada cuota es una copia del asiento con `$` = 1/12 y `anual` = lo pagado. */
 /* El mes CON año (7/10/2026). Las hojas son acumulativas: desde enero de 2027
    un "Enero" puede ser de dos años, y filtrar por el nombre solo sumaba los dos
    (EERR, Cierre, Objetivo, cobros). El año sale de `mc` ("aaaa-mm"), de `anio`,
@@ -42516,30 +42506,14 @@ function _dmEnMes(dm,p,mn,anio){
   return !a||!anio||a===Number(anio);
 }
 function _esAnual(g){return /·\s*anual\b/i.test(String(g&&g.con||''));}
-function _eerrGastosEcon(mn,anio){
-  var MES=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'][mn-1];
-  var out=[], k=anio*12+mn-1;
-  ((typeof D!=='undefined'&&D&&D.gastos)||[]).forEach(function(g){
-    var f=_esAnual(g)?String(g.f||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/):null;
-    if(!f){if(_esDelMes(g,MES,anio))out.push(g);return;}
-    var c=k-(Number(f[3])*12+Number(f[2])-1);
-    if(c<0||c>11)return;
-    var x={};for(var q in g)x[q]=g[q];
-    x.anual=Number(g.$)||0;x.$=x.anual/12;x.cuota=c+1;
-    x.con=String(g.con||'')+' (cuota '+(c+1)+' de 12 del '+String(g.f).slice(0,10)+')';
-    out.push(x);
-  });
-  return out;
-}
 /* MERCADERIA REGALADA (7/10/2026, decision de Tadeo).
    Un pedido Entregado con facturado $0 es mercaderia que salio del freezer y no
    se vendio: la ruleta del QR regala empanadas para conseguir leads (Home #1024,
    24/9, $53.200 de costo). `ventas` descarta lo facturado en $0, asi que su costo
    no entraba en NINGUN renglon. Va a Campanas (variable): es lo que cuesta
    conseguir el cliente, igual que la pauta.
-   Una sola regla: la usan el EERR de la tab (rEERR_dual), los KPIs y Maleu -
-   Lectura (via _eerrMesGastos, copiada a Code.js), el PDF de la semana (por
-   rango de dias) y el comparador de la base.
+   Una sola regla: la usan el PDF de la semana (por rango de dias) y el libro de
+   la base (`_eerr_libro`), que es de donde salen el ECONÓMICO, los KPIs y Lectura.
    El dia es el de la VENTA (`_tendFechaVentaISO`, el criterio del backend): un
    rango de dias sirve para la semana del PDF y para el mes del EERR, y los dos
    dan lo mismo sobre los mismos pedidos. En Red `$` es lo que el vendedor le
@@ -42591,31 +42565,6 @@ function _eerrMermasMes(mn,anio){
   var ym=anio+'-'+String(mn).padStart(2,'0');
   return _eerrMermas(ym+'-01',ym+'-31');
 }
-function _eerrMesGastos(mn,anio){
-  var L={}, amort=0;
-  _eerrGastosEcon(mn,anio).forEach(function(g){
-    var k=_gastoLinea(g).linea;L[k]=(L[k]||0)+(Number(g.$)||0);
-  });
-  var fijoS=_sueldoFijoMes(mn,anio), provMono=0;
-  if(fijoS>0)L.sueldo=fijoS;
-  eerrProvisiones(mn,anio).forEach(function(p){
-    var monto=Number(p.monto)||0;
-    if(p.cat==='sueldo')return;   /* ya esta: el fijo, arriba */
-    else if(p.cat==='servicios')L.servicios=Math.max(L.servicios||0,monto);
-    else if(p.cat==='ocupacion')L.ocupacion=Math.max(L.ocupacion||0,monto);
-    else if(p.cat==='amortizacion')amort+=monto;
-    else if(p.cat==='impuesto_monotributo')provMono+=monto;   /* (15/11/2026) se suman: desde octubre son dos */
-  });
-  if(provMono>0)L.mono=Math.max(L.mono||0,provMono);
-  var MM=_eerrMermasMes(mn,anio);
-  if(MM.total)L.perdida=(L.perdida||0)+MM.total;
-  function v(k){return L[k]||0;}
-  var RG=_eerrRegaladosMes(mn,anio);
-  return {L:L,amort:amort,regalados:RG,mermas:MM,
-    estr:v('vehiculo')+v('planes')+v('software')+v('servicios')+v('honorarios')+v('ocupacion')+v('sueldo')+v('otros'),
-    imp:v('iibb')+v('mono')+v('impuesto'),ext:v('regalo')+v('perdida')+v('extra'),
-    camp:v('campanas')+RG.total,delivery:v('delivery')};
-}
 
 /* CUANTO DEL MES PASO (8/10/2026, Tadeo: "dale, por dias").
    Un mes cerrado es 1; uno que no empezo, 0; el mes en curso, dia/dias del mes.
@@ -42629,112 +42578,48 @@ function _eerrAvance(mn,anio){
   var d=Math.min(h.getDate(),dias);
   return {frac:d/dias,dia:d,dias:dias,enCurso:d<dias,futuro:false};
 }
-/* Los gastos del mes A HOY. En un mes cerrado es `_eerrMesGastos` tal cual.
-   En el mes en curso:
-   · lo que se carga aunque no se haya pagado (sueldo fijo, alquiler imputado,
-     servicios, monotributo, desgaste) va por los dias que pasaron;
-   · planes mensuales y nafta: lo pagado, o lo del mes anterior por esos dias si
-     todavia no se pago (`est` dice cuanto se estimo). Sin eso el dia 8 los
-     sueldos estaban y los planes ($320.000 en septiembre) figuraban en $0.
-   `_eerrMesGastos` NO se toca: el PDF de la semana reparte los fijos por dias
-   por su cuenta y los contaria dos veces. */
-function _eerrMesGastosAlDia(mn,anio){
-  var G=_eerrMesGastos(mn,anio),A=_eerrAvance(mn,anio);
-  G.av=A;G.est={};
-  if(A.frac>=1)return G;
-  var real={},L=G.L,fr=A.frac,amort=0;
-  _eerrGastosEcon(mn,anio).forEach(function(g){var k=_gastoLinea(g).linea;real[k]=(real[k]||0)+(Number(g.$)||0);});
-  var fijoS=_sueldoFijoMes(mn,anio);
-  if(fijoS>0)L.sueldo=fijoS*fr;
-  ['servicios','ocupacion','mono'].forEach(function(k){if(real[k])L[k]=real[k];else delete L[k];});
-  var provMono=0;
-  eerrProvisiones(mn,anio).forEach(function(p){
-    var m=(Number(p.monto)||0)*fr;
-    if(p.cat==='servicios')L.servicios=Math.max(L.servicios||0,m);
-    else if(p.cat==='ocupacion')L.ocupacion=Math.max(L.ocupacion||0,m);
-    else if(p.cat==='amortizacion')amort+=m;
-    else if(p.cat==='impuesto_monotributo')provMono+=m;   /* (15/11/2026) se suman */
-  });
-  if(provMono>0)L.mono=Math.max(L.mono||0,provMono);
-  G.amort=amort;
-  if(fr>0){
-    var pm=mn===1?12:mn-1,pa=mn===1?anio-1:anio,PL=_eerrMesGastos(pm,pa).L;
-    ['planes','vehiculo'].forEach(function(k){
-      var e=(PL[k]||0)*fr,r=L[k]||0;
-      if(e>r){G.est[k]=e-r;L[k]=e;}
-    });
-  }
-  function v(k){return L[k]||0;}
-  G.estr=v('vehiculo')+v('planes')+v('software')+v('servicios')+v('honorarios')+v('ocupacion')+v('sueldo')+v('otros');
-  G.imp=v('iibb')+v('mono')+v('impuesto');
-  return G;
-}
 
 // Replica la clasificación de calcEcon() pero standalone (no depende de mesNom outer).
-/* EL COSTO DE CATERING NO SE CUENTA DOS VECES (12/11/2026, Tadeo vía Organizador).
-   El costo cargado en cada pedido de Catering YA incluye las compras del evento, que además están cargadas
-   como egresos de categoría Catering. Hasta la v1082 el EERR sumaba las dos cosas. Ahora un egreso de
-   Catering se suma al costo SOLO si no hay un pedido de Catering ese mes ni el anterior (el anterior cubre
-   un reintegro que se paga después del evento: Laura Aguirre 25/9, reintegro del 16/10). No se borra ni se
-   recategoriza nada: sigue fuera de los gastos generales, igual que antes. */
-function _catMesConPedido(mn,anio){
-  if(!window.VD)return false;
-  var N=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
-  var hay=function(m,a){return VD.some(function(v){return v.canal==='Catering'&&_esDelMes(v,N[m-1],a);});};
-  return hay(mn,anio)||(mn===1?hay(12,anio-1):hay(mn-1,anio));
+/* (30/11/2026, encargo 1, migración 946) LOS NÚMEROS DEL MES SALEN DEL LIBRO. Hasta acá `eerrKpisMes` hacía su propia
+   cuenta con la regla vieja (`_gastoLinea` + `_eerrMesGastosAlDia`): Evolución y el Plan podían decir otro resultado que
+   Resultados › ECONÓMICO y el tablero de GM. Ahora es un adaptador sobre `eerr_meses_pantalla` (el R del libro de cada
+   mes): mismos campos que antes (totFact, totMB, mbPct, resNeto, rnPct…), el mismo número que el ECONÓMICO.
+   Mientras no llega devuelve null y `eerrKpisListo()` dice false: las pantallas muestran «Trayendo…» y se repintan solas. */
+var _EKM={d:null,t:0,vuelo:null,err:''};
+function _ekmCopia(){ if(!_EKM.d){ var g=_swrLeer('eerrmeses'); if(g&&g.d&&g.d.meses){ _EKM.d=g.d.meses; _EKM.t=g.t||0; } } return _EKM.d; }
+function _ekmPedir(forzar){
+  _ekmCopia();
+  if(_EKM.vuelo)return _EKM.vuelo;
+  if(!forzar&&_EKM.d&&Date.now()-_EKM.t<120000)return Promise.resolve(_EKM.d);
+  if(typeof _baseRpc!=='function')return Promise.resolve(null);
+  var y=new Date().getFullYear();
+  _EKM.vuelo=_baseRpc('eerr_meses_pantalla',{p_desde:(y-1)+'-01',p_hasta:y+'-12'}).then(function(d){
+    _EKM.vuelo=null;
+    var antes=JSON.stringify(_EKM.d||null);
+    _EKM.d=d.meses||{}; _EKM.t=Date.now(); _EKM.err=''; _swrGuardar('eerrmeses',{ok:true,meses:_EKM.d});
+    if(JSON.stringify(_EKM.d)!==antes){
+      try{ if(cur==='evolucion'&&typeof rEvolucion==='function')rEvolucion(); }catch(e){ console.error('rEvolucion()/eerr',e); }
+      try{ if(typeof window.planRepintarPorD==='function')window.planRepintarPorD(); }catch(e){}
+    }
+    return _EKM.d;
+  },function(e){ _EKM.vuelo=null; _EKM.err=String((e&&e.message)||e); return null; });
+  return _EKM.vuelo;
 }
+window.eerrKpisListo=function(){ _ekmCopia(); if(!_EKM.d||Date.now()-_EKM.t>120000)_ekmPedir(); return !!_EKM.d; };
 function eerrKpisMes(mn,anio){
   var MES_NOMBRES=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
-  var mesNom=MES_NOMBRES[mn-1];
-  function _norm(c){var s=String(c||'').trim().toLowerCase();if(s.length>3&&s.charAt(s.length-1)==='s')s=s.substring(0,s.length-1);return s;}
-  if(!window.VD)return null;
-  var ventas=VD.filter(function(v){return _esDelMes(v,mesNom,anio);});
-  var totFact=0,totCMV=0;
-  ventas.forEach(function(v){totFact+=Number(v.$)||0;totCMV+=Number(v.costo)||0;});
-  // CMV catering directo
-  ((D&&D.gastos)||[]).filter(function(g){return _esDelMes(g,mesNom,anio);}).forEach(function(g){
-    if(_norm(g.cat||'')==='catering'&&!_catMesConPedido(mn,anio))totCMV+=Number(g.$)||0;
-  });
-  /* Lo pagado de mas a un proveedor por redondear (14/10/2026): es costo de la compra. */
-  ((D&&D.redondeosProv)||[]).filter(function(g){return _esDelMes(g,mesNom,anio);}).forEach(function(g){totCMV+=Number(g.$)||0;});
-  var totMB=totFact-totCMV;
-  /* Los gastos del mes con la regla y las provisiones de `_eerrMesGastos`, la misma
-     cuenta que reparte los fijos en el PDF de la semana (14/9/2026). */
-  var GM=_eerrMesGastosAlDia(mn,anio);   /* el mes en curso, por los dias que pasaron (8/10/2026) */
-  var v_fl=GM.delivery,v_pk=0,v_camp=GM.camp,amortE=GM.amort;
-  var er=GM.L.regalo||0,ep=GM.L.perdida||0,eo=GM.L.extra||0,ii=GM.L.iibb||0,im=GM.L.mono||0,io=GM.L.impuesto||0;
-  // Maleu NO paga comisión Mercado Pago (los cobros llegan netos).
-  // Antes se calculaba 3% sobre cobros TR pero era incorrecto — sacado del EERR
-  // económico real hace varias sesiones. Acá también queda excluido.
-  // Packaging imputado por pedido Home/Pilar (igual que rEERR_dual)
-  var ymPk=anio+'-'+String(mn).padStart(2,'0');
-  var pedPk=_eerrBolsasMes(mn,anio);   /* (10/11/2026) de las ventas, no de la lista liviana de pedidos */
-  v_pk=Math.round(pedPk*(eerrConfig('COSTO_PACKAGING_PEDIDO',ymPk)||0));
-  var totVar=v_fl+v_pk+v_camp;
-  var totMC=totMB-totVar;
-  var totEstr=GM.estr;
-  var ebitda=totMC-totEstr;
-  var resOper=ebitda-amortE;
-  // Resultados financieros (rendimientos MP / intereses ganados)
-  var rFinanc=0;
-  ((D&&D.ingresos)||[]).filter(function(i){return _esDelMes(i,mesNom,anio);}).forEach(function(i){
-    var con=String(i.con||'').toLowerCase(),not=String(i.not||'').toLowerCase();
-    var txt=con+' '+not;
-    if(txt.indexOf('liquid')>=0&&txt.indexOf('red')>=0)return;
-    if(txt.indexOf('rendimiento')>=0||txt.indexOf('interes')>=0||txt.indexOf('plazo fijo')>=0||txt.indexOf('rentabilidad')>=0||(txt.indexOf('mp')>=0&&txt.indexOf('rend')>=0)){
-      rFinanc+=Number(i.$)||0;
-    }
-  });
-  var resAImp=resOper-(er+ep+eo)+rFinanc;
-  var resNeto=resAImp-(ii+im+io);
+  _ekmCopia(); if(!_EKM.d||Date.now()-_EKM.t>120000)_ekmPedir();
+  var R=_EKM.d&&_EKM.d[anio+'-'+String(mn).padStart(2,'0')]; if(!R)return null;
+  var n=function(k){return Number(R[k])||0;};
+  var totFact=n('ventas'), totMB=n('mb'), totMC=n('mc'), ro=n('ro'), resNeto=n('neto');
   return {
-    mn:mn,anio:anio,mesNom:mesNom,
-    totFact:totFact,totCMV:totCMV,totMB:totMB,
-    totVar:totVar,totMC:totMC,totEstr:totEstr,
-    ebitda:ebitda,resOper:resOper,resNeto:resNeto,
+    mn:mn,anio:anio,mesNom:MES_NOMBRES[mn-1],enCurso:!!R.enCurso,
+    totFact:totFact,totCMV:-(n('cmv')+n('dif')),totMB:totMB,
+    totVar:-n('var'),totMC:totMC,totEstr:-n('fij'),
+    ebitda:ro,resOper:ro,resNeto:resNeto,
     mbPct:totFact>0?totMB/totFact*100:0,
     mcPct:totFact>0?totMC/totFact*100:0,
-    ebitdaPct:totFact>0?ebitda/totFact*100:0,
+    ebitdaPct:totFact>0?ro/totFact*100:0,
     rnPct:totFact>0?resNeto/totFact*100:0
   };
 }
@@ -42825,77 +42710,6 @@ function _esLiqRed(m){ return _catMov(m&&m.cat)==='liquidacion red'; }
      cada venta y no mira los pagos a proveedores: como una muestra no se vende, ese
      gasto no aparecia en ningun lado. La categoria no se toca en la planilla: la deuda
      con cada proveedor se calcula con los pagos de categoria Proveedor. */
-function _gastoLinea(g){
-  var cat=_catMov(g&&g.cat||'Otro');
-  var txt=(String(g&&g.con||'')+' '+String(g&&g.not||'')).toLowerCase();
-  try{txt=txt.normalize('NFD').replace(/[̀-ͯ]/g,'');}catch(e){}
-  function T(t,l){return {tipo:t,linea:l};}
-  function hay(ks){for(var i=0;i<ks.length;i++)if(txt.indexOf(ks[i])>=0)return true;return false;}
-  /* El pago de una liquidacion quincenal de la Red (9/10/2026) NO es gasto del
-     economico: la venta de Red ya entra neta de comision (el A Pagar). Si es
-     plata que salio: va al financiero, en su renglon. Va primero: la categoria
-     manda sobre cualquier palabra del concepto. */
-  /* (937) «Propinas pagadas» en la regla vieja (FINANCIERO, PDF): como el Sueldo de antes, que las incluía. El EERR nuevo
-     (`eerr_clasificar`, la base) las saca afuera: son plata de los clientes para el repartidor. */
-  if(cat==='propinas pagada'||cat==='propinas pagadas')return T('estructura','sueldo');
-  if(cat==='comision red')return T('fuera','liqred');
-  /* Lo que Tadeo se pasa de los rendimientos de MP (21/10/2026) no es sueldo ni
-     gasto: es ganancia financiera que retira. Fuera del economico; en el
-     financiero, su renglon. La categoria manda, como la de arriba. */
-  /* «Retiro del dueño» (21/10/2026): la plata que Tadeo saca para el, venga de
-     donde venga (el primero: rendimientos de MP a su Brubank personal). Mismo
-     renglon que el retiro de rendimientos: fuera del sueldo y del resultado. */
-  if(cat==='retiro de rendimiento'||cat==='retiro del dueno')return T('fuera','retiro');
-  /* (752) Las percepciones que cobran al pagar con la tarjeta y se recuperan (Tadeo, 17/11/2026): son un crédito, no un
-     gasto. Fuera del resultado; en el financiero, su renglón (la plata salió). */
-  if(cat==='percepciones a recuperar'||cat==='percepcion a recuperar')return T('fuera','percepciones');
-  if(hay(['muestra']))return T('extra','extra');
-  if(cat==='proveedor')return T('cmv','proveedor');
-  if(cat==='catering')return T('cmv','catering');
-  if(cat==='cambio cruzado'||cat==='entre cuenta')return T('fuera','vuelto');   /* (742) mover entre cuentas */
-  /* Devolver un cobro de mas no es un gasto (Tadeo, 8/10/2026: "fuera del
-     resultado"). Es plata que entro y volvio a salir, como un vuelto: "Devolvi a
-     Hockey C" ($44.000, 2/10, "me pagaron de mas") restaba como gasto administrativo. */
-  if(/^devol/.test(txt.trim())||hay(['pagaron de mas','pago de mas','cobre de mas','cobro de mas']))return T('fuera','vuelto');
-  /* Un ajuste de caja no es un gasto (21/9/2026). "Saque $X" es la convencion de
-     Tadeo para una diferencia de arqueo. */
-  if(hay(['ficticio','acomodar caja','ajuste de caja'])||/^saque \$/.test(txt.trim()))return T('fuera','ajuste');
-  if(hay(['regalo','perd','falt','robo','extraord','one off','one-off']))
-    return T('extra',hay(['regalo'])?'regalo':(hay(['perd','robo'])?'perdida':'extra'));
-  /* Los STICKERS son packaging, no campaña (8/10/2026). El EERR ya los cobra por
-     pedido en COSTO_PACKAGING_PEDIDO ($850 = bolsa + sticker); si la compra caia
-     tambien en Campañas, el sticker se contaba dos veces (abril $90.000, julio
-     $105.000). En 'bolsas' queda como memo de compras, igual que las bolsas. */
-  if(hay(['sticker']))return T('variable','bolsas');
-  /* Marketing e imprenta comparten dos reglas de abajo: el DISEÑO se paga una vez
-     (extraordinario) y lo IMPRESO es para vender (campañas). Se acota a esas dos
-     categorias porque "diseño" tambien aparece en conceptos de herramientas
-     (Canva) que no tienen nada que ver. */
-  var esMkt=(cat==='marketing'||cat.indexOf('imprenta')===0);
-  if(esMkt&&hay(['manual de marca','identidad','branding','diseno']))return T('extra','extra');
-  /* La suscripcion de WATI es FIJA; sus creditos, variables (21/9/2026). */
-  if(cat==='herramienta'&&/^(creditos?|recargas?|saldo)\b/.test(txt.trim()))return T('variable','campanas');
-  if(hay(['dolarapp','dolar app'])&&hay(['credit','recarga','saldo']))return T('variable','campanas');
-  if(hay(['wati'])&&!hay(['credit','recarga','saldo']))return T('estructura','planes');
-  if(esMkt||hay(['wati','meta ads','facebook ads','instagram ads','pauta','publicidad']))return T('variable','campanas');
-  if(cat==='repartidor')return T('variable','delivery');
-  if(cat==='bolsa')return T('variable','bolsas');
-  if(cat==='nafta')return T('estructura','vehiculo');
-  if(cat==='sueldo')return T('estructura','sueldo');
-  if(cat==='impuesto')return T('impuesto',hay(['iibb','ingresos brutos'])?'iibb':(hay(['mono'])?'mono':'impuesto'));
-  var appCom=hay(['claude','anthropic','chatgpt','chat gpt','openai']);
-  var esPlan=appCom||eerrEsServicio(txt)||hay(['mensual','supabase','n8n','canva','bulk sender','hosting']);
-  if(cat==='herramienta')return T('estructura',esPlan?'planes':'software');
-  /* Un debito automatico de la tarjeta (21/10/2026) se clasifica por lo que pago:
-     si es un plan mensual va a planes, como si se hubiera cargado como herramienta. */
-  if(cat==='tarjeta de credito'&&esPlan)return T('estructura','planes');
-  if(hay(['nafta','combustible','mecanic','taller','patente','vtv','cubierta','neumatic','lubricentro','seguro auto','seguro del auto','service auto','service del auto','arreglo auto','arreglo del auto']))return T('estructura','vehiculo');
-  if(appCom)return T('estructura','planes');
-  if(hay(['honorario','contador']))return T('estructura','honorarios');
-  if(hay(['luz','internet','telef','gas ','servicio']))return T('estructura','servicios');
-  if(hay(['alquiler','ocupac','imputado']))return T('estructura','ocupacion');
-  return T('estructura','otros');
-}
 
 // Helper: calcula el flujo neto financiero de cualquier mes (sin renderizar).
 // Se usa para los 3 meses previos al mes actual en el bloque Estado de Caja.
@@ -42941,31 +42755,46 @@ function eerrFlujoMes(mn,anio){
    · Entro: pedidos con pago=Cobrado, por su fecha de cobro (si falta, la de
      entrega) + otros ingresos que no son vueltos ni liquidaciones de Red.
    · Salio: los egresos del mes por la fecha en que se pagaron. Nada imputado.
-     El rubro de cada uno es el de `_gastoLinea`, la misma regla del economico:
-     asi el puente entre los dos cierra renglon por renglon.
+     La cuenta de cada uno es la del plan de cuentas, de la base (946): la misma
+     del económico, así el puente entre los dos cierra cuenta por cuenta.
    · Los totales son los de `eerrFlujoMes` (la que usan Inicio y Maleu - Lectura).
    ═══════════════════════════════════════════════════════════════ */
-var _FIN_RUBROS=[
-  ['merc','Mercadería (proveedores)',['proveedor','catering']],
-  ['sueldo','Sueldos girados',['sueldo']],
-  ['planes','Planes mensuales',['planes']],
-  ['vehiculo','Auto y nafta',['vehiculo']],
-  ['delivery','Delivery',['delivery']],
-  ['liqred','Representantes de la Red (comisión y envíos)',['liqred']],
-  ['retiro','Retiros del dueño',['retiro']],
-  ['percep','Percepciones a recuperar',['percepciones']],
-  ['campanas','Campañas y mensajería',['campanas']],
-  ['bolsas','Packaging (bolsas y stickers)',['bolsas']],
-  ['software','Otras herramientas',['software']],
-  ['honorarios','Contador y honorarios',['honorarios']],
-  ['servicios','Servicios',['servicios']],
-  ['ocupacion','Alquiler',['ocupacion']],
-  ['imp','Impuestos',['iibb','mono','impuesto']],
-  ['ext','Pérdidas, regalos y otros no habituales',['regalo','perdida','extra']],
-  ['devolucion','Devoluciones a clientes',['devolucion']],
-  ['ajuste','Ajustes de caja',['ajuste']],
-  ['otros','Otros gastos',['otros']]
-];
+/* (30/11/2026, encargo 1, migración 946) LA CAJA CON SU CUENTA DEL PLAN, DE LA BASE. Hasta acá cada egreso se
+   clasificaba acá con `_gastoLinea`, una copia de la regla vieja: el FINANCIERO, la proyección y los sueldos girados
+   podían contar otra cosa que el ECONÓMICO. Ahora `eerr_caja_pantalla` trae cada movimiento de caja con su cuenta
+   (`eerr_clasificar`, la ÚNICA que evalúa el plan de cuentas), sin repartir los pagos anuales (es plata que entró o
+   salió). Una lectura para todo el período (~1,5 s la primera vez), con copia guardada que se dice de cuándo es. */
+var _EC={movs:null,t:0,vuelo:null,err:'',sig:''};
+function _ecCopia(){
+  if(!_EC.movs){ var g=_swrLeer('eerrcaja'); if(g&&g.d&&Array.isArray(g.d.movs)){ _EC.movs=g.d.movs; _EC.t=g.t||0; } }
+  return _EC.movs;
+}
+function _ecPedir(repintar,forzar){
+  _ecCopia();
+  if(_EC.vuelo)return _EC.vuelo;
+  if(!forzar&&_EC.movs&&_EC.sig&&Date.now()-_EC.t<120000)return Promise.resolve(_EC);
+  var y=new Date().getFullYear();
+  _EC.vuelo=_baseRpc('eerr_caja_pantalla',{p_desde:(y-1)+'-01-01',p_hasta:y+'-12-31'}).then(function(d){
+    _EC.vuelo=null;
+    var movs=Array.isArray(d.movs)?d.movs:[], sig=JSON.stringify(movs), cambio=sig!==_EC.sig;
+    _EC.movs=movs; _EC.t=Date.now(); _EC.err=''; _EC.sig=sig; _swrGuardar('eerrcaja',{ok:true,movs:movs});
+    if(cambio&&repintar)try{ repintar(); }catch(e){ console.error('eerrcaja',e); }
+    return _EC;
+  },function(e){
+    _EC.vuelo=null; _EC.err=String((e&&e.message)||e);
+    if(repintar)try{ repintar(); }catch(x){}
+    return _EC;
+  });
+  return _EC.vuelo;
+}
+/* El mes y el año de un movimiento («dd/mm/aaaa»). */
+function _ecMes(m){ var x=String((m&&m.f)||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); return x?{d:Number(x[1]),mn:Number(x[2]),an:Number(x[3])}:null; }
+function _ecDelMes(m,mn,anio){ var x=_ecMes(m); return !!x&&x.mn===mn&&x.an===anio; }
+
+/* ═══════════════════════════════════════════════════════════════
+   EL FINANCIERO DEL MES. Entró: pedidos con pago=Cobrado, por su fecha de cobro (si falta, la de entrega), y los otros
+   ingresos que no son vueltos ni liquidaciones de Red. Salió: cada egreso del mes, POR SU CUENTA DEL PLAN (946). Los
+   vueltos, ajustes y movimientos entre cuentas (`_esVuelto`) no son plata que entra o sale: no van. */
 function _finCalc(mn,anio){
   var mesNom=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'][mn-1];
   var F={mn:mn,anio:anio,mesNom:mesNom,av:_eerrAvance(mn,anio)};
@@ -42983,36 +42812,22 @@ function _finCalc(mn,anio){
   F.canales=CAN.filter(function(k){return cobr[k]>0;}).map(function(k){return {k:k,m:cobr[k]};});
   F.totCobr=CAN.reduce(function(s,k){return s+cobr[k];},0);
   F.cobrEst=est;F.nEst=nEst;
-  var oi=0,oiD=[];
-  ((D&&D.ingresos)||[]).filter(function(i){return _esDelMes(i,mesNom,anio)&&!_esVuelto(i)&&!_esLiqRed(i);}).forEach(function(i){
-    var m=Number(i.$)||0;oi+=m;oiD.push({con:i.con||'(sin concepto)',m:m});
+  var movs=_ecCopia(), porC={}, oi=0, oiD=[], sal=0;
+  F.cargando=!movs;
+  function cta(m){ var c=m.c||'fij_otros'; return porC[c]||(porC[c]={id:c,lbl:m.n||c,ren:m.ren||'',m:0,ing:0,det:[]}); }
+  (movs||[]).forEach(function(m){
+    if(!_ecDelMes(m,mn,anio)||_esVuelto(m))return;
+    var v=Number(m.m)||0, con=String(m.con||m.cat||'(sin concepto)').trim()||'(sin concepto)';
+    if(m.t==='i'){ if(_esLiqRed(m))return; oi+=v; oiD.push({con:con,m:v}); cta(m).ing+=v; return; }
+    sal+=v; var o=cta(m); o.m+=v; o.det.push({con:con,m:v});
   });
   F.otrosIng=oi;F.otrosIngD=oiD;
   F.entradas=F.totCobr+oi;
-  var porLinea={},sal=0;
-  ((D&&D.gastos)||[]).filter(function(g){return _esDelMes(g,mesNom,anio)&&!_esVuelto(g);}).forEach(function(g){
-    var m=Number(g.$)||0,k=_gastoLinea(g).linea;
-    /* `vuelto` aca solo puede ser una devolucion: los vueltos de verdad
-       (Cambio cruzado) ya los saco `_esVuelto`. */
-    if(k==='vuelto')k='devolucion';
-    sal+=m;
-    if(!porLinea[k])porLinea[k]={m:0,det:[]};
-    porLinea[k].m+=m;porLinea[k].det.push({con:g.con||'(sin concepto)',m:m});
-  });
-  var usadas={};
-  F.rubros=_FIN_RUBROS.map(function(r){
-    var o={id:r[0],lbl:r[1],m:0,det:[]};
-    r[2].forEach(function(k){usadas[k]=1;if(porLinea[k]){o.m+=porLinea[k].m;o.det=o.det.concat(porLinea[k].det);}});
-    return o;
-  });
-  /* Un renglon que la regla invente mañana no puede quedar afuera del total. */
-  Object.keys(porLinea).forEach(function(k){
-    if(usadas[k])return;
-    var o=F.rubros[F.rubros.length-1];o.m+=porLinea[k].m;o.det=o.det.concat(porLinea[k].det);
-  });
+  F.porCta=porC;
+  F.rubros=Object.keys(porC).map(function(k){return porC[k];}).filter(function(o){return o.m>0.005;}).sort(function(a,b){return b.m-a.m;});
   F.rub={};F.rubros.forEach(function(r){F.rub[r.id]=r;});
   F.salidas=sal;F.flujo=F.entradas-sal;
-  F.vacio=(F.entradas===0&&sal===0);
+  F.vacio=(F.entradas===0&&sal===0&&!F.cargando);
   return F;
 }
 
@@ -43129,6 +42944,12 @@ function rEERR_financiero(body){
   var mn=eerrMes.getMonth()+1,anio=eerrMes.getFullYear();
   var F=_finCalc(mn,anio),A=F.av,mesNom=F.mesNom,mesMin=mesNom.toLowerCase();
   if(A.futuro){body.innerHTML='<div class="eerr-empty" id="eerrFuturo">'+mesNom+' '+anio+' todavía no empezó.</div>';return;}
+  /* (946) La caja clasificada viene de la base: se pide siempre (pinta la copia y repinta si cambió). */
+  _ecPedir(function(){ if(cur==='resultados'&&RES.v==='fin')resPintar(); });
+  if(F.cargando){
+    body.innerHTML='<div class="eerr-empty" id="eerrCajaEspera">'+(_EC.err?'No pude traer la caja de la base ('+_egrEsc(_EC.err)+'). <button type="button" class="eerr-espera-b" onclick="_ecPedir(function(){resPintar();},true)">Reintentar</button>':'Trayendo la caja del mes…')+'</div>';
+    return;
+  }
   if(F.vacio){body.innerHTML='<div class="eerr-empty">Sin movimientos de caja registrados en '+mesNom+' '+anio+'.</div>';return;}
   var pd=new Date(anio,mn-2,1),P=_finCalc(pd.getMonth()+1,pd.getFullYear());
   var hayP=!P.vacio,pNom=P.mesNom.toLowerCase();
@@ -43156,8 +42977,8 @@ function rEERR_financiero(body){
     var sc=_sueldoComprometido(mn,anio),sq=_finSq.d;
     _finSqPedir(repintar);
     var sueldos=sq?(Number(sq.falta)||0):(_finSq.err?sc.adeudado+sc.delMes:null);
-    var PLm=_eerrMesGastos(pd.getMonth()+1,pd.getFullYear()).L;
-    var planes=Math.max(0,(PLm.planes||0)-(F.rub.planes.m||0));
+    /* (946) Los planes que faltan pagar: lo que salió el mes anterior en «Software y planes» menos lo que salió este. */
+    var planes=Math.max(0,((P.rub.fij_software||{}).m||0)-((F.rub.fij_software||{}).m||0));
     var ymC=anio+'-'+String(mn).padStart(2,'0'),piso=Number(eerrConfig('CAJA_MINIMA',ymC))||0;
     var tarj=sl.deuda||0;   /* (752) lo que se debe de la tarjeta */
     libre=caja-(deuda||0)-(sueldos||0)-planes-tarj;
@@ -43265,10 +43086,10 @@ function rEERR_financiero(body){
   if(F.otrosIng>0||(hayP&&P.otrosIng>0))hE.push({lbl:'Otros ingresos',val:F.otrosIng,pv:hayP?P.otrosIng:undefined,det:dets(F.otrosIngD).map(function(d){return {lbl:esc(d.con),val:d.m};})});
   filas+=_eerrFila({id:'f:ent',lbl:'Entró',val:F.entradas,cls:'pos',pv:hayP?P.entradas:undefined,
     nota:'Las liquidaciones de la Red no se suman aparte: ya están en los pedidos cobrados.',hijos:hE},cx);
-  var unSolo=_sueldoPersonas().length<=1;
-  var hS=F.rubros.map(function(r){
+  /* (946) Un renglón por cuenta del plan (la misma del ECONÓMICO); las del mes anterior que este mes no tuvo, también. */
+  var hS=F.rubros.concat(P.rubros.filter(function(r){return !F.rub[r.id];}).map(function(r){return {id:r.id,lbl:r.lbl,m:0,det:[]};})).map(function(r){
     var pr=P.rub[r.id]||{m:0};
-    return {m:r.m,pm:pr.m,lbl:(r.id==='sueldo'&&unSolo)?'Sueldo girado a Tadeo':r.lbl,val:-r.m,pc:F.salidas>0&&r.m>0?pct(r.m,F.salidas)+' de lo que salió':'',pv:hayP?-pr.m:undefined,
+    return {m:r.m,pm:pr.m,lbl:_egrEsc(r.lbl),val:-r.m,pc:F.salidas>0&&r.m>0?pct(r.m,F.salidas)+' de lo que salió':'',pv:hayP?-pr.m:undefined,
       det:dets(r.det).map(function(d){return {lbl:esc(d.con)+(d.n>1?' <span class="x">×'+d.n+'</span>':''),val:-d.m};})};
   }).filter(function(h){return h.m>0||h.pm>0;}).sort(function(a,b){return b.m-a.m;});
   filas+=_eerrFila({id:'f:sal',lbl:'− Salió',val:-F.salidas,pv:hayP?-P.salidas:undefined,
@@ -43278,153 +43099,77 @@ function rEERR_financiero(body){
   html+='<table class="eerr-t2"><thead><tr><th></th><th class="num">'+mesNom+(A.enCurso?' (día '+A.dia+')':'')+'</th>'+(hayP?'<th class="num ant">'+P.mesNom+'</th>':'')+'</tr></thead><tbody>'+filas+'</tbody></table>';
   html+='</div>';
 
-  /* ── Sueldos, en limpio ── */
-  /* (14/11/2026, poda) «Sueldos de <mes>» sale: decía que se pagan del 1 al 5 y desde el 13/11 van por quincena
-     (Ruta › Cobranza › Sueldos, y el renglón de arriba). */
-  var fijoS=_sueldoFijoMes(mn,anio),girS=F.rub.sueldo.m;
-  if(false&&(fijoS>0||girS>0)){
-    var persS=_sueldoPersonas(),tS=_sueldoCuentasTxt(mn,anio),sigS=MES_ORD[mn%12].toLowerCase();
-    html+='<div class="eerr-card" id="eerrSueldos"><div class="eerr-card-h">Sueldos de '+mesMin+'</div>';
-    html+='<table class="eerr-t2 eerr-sue"><tbody>';
-    html+='<tr class="h"><td>'+(persS.length>1?'Sueldos fijos':'Sueldo fijo')+'</td><td class="num">'+plata(fijoS)+(persS.length>1?'<span class="epc">'+persS.map(function(p){return esc(p.nombre)+' '+plata(_sueldoFijoMes(mn,anio,p.k));}).join(' · ')+'</span>':'')+'</td></tr>';
-    html+='<tr class="h"><td>Girado en '+mesMin+'</td><td class="num">'+plata(girS)+'</td></tr>';
-    html+='</tbody></table>';
-    if(tS.length)html+='<div class="eerr-sueldo-cuenta">'+tS.join('<br>')+'</div>';
-    html+='<div class="eerr-be-n">El sueldo de un mes se paga del 1 al 5 del mes siguiente: el de '+mesMin+', a principios de '+sigS+'.</div>';
-    html+='</div>';
+  /* ── El puente con el económico, cuenta por cuenta, y cierra (946, 30/11/2026) ──
+     La primera columna es el LIBRO (`eerr_libros_pantalla`, lo mismo que Resultados › ECONÓMICO y el tablero de GM); la
+     segunda, la caja del mes por la misma cuenta (`eerr_caja_pantalla`). Tres cuentas se juntan con su pago porque son
+     la misma cosa vista de los dos lados: la mercadería (costo de lo vendido / pagos a proveedores), el sueldo de los
+     socios (la provisión / lo girado) y la Red (la comisión / lo liquidado). Las dos columnas tienen que dar el neto del
+     económico y lo que subió o bajó la caja: si no, se dice. */
+  var ymF=anio+'-'+String(mn).padStart(2,'0'), LB=_libCopia(ymF);
+  if(!LB||!LB.L||(!_LIB.vuelo[ymF]&&Date.now()-(_LIB.t[ymF]||0)>60e3))_libTraer(ymF).then(function(){ if(cur==='resultados'&&RES.v==='fin')resPintar(); },function(){});
+  var abP=!!window.__eerrTodo||!!_eerrAbiertos['f:puente'];
+  html+='<div class="eerr-card" id="eerrPuente"><div class="eerr-card-h abre" data-eg="f:puente" onclick="eerrTog(\'f:puente\')" style="cursor:pointer"><span class="fl">'+(abP?'<i class="k-chev-s"></i>':'<i class="k-chev-s der"></i>')+'</span> Por qué el resultado y la caja no dan lo mismo</div>';
+  if(abP&&!(LB&&LB.L)){
+    html+='<div class="eerr-be-n">'+(_LIB.err[ymF]?'No pude traer el resultado del mes: '+esc(_LIB.err[ymF]):'Trayendo el resultado del mes…')+'</div>';
+  }else if(abP){
+    var LL=LB.L, RR=LL.R||{}, ctas=(LL.cuentas||[]).filter(function(x){return x&&x.ren!=='ventas'&&x.ren!=='fuera';});
+    var cajaDe=function(c){var o=F.porCta[c];return o?(o.ing-o.m):0;};
+    var NOTA={
+      fij_ocupacion:'Se carga un alquiler equivalente y el desgaste de los freezers aunque no se paguen: no sale de la caja.',
+      var_bolsas:'El resultado carga una bolsa por venta; la caja, la compra entera el día que se hizo.',
+      var_campanas:'La mercadería regalada es costo del mes pero no es plata que salió.',
+      imp_mono:'El resultado carga la cuota del mes (o lo pagado, si es más); la caja, lo que se pagó.',
+      dif_conteo:'Lo que faltó al contar: es costo del mes, no plata que salió.',
+      dif_merma_carne:'Las piezas dadas de baja, al costo: es costo del mes, no plata que salió.',
+      fue_retiro:'Lo que sacaste vos: no es sueldo ni gasto; es plata que salió de la caja.',
+      fue_percepciones:'Percepciones de la tarjeta que vas a recuperar: salió de la caja pero no es un gasto.',
+      fue_ajuste:'Diferencias de arqueo: mueven la caja y no son un gasto.',
+      fue_entre_cuentas:'Movimientos entre cuentas y devoluciones: pasan por la caja y no son venta ni gasto.',
+      fue_arca:'Impuesto pagado de más: se recupera, no es gasto del mes.',
+      fue_gm:'Lo que Maleu pagó por Grupo Matriz: se cobra, no es gasto de Maleu.',
+      fue_propinas:'Las propinas que se les devuelven a los repartidores: no son de Maleu.',
+      fue_ingreso:'Plata que entró y no es venta.'
+    };
+    var JUNTAS=[
+      ['Mercadería',function(x){return x.ren==='cmv';},['fue_proveedor','fue_catering_costo'],'El costo de lo que se entregó contra lo que se les pagó a los proveedores. Pagar más de lo que se vendió es mercadería que quedó en el freezer o deuda que se achicó.'],
+      ['Sueldos de los socios',function(x){return /^fij_sueldo_/.test(x.c);},['fue_sueldo_socios'],'El resultado carga el sueldo fijo de cada uno'+(A.enCurso?' por los días que van':'')+'; la caja, lo que se giró.'],
+      ['Representantes de la Red',function(x){return x.c==='var_comision_red';},['fue_liqred'],'El resultado carga la comisión de lo entregado; la caja, lo que se les pagó en la quincena.']
+    ];
+    var PU=[['Ventas y cobranzas',Number(RR.ventas)||0,F.totCobr,'Lo entregado en el mes contra lo cobrado en el mes. Si se cobró más, entró plata de entregas anteriores; si se cobró menos, te quedaron debiendo.']];
+    var yaL={}, yaC={};
+    JUNTAS.forEach(function(J){
+      var e=0,cj=0; ctas.forEach(function(x){ if(J[1](x)){ e+=Number(x.v)||0; yaL[x.c]=1; } });
+      J[2].forEach(function(c){ cj+=cajaDe(c); yaC[c]=1; });
+      PU.push([J[0],e,cj,J[3]]);
+    });
+    ctas.forEach(function(x){ if(yaL[x.c])return; yaC[x.c]=1; PU.push([x.nombre||x.c,Number(x.v)||0,cajaDe(x.c),NOTA[x.c]||(/^dif_/.test(x.c)?NOTA.dif_conteo:'')]); });
+    Object.keys(F.porCta).forEach(function(c){ if(yaC[c])return; var o=F.porCta[c]; PU.push([o.lbl,0,cajaDe(c),NOTA[c]||'']); });
+    var sE=0,sC=0;
+    html+='<div class="eerr-6w"><table class="eerr-t2 eerr-pu"><thead><tr><th></th><th class="num">Resultado</th><th class="num">Caja</th><th class="num">Diferencia</th></tr></thead><tbody>';
+    PU.forEach(function(r){
+      sE+=r[1];sC+=r[2];
+      if(Math.abs(r[1])<0.5&&Math.abs(r[2])<0.5)return;
+      var df=r[2]-r[1];
+      html+='<tr class="h"><td>'+esc(r[0])+(r[3]&&Math.abs(df)>=0.5?'<span class="sb" style="margin-left:0">'+esc(r[3])+'</span>':'')+'</td><td class="num">'+plata(r[1])+'</td><td class="num">'+plata(r[2])+'</td><td class="num" style="color:'+(Math.abs(df)<0.5?'var(--ink3)':(df>0?'var(--gd)':'var(--r)'))+'">'+(Math.abs(df)<0.5?'—':(df>0?'+':'')+plata(df))+'</td></tr>';
+    });
+    html+='<tr class="g tot" id="eerrPuenteTot"><td>'+(A.enCurso?'Resultado y caja de '+mesMin+', al día '+A.dia:'Resultado y caja de '+mesMin)+'</td><td class="num">'+plata(sE)+'</td><td class="num">'+plata(sC)+'</td><td class="num">'+((sC-sE)>0?'+':'')+plata(sC-sE)+'</td></tr>';
+    html+='</tbody></table></div>';
+    var neto=Number(RR.neto)||0, okE=Math.abs(sE-neto)<1, okC=Math.abs(sC-F.flujo)<1;
+    html+='<div class="eerr-be-n" id="eerrPuenteOk" data-ok="'+(okE&&okC?'1':'0')+'" data-neto="'+neto+'" data-res="'+sE+'" data-caja="'+sC+'" style="margin-top:8px">'+(okE&&okC
+      ?'La primera columna da el resultado del Económico ('+plata(neto)+') y la segunda, lo que '+(F.flujo>=0?'subió':'bajó')+' la caja ('+plata(F.flujo)+').'
+      :'<b style="color:var(--r)">No cierra</b>: resultado '+plata(neto)+' contra '+plata(sE)+', caja '+plata(F.flujo)+' contra '+plata(sC)+'. Avisale a Backend.')+'</div>';
   }
-
-  /* ── El puente con el economico: renglon por renglon, y cierra ── */
-  var R=_eerrCalc(mn,anio);
-  if(R){
-    var abP=!!window.__eerrTodo||!!_eerrAbiertos['f:puente'];
-    html+='<div class="eerr-card" id="eerrPuente"><div class="eerr-card-h abre" data-eg="f:puente" onclick="eerrTog(\'f:puente\')" style="cursor:pointer"><span class="fl">'+(abP?'<i class="k-chev-s"></i>':'<i class="k-chev-s der"></i>')+'</span> Por qué el resultado y la caja no dan lo mismo</div>';
-    if(abP){
-      var b=function(k){return (F.rub[k]||{m:0}).m;};
-      /* El adelanto y lo que pago el mes anterior, PERSONA POR PERSONA (21/10/2026).
-         Con la cuenta de los dos juntos, lo que uno se adelanto se tapaba con lo que
-         se le debia al otro. Y lo girado en un mes que pago el sueldo del anterior
-         (del 1 al 5) se dice: no es de este mes. */
-      var gS=b('sueldo'),adel=0,pagoAnt=0,_pmS=mn===1?12:mn-1,_paS=mn===1?anio-1:anio;
-      try{
-        var _gmS=_sueldoGirosPorMes()[anio+'-'+('0'+mn).slice(-2)]||{};
-        _sueldoPersonas().forEach(function(p){
-          var c=_sueldoCuenta(mn,anio,p.k);
-          if(c&&c.mes&&c.mes.adelanto>0&&!A.enCurso)adel+=c.mes.adelanto;
-          var cp=_sueldoCuenta(_pmS,_paS,p.k),sp=cp?Math.max(0,cp.saldo):0;
-          pagoAnt+=Math.min(_gmS[p.k]||0,sp);
-        });
-      }catch(e){}
-      var anualPag=0,anualCuo=0;
-      ((D&&D.gastos)||[]).forEach(function(g){if(_esDelMes(g,mesNom,anio)&&_esAnual(g))anualPag+=Number(g.$)||0;});
-      _eerrGastosEcon(mn,anio).forEach(function(g){if(g.anual!==undefined)anualCuo+=Number(g.$)||0;});
-      var PU=[
-        ['Ventas y cobranzas',R.totFact,F.totCobr,'Lo entregado en el mes contra lo cobrado en el mes. Si se cobró más, entró plata de entregas anteriores; si se cobró menos, te quedaron debiendo.'],
-        ['Mercadería',-R.totCMV,-b('merc'),'El costo de lo que se entregó contra lo que se les pagó a los proveedores. Pagar más de lo que se vendió es mercadería que quedó en el freezer o deuda que se achicó.'],
-        ['Bolsas y stickers',-R.bolsas,-b('bolsas'),'El resultado carga una bolsa por pedido; la caja, la compra entera el día que se hizo.'],
-        ['Campañas y mensajería',-R.camp,-b('campanas'),'La mercadería regalada es costo del mes pero no es plata que salió.'],
-        ['Delivery',-R.delivery,-b('delivery'),''],
-        ['Representantes de la Red',0,-b('liqred'),'La comisión y los envíos que se les pagaron en la quincena. No es un gasto del resultado: la venta de la Red ya entra neta de comisión. En la caja, lo cobrado de esos pedidos va entero (arriba, en cobranzas).'],
-        ['Retiros del dueño',0,-b('retiro'),'Lo que sacaste vos (Retiro del dueño y Retiro de rendimientos). No es sueldo ni gasto: no toca el resultado ni la cuenta del sueldo; es plata que salió de la caja.'],
-        ['Percepciones a recuperar',0,-b('percep'),'Lo que te cobraron de percepciones con la tarjeta y vas a recuperar: salió de la caja pero no es un gasto.'],
-        ['Sueldos',-R.fijos.sueldo,-gS,(gS>R.fijos.sueldo+0.5?'Te giraste más que el sueldo fijo'+(A.enCurso?' de los días que van':'')+': la diferencia salió de la caja y no es costo.':'El resultado carga el sueldo fijo'+(A.enCurso?' por los días que van':'')+'; la caja, lo girado. Lo que falta girar se paga del 1 al 5 del mes siguiente.')
-          +(pagoAnt>0.5?' De lo girado, '+plata(pagoAnt)+' pagó lo que faltaba de '+MES_ORD[_pmS-1].toLowerCase()+' (se paga del 1 al 5).':'')
-          +(adel>0?' De lo girado, '+plata(adel)+' es adelanto: más de lo que te tocaba.':'')],
-        ['Planes mensuales',-R.fijos.planes,-b('planes'),A.enCurso?'El resultado estima los planes por los días que van; la caja ve lo que ya se pagó.':''],
-        ['Auto y nafta',-R.fijos.vehiculo,-b('vehiculo'),A.enCurso?'El resultado estima la nafta por los días que van; la caja ve lo que ya se pagó.':''],
-        ['Otras herramientas',-R.fijos.software,-b('software'),
-          anualPag>0?'Pagos anuales por adelantado: salieron '+plata(anualPag)+' de la caja y el resultado carga solo la cuota del mes ('+plata(anualCuo)+').'
-            :(anualCuo>0?'Cuotas de pagos anuales de meses anteriores: el resultado carga '+plata(anualCuo)+' de un pago que salió de la caja otro mes.':'')],
-        ['Contador y honorarios',-R.fijos.honorarios,-b('honorarios'),''],
-        ['Servicios',-R.fijos.servicios,-b('servicios'),''],
-        ['Alquiler del depósito',-R.fijos.ocupacion,-b('ocupacion'),'Se carga un alquiler equivalente aunque no se pague: no sale de la caja.'],
-        ['Desgaste de equipos',-R.amort,0,'Los freezers pierden valor: es costo del mes, no plata que sale.'],
-        ['Otros gastos',-R.fijos.otros,-b('otros'),''],
-        ['Pérdidas, regalos y no habituales',-R.totExt,-b('ext'),''],
-        ['Impuestos',-R.totImp,-b('imp'),'El resultado carga la cuota del mes aunque no se haya pagado todavía.'],
-        ['Intereses y otros ingresos',R.rFinanc,F.otrosIng,''],
-        ['Devoluciones a clientes',0,-b('devolucion'),'Plata que entró de más y se devolvió: pasa por la caja y no es venta ni gasto.'],
-        ['Ajustes de caja',0,-b('ajuste'),'Diferencias de arqueo: mueven la caja y no son un gasto.']
-      ];
-      var sE=0,sC=0;
-      html+='<div class="eerr-6w"><table class="eerr-t2 eerr-pu"><thead><tr><th></th><th class="num">Resultado</th><th class="num">Caja</th><th class="num">Diferencia</th></tr></thead><tbody>';
-      PU.forEach(function(r){
-        sE+=r[1];sC+=r[2];
-        if(Math.abs(r[1])<0.5&&Math.abs(r[2])<0.5)return;
-        var df=r[2]-r[1];
-        html+='<tr class="h"><td>'+r[0]+(r[3]&&Math.abs(df)>=0.5?'<span class="sb" style="margin-left:0">'+r[3]+'</span>':'')+'</td><td class="num">'+plata(r[1])+'</td><td class="num">'+plata(r[2])+'</td><td class="num" style="color:'+(Math.abs(df)<0.5?'var(--ink3)':(df>0?'var(--gd)':'var(--r)'))+'">'+(Math.abs(df)<0.5?'—':(df>0?'+':'')+plata(df))+'</td></tr>';
-      });
-      html+='<tr class="g tot" id="eerrPuenteTot"><td>'+(A.enCurso?'Resultado y caja de '+mesMin+', al día '+A.dia:'Resultado y caja de '+mesMin)+'</td><td class="num">'+plata(sE)+'</td><td class="num">'+plata(sC)+'</td><td class="num">'+((sC-sE)>0?'+':'')+plata(sC-sE)+'</td></tr>';
-      html+='</tbody></table></div>';
-      /* La prueba de que cierra: las dos columnas tienen que dar el resultado
-         del economico y el flujo de la tabla de arriba. Si no, se dice. */
-      var okE=Math.abs(sE-R.resNeto)<1,okC=Math.abs(sC-F.flujo)<1;
-      html+='<div class="eerr-be-n" id="eerrPuenteOk" data-ok="'+(okE&&okC?'1':'0')+'" style="margin-top:8px">'+(okE&&okC
-        ?'La primera columna da el resultado del Económico ('+plata(R.resNeto)+') y la segunda, lo que '+(F.flujo>=0?'subió':'bajó')+' la caja ('+plata(F.flujo)+').'
-        :'<b style="color:var(--r)">No cierra</b>: resultado '+plata(R.resNeto)+' contra '+plata(sE)+', caja '+plata(F.flujo)+' contra '+plata(sC)+'. Avisale a Backend.')+'</div>';
-    }
-    html+='</div>';
-  }
+  html+='</div>';
 
   html+='</div>';
   body.innerHTML=html;
 }
 
-/* ═══════════════════════════════════════════════════════════════
-   EERR ECONOMICO (rehecho el 8/10/2026, pedido de Tadeo: "demasiada informacion,
-   no se puede agrupar, no hay comparacion con otros meses, no hay grafico").
-
-   `_eerrCalc(mn,anio)` hace TODA la cuenta de un mes y no dibuja nada: la usan
-   el mes que se mira y el anterior (la comparacion). Los totales de cada renglon
-   salen de `_eerrMesGastosAlDia`, la misma que usa `eerrKpisMes` (Objetivo, la
-   tendencia y Maleu - Lectura): asi la pantalla y los KPIs no pueden dar distinto.
-   Aca solo se arman los detalles.
-
-   Un mes EN CURSO carga los fijos por los dias que pasaron (ver `_eerrAvance`).
-   ═══════════════════════════════════════════════════════════════ */
-/* (10/11/2026) Ventas, costo y entregas de un mes hasta el día `dia` (por la fecha de cada venta). Para comparar el
-   mes en curso contra el anterior a la misma altura. */
-function _eerrAlDia(mn,anio,dia){
-  var mesNom=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'][mn-1];
-  var o={f:0,c:0,n:0};
-  (window.VD||[]).forEach(function(v){
-    if(!_esDelMes(v,mesNom,anio))return;
-    var d=Number(String(v.fecha||'').split('/')[0])||0;
-    if(!d||d>dia)return;
-    o.f+=Number(v.$)||0;o.c+=Number(v.costo)||0;
-    if(v.canal!=='Catering')o.n++;
-  });
-  return o;
-}
 /* (10/11/2026) UN PLAN MENSUAL QUE FALTA. Octubre no tenia cargado Claude (~$163.000, pagado el 19 de julio, agosto y
    septiembre) ni Movistar (~$36.500): el EERR de un mes cerrado cuenta los planes por lo pagado, asi que el resultado salia
    ~$200.000 mas alto y nada lo decia. Un plan que se pago los DOS meses anteriores y no aparece en este se avisa (no se
    inventa el gasto: puede haberse dado de baja). En el mes en curso, solo pasado el dia en que se suele pagar (+3). */
 function _eerrPlanKey(con){ return String(con||'').toLowerCase().split(/\s[·\-|:]\s|\s+mensual/)[0].normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim(); }
-function _eerrPlanesFaltan(mn,anio,A){
-  var NOM=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
-  function delMes(m,a){
-    var o={};
-    ((D&&D.gastos)||[]).forEach(function(g){
-      if(!_esDelMes(g,NOM[m-1],a))return;
-      var l=_gastoLinea(g)||{}; if(l.linea!=='planes')return;
-      var k=_eerrPlanKey(g.con); if(!k)return;
-      var dia=Number(String(g.f||'').split('/')[0])||0;
-      if(!o[k])o[k]={n:String(g.con||'').split(/\s[·\-|:]\s/)[0].trim(),m:0,dia:dia};
-      o[k].m+=Number(g.$)||0;
-    });
-    return o;
-  }
-  var p1=new Date(anio,mn-2,1),p2=new Date(anio,mn-3,1);
-  var este=delMes(mn,anio),m1=delMes(p1.getMonth()+1,p1.getFullYear()),m2=delMes(p2.getMonth()+1,p2.getFullYear());
-  var out=[];
-  Object.keys(m1).forEach(function(k){
-    if(!m2[k]||este[k])return;
-    if(A&&A.enCurso&&A.dia<=Math.min(28,(m1[k].dia||28)+3))return;
-    out.push({n:m1[k].n,m:m1[k].m,dia:m1[k].dia,mes:NOM[p1.getMonth()].toLowerCase()});
-  });
-  return out.sort(function(a,b){return b.m-a.m;});
-}
 /* (634, 10/11/2026) EL MARGEN POR FAMILIA. La base dice, para cada pedido, qué parte de lo vendido y del costo es de
    cada familia (`ventas_familias_pantalla`); aca se reparte lo vendido (sin propina) y el costo REAL de cada pedido con
    esos pesos, asi el total por familia da lo mismo que el renglon Ventas y el Costo de la mercaderia. */
@@ -43464,113 +43209,6 @@ function _eerrFamilias(mn,anio){
     w.forEach(function(r){var z=fam(r[0],r[5],r[6]);z.f+=f*r[1];z.c+=c*r[2];z.q+=Number(r[3])||0;z.u=r[4]||z.u;z.ped++;});
   });
   return {fams:orden.map(function(n){return F[n];}).sort(function(a,b){return b.f-a.f;})};
-}
-function _eerrCalc(mn,anio){
-  if(!window.VD)return null;
-  var mesNom=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'][mn-1];
-  var R={mn:mn,anio:anio,mesNom:mesNom};
-  var CAN=['Home','Pilar','Clubes','Red','B2B','Catering'];
-  var cf={},cc={};CAN.forEach(function(k){cf[k]=0;cc[k]=0;});
-  /* PROPINAS Y REDONDEOS APARTE (11/10/2026). El Facturado de Home, Pilar y Clubes
-     trae adentro la propina (el cliente que paga $12.000 por $11.900): es plata que
-     entra sin costo y le subia el margen a cada canal. El TOTAL de Ventas no cambia
-     —es el mismo numero de Inicio, Objetivo y Maleu - Lectura—: cada canal va sin
-     su propina y la propina va en un renglon propio. Red no tiene: es del vendedor. */
-  /* (18/11/2026, 766) LA PROPINA NO ES VENTA (Tadeo: «dale, saquémoslo»). Es del repartidor: Equipo se la paga en la
-     quincena. Tampoco lo que quedó a favor del cliente (se vende cuando se aplica). Hasta hoy el TOTAL de ventas y el
-     margen bruto las sumaban (cada canal ya iba sin la propina, desde el 11/10). Ahora la venta es neta en todos lados y
-     las dos van en «Plata de terceros», debajo del resultado, sin sumar. Con `vn` (766) la venta ya viene neta. */
-  var totFact=0,totCMV=0,totProp=0,totFav=0,cn={};   /* cn: entregas por canal (10/11/2026) */
-  var _VV=_vdVivo();   /* (15/11/2026) las ventas + lo recién entregado, igual que Inicio */
-  _VV.filter(function(v){return _esDelMes(v,mesNom,anio)&&_eerrNoFutura(v);}).forEach(function(v){
-    var f=Number(v.$)||0,c=Number(v.costo)||0,k=null;
-    if(v.canal==='Venta Directa')k=(v.zona==='Pilar'?'Pilar':'Home');
-    else if(cf.hasOwnProperty(v.canal))k=v.canal;
-    if(k)cn[k]=(cn[k]||0)+1;
-    var _r=(k==='Home'||k==='Pilar'||k==='Clubes');
-    var pr=_r?Math.max(0,Number(v.pEf)||0)+Math.max(0,Number(v.pTr)||0):0;
-    if(_r&&!v.vn)f-=Math.min(f,pr);
-    totFact+=f;totCMV+=c;totProp+=pr;totFav+=_r?(Number(v.fav)||0):0;
-    if(k){cf[k]+=f;cc[k]+=c;}
-  });
-  R.propinas=totProp;R.aFavor=totFav;R.ent=cn;
-  /* (15/11/2026) ENTREGAS con la misma cuenta que Inicio (`_rtEntregas`), no filas: daba 125 donde Inicio 116. B2B, una
-     por fila; sin catering: un evento no es una entrega. `R.ent` (por canal) sigue en filas para el desglose. */
-  var _eRet=_VV.filter(function(v){return _esDelMes(v,mesNom,anio)&&_eerrNoFutura(v)&&v.canal!=='B2B'&&v.canal!=='Catering';}).map(_ventaComoPedido);
-  R.entTot=_rtEntregas(_eRet).tot+(cn.B2B||0);
-  /* Los gastos de categoria Catering son el costo del evento: van al costo. */
-  var cmvCat=0,cmvCatD=[],catCub=_catMesConPedido(mn,anio);
-  ((D&&D.gastos)||[]).filter(function(g){return !catCub&&_esDelMes(g,mesNom,anio);}).forEach(function(g){
-    var c=String(g.cat||'').trim().toLowerCase();
-    if(c.length>3&&c.charAt(c.length-1)==='s')c=c.substring(0,c.length-1);
-    if(c==='catering'){var m=Number(g.$)||0;cmvCat+=m;cmvCatD.push({con:g.con||'',m:m});}
-  });
-  totCMV+=cmvCat;cc.Catering+=cmvCat;
-  /* «Es redondeo, no lo cuentes» (14/10/2026): lo pagado de mas a un proveedor
-     por redondear es costo de esa compra, o sea Mercaderia. */
-  var cmvRed=0,cmvRedD=[];
-  ((D&&D.redondeosProv)||[]).filter(function(g){return _esDelMes(g,mesNom,anio);}).forEach(function(g){var m=Number(g.$)||0;cmvRed+=m;cmvRedD.push({con:g.con||'',m:m});});
-  totCMV+=cmvRed;
-  R.canales=CAN.filter(function(k){return cf[k]>0||cc[k]>0;}).map(function(k){return {k:k,f:cf[k],c:cc[k]};});
-  R.totFact=totFact;R.totCMV=totCMV;R.totMB=totFact-totCMV;R.cmvCat=cmvCat;R.cmvCatD=cmvCatD;R.cmvRed=cmvRed;R.cmvRedD=cmvRedD;
-
-  /* Detalle de cada renglon (los asientos). Los TOTALES salen de GA. */
-  var det={};
-  function pd(k,con,m){(det[k]=det[k]||[]).push({con:con||'(sin concepto)',m:m});}
-  var real={};
-  _eerrGastosEcon(mn,anio).forEach(function(g){
-    var m=Number(g.$)||0,L=_gastoLinea(g).linea;
-    if(L==='proveedor'||L==='catering'||L==='vuelto'||L==='ajuste'||L==='liqred'||L==='retiro'||L==='percepciones')return;
-    real[L]=(real[L]||0)+m;pd(L,g.con,m);
-  });
-  var GA=_eerrMesGastosAlDia(mn,anio),L=GA.L,A=GA.av;
-  function v(k){return L[k]||0;}
-  GA.regalados.det.forEach(function(x){pd('campanas',x.con,x.m);});
-  (GA.mermas?GA.mermas.det:[]).forEach(function(x){pd('perdida',x.con,x.m);});
-  R.av=A;R.det=det;R.real=real;R.est=GA.est||{};
-
-  /* Bolsas: por pedido entregado de Home/Pilar (Fede, 2/7/2026), no por compra. */
-  var ym=anio+'-'+String(mn).padStart(2,'0');
-  R.costoPack=eerrConfig('COSTO_PACKAGING_PEDIDO',ym)||0;
-  R.pedPack=_eerrBolsasMes(mn,anio);
-  R.bolsas=Math.round(R.pedPack*R.costoPack);
-  R.bolsasCompras=real.bolsas||0;
-  R.delivery=GA.delivery;R.camp=GA.camp;
-  R.totVar=R.delivery+R.bolsas+R.camp;
-  R.totMC=R.totMB-R.totVar;
-
-  R.sueldoFijoMes=_sueldoFijoMes(mn,anio);
-  R.fijos={planes:v('planes'),vehiculo:v('vehiculo'),software:v('software'),honorarios:v('honorarios'),
-    servicios:v('servicios'),ocupacion:v('ocupacion'),sueldo:v('sueldo'),otros:v('otros')};
-  R.totEstr=GA.estr;R.amort=GA.amort;
-  R.ebitda=R.totMC-R.totEstr;
-  R.resOper=R.ebitda-R.amort;
-  R.ext={regalo:v('regalo'),perdida:v('perdida'),extra:v('extra')};
-  R.totExt=R.ext.regalo+R.ext.perdida+R.ext.extra;
-  var rf=0,rfD=[];
-  ((D&&D.ingresos)||[]).filter(function(i){return _esDelMes(i,mesNom,anio);}).forEach(function(i){
-    var txt=String(i.con||'').toLowerCase()+' '+String(i.not||'').toLowerCase();
-    if(txt.indexOf('liquid')>=0&&txt.indexOf('red')>=0)return;
-    if(txt.indexOf('rendimiento')>=0||txt.indexOf('interes')>=0||txt.indexOf('plazo fijo')>=0||txt.indexOf('rentabilidad')>=0||(txt.indexOf('mp')>=0&&txt.indexOf('rend')>=0)){
-      var m=Number(i.$)||0;rf+=m;rfD.push({con:i.con||'',m:m});
-    }
-  });
-  R.rFinanc=rf;R.rFinancD=rfD;
-  R.imp={iibb:v('iibb'),mono:v('mono'),impuesto:v('impuesto')};
-  R.totImp=GA.imp;
-  R.resNeto=R.resOper-R.totExt+R.rFinanc-R.totImp;
-  /* Todos los gastos juntos, para el resumen de arriba. */
-  R.gastos=R.totVar+R.totEstr+R.amort+R.totExt+R.totImp;
-  /* Los fijos del mes ENTERO (sin repartir por dias): para el punto de equilibrio. */
-  var GF=A.frac<1?_eerrMesGastos(mn,anio):GA,falta=0;
-  if(A.frac<1){
-    var PLm=_eerrMesGastos(mn===1?12:mn-1,mn===1?anio-1:anio).L;
-    ['planes','vehiculo'].forEach(function(k){falta+=Math.max(0,(PLm[k]||0)-(GF.L[k]||0));});
-  }
-  R.fijosMesEntero=GF.estr+GF.amort+GF.imp+falta;
-  R.estrMesEntero=GF.estr+GF.amort+falta;
-  R.vacio=(totFact===0&&R.totVar===0&&R.totEstr===0&&R.totImp===0);
-  return R;
 }
 
 /* ═══ EQUIPO (17/11/2026, migración 744 · encargo del Organizador con la palabra de Tadeo) ═══════════════════════════════
@@ -45813,14 +45451,17 @@ function _proyArmar(){
   /* ── Egresos que se repiten: monotributo y fijos ── */
   var ini3=new Date(hoy.getFullYear(),hoy.getMonth()-2,1),grupos={};
   function norm(s){return _sueldoNorm(s).replace(/·?\s*mensual\b/g,'').replace(/[^a-z0-9]+/g,' ').trim();}
-  ((D&&D.gastos)||[]).forEach(function(g){
+  /* (30/11/2026, 946) Qué se repite lo dice el plan de cuentas: los gastos fijos (renglón «fij») y el monotributo, de la
+     caja clasificada en la base. Antes, `_gastoLinea` (planes, software, servicios, honorarios, mono). */
+  (_ecCopia()||[]).forEach(function(g){
+    if(g.t!=='g')return;
     var f=_proyDmy(g.f);if(!f||f<ini3||f>hoy)return;
-    var l=_gastoLinea(g).linea;
-    if(['planes','software','servicios','honorarios','mono'].indexOf(l)<0)return;
-    var k=l==='mono'?'__mono':norm(g.con);if(!k)return;
+    var mono=g.c==='imp_mono';
+    if(!mono&&g.ren!=='fij')return;
+    var k=mono?'__mono':norm(g.con);if(!k)return;
     var G=grupos[k]||(grupos[k]={con:String(g.con||'').replace(/\s*·\s*Mensual\s*$/i,''),meses:{},ult:null});
     G.meses[f.getFullYear()*12+f.getMonth()]=1;
-    if(!G.ult||f>=G.ult.f)G.ult={f:f,$:Number(g.$)||0};
+    if(!G.ult||f>=G.ult.f)G.ult={f:f,$:Number(g.m)||0};
   });
   var mesHoy=hoy.getFullYear()*12+hoy.getMonth();
   Object.keys(grupos).forEach(function(k){
@@ -46099,352 +45740,6 @@ function _mermasCargar(){
     if(cambio&&cur==='resultados'){ try{ resPintar(); }catch(e){} }
     if(cambio&&cur==='inicio'){ try{ _hResultado(); }catch(e){} }   /* (14/11/2026) el neto cambia con las mermas */
   },function(){ _MERMAS_VUELO=false; });
-}
-function rEERR_dual(body){
-  try{ _mermasCargar(); }catch(e){}
-  var mn=eerrMes.getMonth()+1,anio=eerrMes.getFullYear();
-  var R=_eerrCalc(mn,anio);
-  if(!R){body.innerHTML='<div class="eerr-empty">Cargando ventas…</div>';return;}
-  var mesNom=R.mesNom,mesMin=mesNom.toLowerCase(),A=R.av;
-  if(A.futuro){
-    body.innerHTML='<div class="eerr-empty" id="eerrFuturo">'+mesNom+' '+anio+' todavía no empezó.</div>';
-    return;
-  }
-  if(R.vacio){
-    body.innerHTML='<div class="eerr-empty">Sin movimientos registrados en '+mesNom+' '+anio+'.</div>';
-    return;
-  }
-  var pd=new Date(anio,mn-2,1),P=_eerrCalc(pd.getMonth()+1,pd.getFullYear());
-  var hayP=!!(P&&!P.vacio&&P.totFact>0),pNom=MES_ORD[pd.getMonth()].toLowerCase();
-  var base=R.totFact;
-  function pct(n,d){return d>0?_dec(n/d*100,1)+'%':'—';}
-  function plata(n){return (n<0?'-$':'$')+f$(Math.abs(Math.round(n)));}
-  function esc(s){return _egrEsc(s);}
-
-  var html='<div class="eerr-eco">';
-
-  /* ── Avisos que hay que ver si o si ── */
-  if(eerrProvRespaldo()){
-    html+='<div id="eerrProvRespaldoAviso" class="eerr-aviso"><b>Provisiones de respaldo.</b> No llegó la hoja Provisiones_Fijas: sueldos, monotributo, alquiler y desgaste salen de la copia guardada en el código (al 8/10/2026). Volvé a entrar a esta pantalla para volver a pedirla.</div>';
-  }
-  var _pf=_eerrPlanesFaltan(mn,anio,A);
-  if(_pf.length){
-    html+='<div class="eerr-aviso" id="eerrPlanFalta"><b>Falta cargar '+(_pf.length>1?'planes mensuales':'un plan mensual')+'.</b> '
-      +_pf.map(function(p){return '<b>'+esc(p.n)+'</b> (se pagó los dos meses anteriores; en '+p.mes+' '+plata(p.m)+(p.dia?', el '+p.dia:'')+')';}).join(' · ')
-      +'. Si '+(_pf.length>1?'se pagaron':'se pagó')+', cargalo en Egresos: hoy el resultado de '+mesMin+' no '+(_pf.length>1?'los':'lo')+' tiene. Si se dio de baja, ignorá este aviso.</div>';
-  }
-  var sinCosto=R.canales.filter(function(c){return c.f>0&&(c.c<=0||c.c/c.f<0.05);});
-  if(sinCosto.length){
-    html+='<div class="eerr-aviso"><b>Falta cargar costos.</b> '+sinCosto.map(function(c){return esc(c.k)+' vendió '+plata(c.f)+' y tiene '+(c.c>0?'solo '+plata(c.c):'$0')+' de costo';}).join(' · ')+'. El margen de abajo está inflado hasta que se cargue.</div>';
-  }
-
-  /* ══ (10/11/2026) LA PARTE DE ARRIBA, DE CERO. Tadeo: «muchísimo mejor… Maleu es una distribuidora de alimentos…
-     es la sección más importante». Antes: una línea, cuatro tarjetas y dos gráficos. Ahora: el resultado y contra qué,
-     a dónde va cada $100, los números de una distribuidora (entregas, ticket, margen por entrega, logística, equilibrio)
-     y cada canal. La tabla de abajo (verificada) no cambia. En el mes en curso se compara contra el mes anterior AL
-     MISMO DÍA, no contra el mes entero: 10 días contra 31 decía siempre que se venía cayendo. ══ */
-  var gano=R.resNeto>=0;
-  var MA=hayP&&A.enCurso?_eerrAlDia(pd.getMonth()+1,pd.getFullYear(),A.dia):null;   /* el mes anterior, al mismo día */
-  var signo=function(n){return n>=0?'↗':'↘';};
-  html+='<div class="eh '+(gano?'pos':'neg')+'" id="eerrHero">';
-  html+='<div class="eh-top"><span class="eh-mes">'+mesNom+' '+anio+'</span><span class="eh-est'+(A.enCurso?' curso':'')+'"'+(A.enCurso?' id="eerrEnCurso"':'')+'>'+(A.enCurso?'En curso · día '+A.dia+' de '+A.dias:'Mes cerrado')+'</span></div>';
-  html+='<div class="eh-l">Maleu '+(gano?(A.enCurso?'viene ganando':'ganó'):(A.enCurso?'viene perdiendo':'perdió'))+'</div>';
-  html+='<div class="eh-v" id="eerrResultado">'+plata(Math.abs(R.resNeto))+'</div>';
-  html+='<div class="eh-p">'+(base>0?'<b>$'+_dec(Math.abs(R.resNeto)/base*100,1)+'</b> de cada $100 vendidos'+(gano?'':' se perdieron'):'Sin ventas')+'</div>';
-  if(hayP){
-    if(A.enCurso&&MA){
-      var dV=MA.f>0?(base-MA.f)/MA.f*100:0;
-      html+='<div class="eh-c"><span class="eh-chip '+(dV>=0?'ok':'mal')+'">'+signo(dV)+' '+_dec(Math.abs(dV),0)+'% de ventas</span> contra '+pNom+' al día '+A.dia+' ('+_eerrCorto(MA.f)+' vendidos). '+pNom.charAt(0).toUpperCase()+pNom.slice(1)+' cerró con '+plata(P.resNeto)+' ('+pct(P.resNeto,P.totFact)+').</div>';
-    } else if(!A.enCurso){
-      var dR=R.resNeto-P.resNeto;
-      html+='<div class="eh-c"><span class="eh-chip '+(dR>=0?'ok':'mal')+'">'+signo(dR)+' '+plata(Math.abs(dR))+'</span> '+(dR>=0?'más':'menos')+' que '+pNom+', que dejó '+plata(P.resNeto)+' ('+pct(P.resNeto,P.totFact)+').</div>';
-    }
-  }
-  if(A.enCurso)html+='<div class="eh-n">Los gastos fijos van por los '+A.dia+' días que pasaron, así se comparan con las ventas de esos mismos días.</div>';
-  html+='</div>';
-
-  /* ── De cada $100 que vendiste ── */
-  if(base>0){
-    var otros=R.totImp+R.totExt-R.rFinanc;
-    var seg=[
-      {k:'mer',l:'Mercadería',v:R.totCMV,c:'#B98B5E',s:'lo que costó lo entregado'},
-      {k:'ven',l:'Gastos de venta',v:R.totVar,c:'#E08A3C',s:'delivery, bolsas y campañas'},
-      {k:'fij',l:'Gastos fijos',v:R.totEstr+R.amort,c:'#7A5C4A',s:A.enCurso?'por los '+A.dia+' días':'sueldos, planes, auto, depósito'},
-      {k:'otr',l:'Impuestos y otros',v:otros,c:'#A99A8C',s:'monotributo, pérdidas, menos intereses'}
-    ];
-    var tot=seg.reduce(function(a,x){return a+Math.max(0,x.v);},0)+Math.max(0,R.resNeto);
-    if(gano)seg.push({k:'gan',l:'Te queda',v:R.resNeto,c:'#2E7D32',s:'el resultado del mes'});
-    html+='<div class="eerr-card ec100" id="eerrCada100"><div class="eerr-card-h">De cada $100 que vendiste</div>';
-    html+='<div class="ec100-bar">'+seg.map(function(x){var w=Math.max(0,x.v)/tot*100;return w>0.05?'<i style="width:'+w.toFixed(2)+'%;background:'+x.c+'" title="'+x.l+'"></i>':'';}).join('')+'</div>';
-    html+='<div class="ec100-l">'+seg.map(function(x){
-      return '<div class="ec100-r'+(x.k==='gan'?' gan':'')+'"><span class="ec100-d" style="background:'+x.c+'"></span><span class="ec100-n">'+x.l+'<small>'+x.s+'</small></span><b>$'+_dec(x.v/base*100,1)+'</b><span class="ec100-m">'+plata(x.v)+'</span></div>';
-    }).join('')+(gano?'':'<div class="ec100-r per"><span class="ec100-d"></span><span class="ec100-n">Pérdida<small>se gastó más de lo que se vendió</small></span><b>$'+_dec(-R.resNeto/base*100,1)+'</b><span class="ec100-m">'+plata(R.resNeto)+'</span></div>')+'</div></div>';
-  }
-
-  /* ── Los números de una distribuidora ── */
-  var ent=R.entTot||0,entP=hayP?(P.entTot||0):0;
-  var logi=R.delivery+R.bolsas,logiP=hayP?P.delivery+P.bolsas:0;
-  var mcPct0=base>0?R.totMC/base:0,be0=(mcPct0>0&&R.fijosMesEntero>0)?R.fijosMesEntero/mcPct0:0;
-  function kpi(id,l,v,sub,cmp){return '<div class="ek" id="'+id+'"><div class="ek-l">'+l+'</div><div class="ek-v">'+v+'</div><div class="ek-s">'+sub+'</div>'+(cmp?'<div class="ek-c">'+cmp+'</div>':'')+'</div>';}
-  function cmpN(v,pv,inv,fmt){
-    if(!hayP||!pv)return '';
-    if(A.enCurso)return pNom+': '+fmt(pv);
-    var ch=(v-pv)/Math.abs(pv)*100,bien=inv?ch<=0:ch>=0;
-    return '<span class="'+(Math.abs(ch)<0.5?'':(bien?'ok':'mal'))+'">'+signo(ch)+' '+_dec(Math.abs(ch),0)+'%</span> contra '+pNom;
-  }
-  var fPlata=function(n){return plata(n);},fPct=function(n){return _dec(n,1)+'%';},fN=function(n){return f$(Math.round(n));};
-  html+='<div class="eerr-card"><div class="eerr-card-h">Los números de la distribuidora</div><div class="ek-g" id="eerrKpis">';
-  html+=kpi('eerrKEnt','Entregas',f$(ent),A.enCurso?'en '+A.dia+' días':'en el mes',A.enCurso&&MA?pNom+' al día '+A.dia+': '+f$(MA.n):cmpN(ent,entP,false,fN));
-  /* Ticket = lo vendido en entregas (sin catering ni propinas) ÷ las entregas. */
-  var vEnt=function(X){return X.canales.reduce(function(a,c){return a+(c.k==='Catering'?0:c.f);},0);};
-  var tic=ent>0?vEnt(R)/ent:0,ticP=entP>0?vEnt(P):0;ticP=entP>0?ticP/entP:0;
-  html+=kpi('eerrKTic','Ticket promedio',ent>0?plata(tic):'—','lo vendido por entrega',cmpN(tic,ticP,false,fPlata));
-  html+=kpi('eerrKMb','Margen bruto',pct(R.totMB,base),'después de la mercadería',hayP?(A.enCurso?pNom+': '+pct(P.totMB,P.totFact):'<span class="'+((R.totMB/base)>=(P.totMB/P.totFact)?'ok':'mal')+'">'+signo(R.totMB/base-P.totMB/P.totFact)+' '+_dec(Math.abs(R.totMB/base-P.totMB/P.totFact)*100,1)+' puntos</span> contra '+pNom):'');
-  html+=kpi('eerrKGan','Ganancia por entrega',ent>0?plata(R.resNeto/ent):'—','el resultado ÷ las entregas',cmpN(ent>0?R.resNeto/ent:0,entP>0?P.resNeto/entP:0,false,fPlata));
-  html+=kpi('eerrKLog','Logística por entrega',ent>0?plata(logi/ent):'—','delivery y bolsas',cmpN(ent>0?logi/ent:0,entP>0?logiP/entP:0,true,fPlata));
-  html+=kpi('eerrKEq','Punto de equilibrio',be0>0?_dec(Math.min(999,base/be0*100),0)+'%':'—',be0>0?'vendido de los '+_eerrCorto(be0)+' que cubren los fijos':'sin margen para calcularlo','');
-  html+='</div></div>';
-
-  /* ── Cada canal: cuánto vende y cuánto deja ── */
-  var CN={Home:'Home · Estancias',Pilar:'Pilar',Clubes:'Clubes',Red:'Red de representantes',B2B:'Empresas',Catering:'Catering'};
-  var cans=R.canales.filter(function(c){return c.f>0;}).sort(function(x,y){return y.f-x.f;});
-  if(cans.length){
-    var fT=cans.reduce(function(a,c){return a+c.f;},0);
-    html+='<div class="eerr-card" id="eerrCanales"><div class="eerr-card-h">Cada canal: cuánto vende y cuánto deja</div>';
-    html+='<div class="ecn-h"><span>Canal</span><span>Vendido</span><span>Entregas</span><span>Ticket</span><span>Margen bruto</span></div>';
-    cans.forEach(function(c){
-      var n=R.ent[c.k]||0,mb=c.f-c.c,mp=c.f>0?mb/c.f*100:0,sh=fT>0?c.f/fT*100:0;
-      var pc=null;if(hayP)P.canales.forEach(function(x){if(x.k===c.k)pc=x;});
-      var mpP=pc&&pc.f>0?(pc.f-pc.c)/pc.f*100:null;
-      html+='<div class="ecn-r">'
-        +'<span class="ecn-n">'+esc(CN[c.k]||c.k)+'<i class="ecn-sh"><b style="width:'+sh.toFixed(1)+'%"></b></i><small>'+_dec(sh,0)+'% de lo vendido</small></span>'
-        +'<span class="ecn-v"><b>'+plata(c.f)+'</b></span>'
-        +'<span class="ecn-e">'+(n?f$(n)+'<small> entregas</small>':'—')+'</span>'
-        +'<span class="ecn-t">'+(n?plata(c.f/n):'—')+'<small> por entrega</small></span>'
-        +'<span class="ecn-m"><b class="'+(mp>=25?'ok':(mp>=18?'':'mal'))+'">'+_dec(mp,1)+'%</b><small>'+plata(mb)+(mpP!==null&&!A.enCurso?' · '+(Math.abs(mp-mpP)<0.05?'igual':(mp>=mpP?'↗':'↘')+' '+_dec(Math.abs(mp-mpP),1)+' pts'):'')+'</small></span>'
-        +'</div>';
-    });
-    html+='<div class="ecn-pie">El margen bruto es lo que deja cada canal después de pagar la mercadería. En Red, lo vendido ya es neto de la comisión del representante.</div>';
-    html+='</div>';
-  }
-
-  /* ── Cada familia de producto (634) ── */
-  var FA=_eerrFamilias(mn,anio),FP=hayP?_eerrFamilias(pd.getMonth()+1,pd.getFullYear()):null;
-  html+='<div class="eerr-card" id="eerrFamilias"><div class="eerr-card-h">Cada familia de producto: cuánto vende y cuánto deja</div>';
-  if(!FA){
-    var _fe=_eerrFamErr[anio+'-'+mn];
-    html+='<div class="efa-esp">'+(_fe?'No pude traer el detalle de productos ('+esc(_fe)+'). <button type="button" class="efa-re" onclick="_eerrFamPed={};_eerrFamErr={};rEERR()">Reintentar</button>':'Trayendo qué productos llevó cada venta…')+'</div>';
-  } else if(FA.fams.length){
-    var fTF=FA.fams.reduce(function(a,x){return a+x.f;},0);
-    var FPm={};if(FP)FP.fams.forEach(function(x){FPm[x.n]=x;});
-    html+='<div class="ecn-h efa-h"><span>Familia</span><span>Vendido</span><span>Cantidad</span><span>Precio promedio</span><span>Margen bruto</span></div>';
-    /* (643) Seccion › Familia, como en Productos: las secciones en su orden, adentro las familias de mas a menos vendido. */
-    var SEC={},secs=[];
-    FA.fams.forEach(function(x){if(!SEC[x.sec]){SEC[x.sec]={n:x.sec,so:x.so,f:0,c:0,fams:[]};secs.push(SEC[x.sec]);}var s=SEC[x.sec];s.f+=x.f;s.c+=x.c;s.fams.push(x);if(x.so<s.so)s.so=x.so;});
-    secs.sort(function(a,b){return a.so-b.so||b.f-a.f;});
-    var FPs={};if(FP)FP.fams.forEach(function(x){var s=FPs[x.sec]=FPs[x.sec]||{f:0,c:0};s.f+=x.f;s.c+=x.c;});
-    function margenCelda(mb,mp,mpP){return '<span class="ecn-m"><b class="'+(mp>=25?'ok':(mp>=18?'':'mal'))+'">'+_dec(mp,1)+'%</b><small>'+plata(mb)+(mpP!==null&&!A.enCurso?' · '+(Math.abs(mp-mpP)<0.05?'igual':(mp>=mpP?'↗':'↘')+' '+_dec(Math.abs(mp-mpP),1)+' pts'):'')+'</small></span>';}
-    var haySec=FA.fams.some(function(x){return x.secReal;});   /* sin seccion (base sin la 643): lista plana, como antes */
-    if(!haySec){secs=[{n:'',so:0,f:0,c:0,fams:FA.fams.slice()}];}
-    secs.forEach(function(s){
-      if(haySec){
-      var smb=s.f-s.c,smp=s.f>0?smb/s.f*100:0,ssh=fTF>0?s.f/fTF*100:0,sp=FPs[s.n],smpP=sp&&sp.f>0?(sp.f-sp.c)/sp.f*100:null;
-      html+='<div class="ecn-r efa-sec"><span class="ecn-n">'+esc(s.n)+'<small>'+_dec(ssh,0)+'% de lo vendido</small></span>'
-        +'<span class="ecn-v"><b>'+plata(s.f)+'</b></span><span class="ecn-e"></span><span class="ecn-t"></span>'+margenCelda(smb,smp,smpP)+'</div>';
-      }
-      s.fams.sort(function(a,b){return b.f-a.f;});
-    s.fams.forEach(function(x){
-      var mb=x.f-x.c,mp=x.f>0?mb/x.f*100:0,sh=fTF>0?x.f/fTF*100:0,kg=x.u==='kg';
-      var px=FPm[x.n],mpP=px&&px.f>0?(px.f-px.c)/px.f*100:null;
-      var cant=x.q>0?(kg?_dec(x.q,1)+' kg':f$(Math.round(x.q))+' u'):'—';
-      html+='<div class="ecn-r efa-r">'
-        +'<span class="ecn-n">'+esc(x.n)+'<i class="ecn-sh"><b style="width:'+sh.toFixed(1)+'%"></b></i><small>'+_dec(sh,0)+'% de lo vendido</small></span>'
-        +'<span class="ecn-v"><b>'+plata(x.f)+'</b></span>'
-        +'<span class="ecn-e">'+cant+'</span>'
-        +'<span class="ecn-t">'+(x.q>0?plata(x.f/x.q)+'<small> por '+(kg?'kg':'unidad')+'</small>':'—')+'</span>'
-        +margenCelda(mb,mp,mpP)
-        +'</div>';
-    });
-    });
-    html+='<div class="ecn-pie">Lo vendido es sin propinas. El costo de cada venta es el real y se reparte entre sus productos según el costo de lista de cada uno: sumadas, las familias dan lo mismo que el costo de la mercadería de abajo (sin los gastos de catering ni los redondeos a proveedores).</div>';
-  }
-  html+='</div>';
-
-  /* ── Los ultimos 6 meses (se dibujan despues de la tabla) ── */
-  var serie=[];
-  for(var i=5;i>=0;i--){
-    var dd=new Date(anio,mn-1-i,1),k=eerrKpisMes(dd.getMonth()+1,dd.getFullYear());
-    if(!k||!(k.totFact>0))continue;
-    var av=_eerrAvance(dd.getMonth()+1,dd.getFullYear());
-    serie.push({l:MES_ORD[dd.getMonth()].slice(0,3),k:k,curso:av.enCurso,sel:i===0});
-  }
-  var grafHtml='';
-  if(serie.length>=2){
-    var cw=(body&&body.clientWidth>200)?Math.min(body.clientWidth,1080):720;
-    var dos=cw>=640,W=Math.max(300,Math.round(dos?(cw-12)/2-30:cw-30));
-    grafHtml+='<div class="eerr-graf" id="eerrGraf">';
-    grafHtml+='<div class="eerr-card"><div class="eerr-card-h">Lo vendido · últimos '+serie.length+' meses</div>'+_eerrLinea(serie.map(function(s){return {l:s.l,v:s.k.totFact,curso:s.curso,sel:s.sel};}),W,'#8A5A3C')+'</div>';
-    grafHtml+='<div class="eerr-card"><div class="eerr-card-h">Lo que quedó (resultado) · últimos '+serie.length+' meses</div>'+_eerrLinea(serie.map(function(s){return {l:s.l,v:s.k.resNeto,curso:s.curso,sel:s.sel};}),W,'#2E7D4F')+'</div>';
-    grafHtml+='</div>';
-    if(A.enCurso)grafHtml+='<div class="eerr-graf-n">El tramo punteado es '+mesMin+', que va por la mitad: no es una caída.</div>';
-  }
-
-  /* ── La tabla: nueve renglones, cada grupo se abre ── */
-  var filas='';
-  function fila(o){filas+=_eerrFila(o,{hayP:hayP,base:base,baseP:hayP?P.totFact:0});}
-  /* Agrupa los asientos de un renglon por concepto y los ordena de mayor a menor. */
-  function dets(arr,labelFn){
-    var g={};
-    (arr||[]).forEach(function(d){
-      var k=String((labelFn?labelFn(d.con):d.con)||'(sin concepto)').trim();
-      if(!g[k])g[k]={con:k,m:0,n:0};g[k].m+=d.m;g[k].n++;
-    });
-    return Object.keys(g).map(function(k){return g[k];}).sort(function(a,b){return b.m-a.m;})
-      .map(function(d){return {lbl:esc(d.con)+(d.n>1?' <span class="x">×'+d.n+'</span>':''),val:-d.m};});
-  }
-  function abrevApp(con){return String(con).replace(/\s*[·\-|:]\s*mensual\s*$/i,'').replace(/\s+mensual\s*$/i,'').trim()||con;}
-  /* Un renglon fijo: lo pagado (con su detalle) mas lo que se suma por los dias. */
-  function fijo(lbl,k,pvK,labelFn,provLbl){
-    var tot=R.fijos[k]||0,re=R.real[k]||0,d=dets(R.det[k],labelFn);
-    var dif=tot-Math.min(re,tot);
-    if(dif>0.5)d.push({lbl:'<i>'+provLbl+'</i>',val:-dif});
-    return {lbl:lbl,val:-tot,pv:hayP?-(P.fijos[pvK||k]||0):undefined,det:d};
-  }
-  var porDias=A.enCurso?' por los '+A.dia+' días que van':'';
-
-  /* 1 · Ventas, con lo que dejo cada canal */
-  fila({id:'ven',lbl:'Ventas',sub:'lo entregado en el mes, esté cobrado o no',val:R.totFact,cls:'pos',pv:hayP?P.totFact:undefined,
-    nota:'Cada canal con lo que vendió, sin las propinas, y al lado cuánto le quedó después de pagar la mercadería.',
-    hijos:R.canales.map(function(c){
-      var pc=null;if(hayP)P.canales.forEach(function(x){if(x.k===c.k)pc=x;});
-      return {lbl:c.k,val:c.f,pc:c.f>0?'margen '+pct(c.f-c.c,c.f):'',pv:hayP?(pc?pc.f:0):undefined,ppc:pc&&pc.f>0?'margen '+pct(pc.f-pc.c,pc.f):''};
-    })});
-  /* 2 · Costo */
-  fila({id:'cmv',lbl:'− Costo de la mercadería',sub:'lo que costó lo que se entregó',val:-R.totCMV,pv:hayP?-P.totCMV:undefined,
-    nota:'Es el costo de los productos entregados, pedido por pedido. No es lo que se les pagó a los proveedores este mes.',
-    hijos:[{lbl:'Productos',val:-(R.totCMV-R.cmvCat-(R.cmvRed||0)),pv:hayP?-(P.totCMV-P.cmvCat-(P.cmvRed||0)):undefined}]
-      .concat(R.cmvCat>0?[{lbl:'Gastos de los eventos de catering',val:-R.cmvCat,pv:hayP?-P.cmvCat:undefined,det:dets(R.cmvCatD)}]:[])
-      .concat(R.cmvRed>0?[{lbl:'Redondeos a proveedores',val:-R.cmvRed,pv:hayP?-(P.cmvRed||0):undefined,det:dets(R.cmvRedD)}]:[])});
-  fila({id:'mb',lbl:'= Margen bruto',val:R.totMB,cls:'tot',pv:hayP?P.totMB:undefined});
-  /* 3 · Gastos de cada venta */
-  fila({id:'var',lbl:'− Gastos de cada venta',sub:'crecen cuando vendés más',val:-R.totVar,pv:hayP?-P.totVar:undefined,
-    nota:'Si un mes no vendés nada, estos no existen.',
-    hijos:[
-      {lbl:'Delivery',val:-R.delivery,pv:hayP?-P.delivery:undefined,det:dets(R.det.delivery)},
-      {lbl:'Bolsas y stickers',val:-R.bolsas,pv:hayP?-P.bolsas:undefined,
-        txt:R.pedPack+' pedidos de Home y Pilar × $'+f$(Math.round(R.costoPack))+' cada uno.'+(R.bolsasCompras>0?' Este mes se compraron '+plata(R.bolsasCompras)+' de bolsas: eso es caja, no costo del mes.':'')},
-      {lbl:'Campañas y mensajería',val:-R.camp,pv:hayP?-P.camp:undefined,det:dets(R.det.campanas)}
-    ]});
-  fila({id:'mc',lbl:'= Lo que queda para pagar los fijos',sub:'margen de contribución',val:R.totMC,cls:'tot',pv:hayP?P.totMC:undefined});
-  /* 4 · Gastos fijos (con el desgaste de equipos adentro) */
-  var hf=[];
-  if(R.sueldoFijoMes>0){
-    var pers=_sueldoPersonas(),dS=[];
-    pers.forEach(function(p){
-      var fj=_sueldoFijoMes(mn,anio,p.k);
-      if(fj>0)dS.push({lbl:esc(p.nombre||'Sueldo')+' · fijo de '+plata(fj)+(A.enCurso?' <span class="x">× '+A.dia+'/'+A.dias+'</span>':''),val:-fj*A.frac});
-    });
-    var tS=_sueldoCuentasTxt(mn,anio),tM='';
-    /* Lo girado en el mes, en palabras y no como renglon: un -$1.400.000 abajo
-       del -$1.200.000 se leeria como que suma. En el mes en curso ya lo dice
-       la cuenta ("va girado $X de $Y"). */
-    if(!A.enCurso){
-      var gS=R.real.sueldo||0;
-      if(pers.length<=1){
-        var _gm=Math.round(gS),_fj=Math.round(R.sueldoFijoMes),_dif=_gm-_fj;
-        tM='Te giraste $'+f$(_gm)+' en '+mesMin+(_dif>0?': $'+f$(_dif)+' más que el fijo, que no son costo.':(_dif<0?': $'+f$(-_dif)+' menos, que Maleu te queda debiendo.':'.'));
-      } else {
-        var _gmP=_sueldoGirosPorMes()[anio+'-'+('0'+mn).slice(-2)]||{};
-        tM=pers.filter(function(p){return _sueldoFijoMes(mn,anio,p.k)>0||(_gmP[p.k]||0)>0;}).map(function(p){
-          return '<b>'+_semprepEsc(p.nombre)+'</b>: fijo $'+f$(Math.round(_sueldoFijoMes(mn,anio,p.k)))+' · se giró $'+f$(Math.round(_gmP[p.k]||0));
-        }).join(' · ')+' (en '+mesMin+').';
-      }
-    }
-    hf.push({lbl:pers.length>1?'Sueldos fijos':'Tu sueldo fijo',val:-R.fijos.sueldo,pv:hayP?-P.fijos.sueldo:undefined,det:dS,cls:'eerr-sueldo-mes',
-      txt:'<span id="eerrSueldoTxt">Es el sueldo fijo'+porDias+', se haya girado o no.'+(tM?'<br>'+tM:'')+(tS.length?'<br>'+tS.join('<br>'):'')+'</span>'});
-  } else if(R.fijos.sueldo>0){
-    hf.push({lbl:'Sueldo girado',val:-R.fijos.sueldo,pv:hayP?-P.fijos.sueldo:undefined,det:dets(R.det.sueldo),txt:'No hay sueldo fijo cargado para este mes: se muestra lo girado.'});
-  }
-  var fp=fijo('Planes mensuales','planes',null,abrevApp,'estimado con '+pNom+', por los '+A.dia+' días que van');
-  hf.push(fp);
-  hf.push(fijo('Auto y nafta','vehiculo',null,null,'estimado con '+pNom+', por los '+A.dia+' días que van'));
-  if(R.fijos.software>0||(hayP&&P.fijos.software>0))hf.push(fijo('Otras herramientas','software'));
-  if(R.fijos.honorarios>0||(hayP&&P.fijos.honorarios>0))hf.push(fijo('Contador y honorarios','honorarios'));
-  if(R.fijos.servicios>0||(hayP&&P.fijos.servicios>0))hf.push(fijo('Servicios','servicios',null,null,'lo que se asume aunque no llegó la factura'+porDias));
-  var fo=fijo('Alquiler del depósito','ocupacion',null,null,'alquiler equivalente del cuartito'+porDias);
-  fo.txt='Hoy no se paga alquiler, pero el lugar tiene un valor: se carga para no inflar el resultado.';hf.push(fo);
-  hf.push({lbl:'Desgaste de equipos',val:-R.amort,pv:hayP?-P.amort:undefined,txt:'Los freezers pierden valor con el uso: se carga una parte por mes'+porDias+'.'});
-  if(R.fijos.otros>0||(hayP&&P.fijos.otros>0))hf.push(fijo('Otros gastos','otros'));
-  fila({id:'fij',lbl:'− Gastos fijos',sub:A.enCurso?'por los '+A.dia+' días que van del mes':'están aunque no vendas',val:-(R.totEstr+R.amort),pv:hayP?-(P.totEstr+P.amort):undefined,
-    nota:A.enCurso?'El mes entero son unos '+plata(R.estrMesEntero)+'; acá va la parte de los '+A.dia+' días que pasaron.':'Lo que Maleu paga para funcionar, venda mucho o poco.',
-    hijos:hf.filter(function(h){return h.val!==0||(h.pv!==undefined&&h.pv!==0);})});
-  /* 5 · Perdidas y regalos: solo si hubo */
-  if(R.totExt>0||(hayP&&P.totExt>0)){
-    fila({id:'ext',lbl:'− Pérdidas, faltantes y regalos',sub:'cosas que no pasan todos los meses',val:-R.totExt,pv:hayP?-P.totExt:undefined,
-      hijos:[{lbl:'Regalos',val:-R.ext.regalo,det:dets(R.det.regalo)},{lbl:'Pérdidas y faltantes',val:-R.ext.perdida,det:dets(R.det.perdida)},
-        {lbl:'Otros (muestras, diseño de marca)',val:-R.ext.extra,det:dets(R.det.extra)}].filter(function(h){return h.val!==0;})});
-  }
-  /* 6 · Intereses: solo si se cargaron */
-  if(R.rFinanc>0||(hayP&&P.rFinanc>0)){
-    fila({id:'fin',lbl:'+ Intereses ganados',sub:'rendimientos de Mercado Pago cargados en Ingresos',val:R.rFinanc,cls:'pos',pv:hayP?P.rFinanc:undefined,
-      hijos:dets(R.rFinancD).map(function(d){return {lbl:d.lbl,val:-d.val};})});
-  }
-  /* 7 · Impuestos */
-  var hi=[];
-  var dM=dets(R.det.mono),difM=R.imp.mono-Math.min(R.real.mono||0,R.imp.mono);
-  if(difM>0.5)dM.push({lbl:'<i>cuota del mes'+porDias+', todavía sin pagar</i>',val:-difM});
-  hi.push({lbl:'Monotributo',val:-R.imp.mono,pv:hayP?-P.imp.mono:undefined,det:dM});
-  if(R.imp.iibb>0)hi.push({lbl:'Ingresos Brutos',val:-R.imp.iibb,det:dets(R.det.iibb)});
-  if(R.imp.impuesto>0)hi.push({lbl:'Otros impuestos',val:-R.imp.impuesto,det:dets(R.det.impuesto)});
-  fila({id:'imp',lbl:'− Impuestos',val:-R.totImp,pv:hayP?-P.totImp:undefined,hijos:hi});
-  fila({id:'res',lbl:'= Resultado del mes',val:R.resNeto,cls:'fin '+(gano?'pos':'neg'),pv:hayP?P.resNeto:undefined});
-  /* (766) Lo que entró y no es de Maleu: no suma al resultado. */
-  if((R.propinas||0)+(R.aFavor||0)>0||(hayP&&((P.propinas||0)+(P.aFavor||0))>0))
-    fila({id:'terc',lbl:'Plata de terceros',sub:'entró con los cobros y no es de Maleu: no suma',val:(R.propinas||0)+(R.aFavor||0),pv:hayP?(P.propinas||0)+(P.aFavor||0):undefined,
-      hijos:[{lbl:'Propinas a pagar',sub:'de los repartidores',val:R.propinas||0,pv:hayP?(P.propinas||0):undefined}]
-        .concat((R.aFavor||0)>0||(hayP&&(P.aFavor||0)>0)?[{lbl:'A favor de clientes',sub:'crédito para su próximo pedido',val:R.aFavor||0,pv:hayP?(P.aFavor||0):undefined}]:[])});
-
-  var hayAb=Object.keys(_eerrAbiertos).some(function(k){return _eerrAbiertos[k];});
-  html+='<div class="eerr-card eerr-tblw">';
-  html+='<div class="eerr-card-h" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>De las ventas al resultado · tocá un renglón para abrirlo</span>'
-    +'<button type="button" class="eerr-todo" id="eerrTodo" onclick="eerrTogTodo('+(hayAb?'false':'true')+')">'+(hayAb?'Cerrar todo':'Abrir todo')+'</button></div>';
-  html+='<table class="eerr-t2"><thead><tr><th></th><th class="num">'+mesNom+(A.enCurso?' (día '+A.dia+')':'')+'</th>'+(hayP?'<th class="num ant">'+P.mesNom+'</th>':'')+'</tr></thead><tbody>'+filas+'</tbody></table>';
-  html+='<div class="eerr-pie">El porcentaje chico es sobre lo vendido en ese mes.</div>';
-  html+='</div>';
-
-  html+=grafHtml;
-  /* ── Punto de equilibrio: cuanto hay que vender para no perder ── */
-  var mcPct=base>0?R.totMC/base:0;
-  if(mcPct>0&&R.fijosMesEntero>0){
-    var be=R.fijosMesEntero/mcPct,av=Math.min(100,base/be*100);
-    html+='<div class="eerr-card eerr-be" id="eerrEquilibrio">';
-    html+='<div class="eerr-card-h">Punto de equilibrio</div>';
-    html+='<div class="eerr-be-t">Para no perder plata en '+mesMin+' hay que vender <b>'+_eerrCorto(be)+'</b>. '
-      +(base>=be?'Se vendieron '+_eerrCorto(base)+': <b style="color:var(--gd)">'+_eerrCorto(base-be)+' por encima</b>.'
-        :(A.enCurso?'Van '+_eerrCorto(base)+': faltan <b>'+_eerrCorto(be-base)+'</b> en los '+(A.dias-A.dia)+' días que quedan.':'Se vendieron '+_eerrCorto(base)+': <b style="color:var(--r)">faltaron '+_eerrCorto(be-base)+'</b>.'))+'</div>';
-    html+='<div class="eerr-be-b"><div style="width:'+av.toFixed(1)+'%" class="'+(base>=be?'ok':'')+'"></div></div>';
-    html+='<div class="eerr-be-n">Sale de dividir los gastos fijos e impuestos del mes entero ('+plata(R.fijosMesEntero)+') por lo que deja cada $100 vendidos después de la mercadería y los gastos de venta ($'+_dec(mcPct*100,1)+').</div>';
-    html+='</div>';
-  }
-
-  /* ── Los 6 meses en numeros, plegado ── */
-  if(serie.length>=2){
-    var ab6=!!_eerrAbiertos['__6m'];
-    html+='<div class="eerr-card"><div class="eerr-card-h abre" data-eg="__6m" onclick="eerrTog(\'__6m\')" style="cursor:pointer"><span class="fl">'+(ab6?'<i class="k-chev-s"></i>':'<i class="k-chev-s der"></i>')+'</span> Los '+serie.length+' meses en números</div>';
-    if(ab6){
-      html+='<div class="eerr-6w"><table class="eerr-t2 eerr-6m"><thead><tr><th></th><th class="num">Vendido</th><th class="num">Margen bruto</th><th class="num">Gastos fijos</th><th class="num">Resultado</th></tr></thead><tbody>';
-      serie.forEach(function(s){
-        var k=s.k;
-        html+='<tr class="h'+(s.sel?' sel':'')+'"><td>'+s.l+(s.curso?' <span class="x">en curso</span>':'')+'</td><td class="num">'+_eerrCorto(k.totFact)+'</td><td class="num">'+pct(k.totMB,k.totFact)+'</td><td class="num">'+_eerrCorto(k.totEstr)+'</td>'
-          +'<td class="num" style="color:'+(k.resNeto>=0?'var(--gd)':'var(--r)')+'">'+_eerrCorto(k.resNeto)+'<span class="epc">'+pct(k.resNeto,k.totFact)+'</span></td></tr>';
-      });
-      html+='</tbody></table></div>';
-    }
-    html+='</div>';
-  }
-
-  html+='</div>';
-  body.innerHTML=html;
 }
 // Mapeo canal → unidad de negocio
 function getUnidad(canal){
@@ -48323,7 +47618,7 @@ function _evuPctTxt(v){return (Math.round(v*10)/10).toString().replace('.',',')+
 /* ─── 4 · Rentabilidad ──────────────────────────────────────────────────────── */
 function _evuBloqueRentab(Ms,hay){
   var cab='<div class="evu-h">4 · Rentabilidad · por mes, del EERR</div><div class="evu-fila">';
-  if(!hay)return cab+_evuEsperando('Margen bruto','el EERR')+_evuEsperando('Resultado','el EERR')+'</div>';
+  if(!hay||!eerrKpisListo())return cab+_evuEsperando('Margen bruto','el EERR')+_evuEsperando('Resultado','el EERR')+'</div>';   /* (946) el libro, de la base */
   var ks=[];
   Ms.forEach(function(m){
     var k=null; try{k=eerrKpisMes(m.m0+1,m.y);}catch(e){console.error('evolucion/eerr',e);}
@@ -53145,11 +52440,17 @@ if('serviceWorker' in navigator){
   var PLAN_RETAIL_CANALES=['Home|','Pilar|'];
   var RS_MAX_DIAS=45;   /* el periodo a medida mas largo */
   var PLAN_CACHE='maleu_plan_cache_';
-  /* Como se llama en el PDF cada renglon de `_gastoLinea`. */
-  var LINEA_NOM={proveedor:'Proveedores de mercadería',catering:'Catering',campanas:'Campañas y mensajería',delivery:'Delivery',bolsas:'Bolsas',
-    vehiculo:'Nafta y vehículo',sueldo:'Sueldo',iibb:'Impuestos',mono:'Impuestos',impuesto:'Impuestos',servicios:'Servicios',
-    planes:'Planes mensuales',software:'Otras herramientas',honorarios:'Honorarios',ocupacion:'Alquiler',
-    regalo:'Extraordinarios',perdida:'Extraordinarios',extra:'Extraordinarios',otros:'Otros gastos',liqred:'Representantes de la Red',retiro:'Retiros del dueño'};
+  /* (30/11/2026, 946) Las cuentas del plan que el PDF cuenta como variables de la semana (antes «campanas» y «delivery»
+     de `_gastoLinea`): la pauta y los regalos, los créditos de mensajes y la logística. */
+  var PDF_CAMP={var_campanas:1,var_mensajes:1}, PDF_DELIV={var_logistica:1};
+  /* Los fijos e impuestos del MES ENTERO, del libro (`eerr_meses_pantalla`): en un mes en curso, lo que el libro estima
+     para el mes (fijMes + impMes); en uno cerrado, lo que tuvo. Positivo. null si el libro no llegó. */
+  function fijosMesLibro(mn,an){
+    if(typeof _ekmCopia!=='function')return null;
+    var M=_ekmCopia(), R=M&&M[an+'-'+pad(mn)]; if(!R)return null;
+    var f=(R.fijMes!=null?Number(R.fijMes):Number(R.fij))||0, i=(R.impMes!=null?Number(R.impMes):Number(R.imp))||0;
+    return -(f+i);
+  }
   /* "1881079,3248754,…" -> [1881079, 3248754, …], con su posicion: el tramo i es el valor i. */
   function lista(txt){return String(txt||'').split(/[,;]/).map(function(x){return parseFloat(String(x).replace(/[^\d.-]/g,''))||0;});}
   function planGuardado(label){try{return JSON.parse(localStorage.getItem(PLAN_CACHE+label)||'null');}catch(e){return null;}}
@@ -53443,21 +52744,24 @@ if('serviceWorker' in navigator){
        FINANCIERO = percibido: la plata el dia que entro o salio.
        Hasta hoy el PDF restaba al margen "los gastos de la semana" por fecha de
        pago: la suscripcion de WATI entera en la semana que se pago, y como gasto
-       fijo. La regla de cada gasto es `_gastoLinea`, la del EERR. */
-    var hayMov=Array.isArray(D.gastos)&&Array.isArray(D.ingresos);
+       fijo. (30/11/2026, 946) La cuenta de cada gasto es la del plan de cuentas, de la base (`_ecCopia`), y los fijos
+       del mes, los del libro: lo mismo que Resultados › ECONÓMICO. */
+    var MOVS=(typeof _ecCopia==='function'&&_ecCopia())||null;
+    var hayMov=!!MOVS&&Array.isArray(D.ingresos);
     var costoPack=0;try{costoPack=Number(eerrConfig('COSTO_PACKAGING_PEDIDO',d.slice(0,7)))||0;}catch(e){}
     var eco={mb:g.tot.f-g.tot.c,pedPack:pedHP.length,costoPack:costoPack,bolsas:Math.round(pedHP.length*costoPack),
       camp:0,campD:[],deliv:0,delivD:[],fijos:0,fijosMes:[]};
     var fin={pagos:0,porLinea:{},det:[],vueltos:0};
-    (D.gastos||[]).forEach(function(m){
+    (MOVS||[]).forEach(function(m){
+      if(m.t!=='g')return;
       var iso=dmyAIso(m.f);if(!iso||iso<d||iso>h)return;
-      var monto=Number(m.$)||0, L=_gastoLinea(m).linea;
-      if(L==='vuelto'){fin.vueltos+=monto;return;}
-      if(L==='ajuste')return;   /* un ajuste de arqueo no es un pago (21/9/2026) */
+      var monto=Number(m.m)||0;
+      /* Un vuelto (cambio cruzado), un ajuste de arqueo o un movimiento entre cuentas no es un pago (21/9/2026). */
+      if(_esVuelto(m)){ if(_catMov(m.cat)==='cambio cruzado')fin.vueltos+=monto; return; }
       var con=String(m.con||m.cat||'').trim();
-      if(L==='campanas'){eco.camp+=monto;eco.campD.push(con);}
-      else if(L==='delivery'){eco.deliv+=monto;eco.delivD.push(con);}
-      var nom=LINEA_NOM[L]||'Otros gastos';
+      if(PDF_CAMP[m.c]){eco.camp+=monto;eco.campD.push(con);}
+      else if(PDF_DELIV[m.c]){eco.deliv+=monto;eco.delivD.push(con);}
+      var nom=m.n||'Otros gastos';
       fin.pagos+=monto;fin.porLinea[nom]=(fin.porLinea[nom]||0)+monto;
       fin.det.push({iso:iso,tipo:nom,con:con,met:m.met||'',f:monto});
     });
@@ -53466,7 +52770,7 @@ if('serviceWorker' in navigator){
        EERR (`_eerrRegalados`). Es devengado: no es un pago, asi que no toca `fin`. */
     _eerrRegalados(d,h).det.forEach(function(x){eco.camp+=x.m;eco.campD.push(x.con);});
     meses.forEach(function(x){
-      var G=_eerrMesGastos(x.mn,x.an), total=G.estr+G.amort+G.imp;
+      var total=fijosMesLibro(x.mn,x.an)||0;
       var parte=Math.round(total*x.dias/x.diasMes);
       eco.fijos+=parte;eco.fijosMes.push({mn:x.mn,an:x.an,dias:x.dias,diasMes:x.diasMes,total:total,parte:parte});
     });
@@ -53537,11 +52841,11 @@ if('serviceWorker' in navigator){
       var nHP=pedsRango(d0,h0).filter(function(p){return p.h==='Home'||p.h==='Pilar';}).length;
       var cp=0;try{cp=Number(eerrConfig('COSTO_PACKAGING_PEDIDO',d0.slice(0,7)))||0;}catch(e){}
       var o={f:t0.f,c:t0.c,ent:t0.ent,dom:s.dom.f,inst:s.inst.f,cat:s.cat.f,mb:t0.f-t0.c,bolsas:Math.round(nHP*cp),camp:0,deliv:0,ing:0};
-      (D.gastos||[]).forEach(function(m){
+      (MOVS||[]).forEach(function(m){
+        if(m.t!=='g')return;
         var iso=dmyAIso(m.f);if(!iso||iso<d0||iso>h0)return;
-        var L=_gastoLinea(m).linea;
-        if(L==='campanas')o.camp+=Number(m.$)||0;
-        else if(L==='delivery')o.deliv+=Number(m.$)||0;
+        if(PDF_CAMP[m.c])o.camp+=Number(m.m)||0;
+        else if(PDF_DELIV[m.c])o.deliv+=Number(m.m)||0;
       });
       o.camp+=_eerrRegalados(d0,h0).total;   /* la mercaderia regalada, como el EERR */
       (D.ingresos||[]).forEach(function(m){
@@ -53549,8 +52853,7 @@ if('serviceWorker' in navigator){
         if(_esVuelto(m)||_esLiqRed(m))return;
         o.ing+=Number(m.$)||0;
       });
-      var G=_eerrMesGastos(mn,an);
-      o.fijosMes=G.estr+G.amort+G.imp;
+      o.fijosMes=fijosMesLibro(mn,an)||0;
       o.fijos=Math.round(o.fijosMes*dias/diasMes);
       o.contrib=o.mb-o.bolsas-o.camp-o.deliv;
       o.res=o.contrib-o.fijos+o.ing;
@@ -54070,6 +53373,9 @@ if('serviceWorker' in navigator){
           .catch(function(){ clearTimeout(t); fin2(); });
       }));
     });
+    /* (30/11/2026, 946) La caja de la semana con su cuenta del plan y los fijos del mes del libro: de la base. */
+    tareas.push(Promise.resolve(typeof _ecPedir==='function'?_ecPedir():null).catch(function(){}));
+    tareas.push(Promise.resolve(typeof _ekmPedir==='function'?_ekmPedir():null).catch(function(){}));
     Promise.all(tareas).then(function(){cb();},function(){cb();});
   }
 
@@ -63530,7 +62836,7 @@ if('serviceWorker' in navigator){
      no, se piden UNA vez y la tab se repinta cuando llegan. */
   var _planEerrPedido = false;
   function _planEerr(mn, y){
-    var hay = !!window.VD && typeof D!=='undefined' && D && Array.isArray(D.gastos) && typeof eerrKpisMes==='function';
+    var hay = typeof eerrKpisMes==='function' && typeof window.eerrKpisListo==='function' && window.eerrKpisListo();   /* (946) el libro, de la base: se repinta solo al llegar */
     if(hay){ try { return eerrKpisMes(mn, y); } catch(e){ console.error('plan/eerr', e); return null; } }
     if(!_planEerrPedido){
       _planEerrPedido = true;

@@ -7,7 +7,7 @@
    en curso, mes pasado) y compara contra la referencia, con los datos reales y SIN escribir nada:
      · Ventas › TENDENCIA   facturado, margen y entregas (lo que dibuja: `window._tendUltima`)
      · Ventas › VENTAS      facturado y entregas de lo retail (`_vCalcular` + `_vEntregas`), Catering y B2B aparte
-     · Resultados           ventas del mes (con Catering) y entregas (`_eerrCalc`)
+     · Resultados           ventas del mes (con Catering) y entregas (el libro de la base, `_libTraer`)
      · Ventas › RED         lo que le quedó a Maleu y las ventas de Red (`_redDatos`)
      · Mi Portal            lo vendido (bruto) y los pedidos de cada representante = lo que RED dice de él
    El CRM no entra: no muestra ventas por período (son totales de toda la historia por cliente).
@@ -86,10 +86,13 @@ const EXPR = `(async function(){
     }catch(e){ difs.push(p.nom+' · Ventas (pantalla): '+e.message); }
     if(p.tipo==='mes'){
       /* RESULTADOS: las ventas del mes (con Catering) y las entregas. */
+      /* (30/11/2026, 946) Resultados es el LIBRO de la base (_libTraer): su venta de Red es bruta y la comisión va en
+         variables (var_comision_red); la referencia cuenta Red neta, así que se compara la venta menos la comisión. */
       try{
-        var R=_eerrCalc(p.mn,p.anio);
-        cmp(p.nom,'Resultados','ventas (con Catering)',ref.f+ref.catF,Math.round(R.totFact),1);
-        cmp(p.nom,'Resultados','entregas',ref.ent,R.entTot,0);
+        var ymR=p.anio+'-'+String(p.mn).padStart(2,'0'), LB=await _libTraer(ymR,true), LL=(LB&&LB.L)||{}, LR=LL.R||{}, com=0;
+        (LL.cuentas||[]).forEach(function(c){ if(c&&c.c==='var_comision_red')com+=Number(c.v)||0; });
+        cmp(p.nom,'Resultados','ventas (con Catering, Red sin la comisión)',ref.f+ref.catF,Math.round((Number(LR.ventas)||0)+com),1);
+        cmp(p.nom,'Resultados','entregas',ref.ent,(LL.ent&&LL.ent.tot)||0,0);
       }catch(e){ difs.push(p.nom+' · Resultados: '+e.message); }
       /* RED: lo que le quedó a Maleu y las ventas. */
       try{
