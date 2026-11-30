@@ -10370,6 +10370,8 @@ div.rb-esq .rb-n{color:#bbb}
       <div class="fg"><label>Monto ($)</label><input type="text" id="lugMvMonto" placeholder="0" inputmode="decimal" oninput="_lugMontoManual()"></div>
       <div class="fg"><label>Nota (opcional)</label><input type="text" id="lugMvNota" placeholder="" autocomplete="off"></div>
     </div>
+    <!-- (30/11/2026, 955) Al traer la plata de un lugar de guardado y contar MÁS de lo que dice el ERP: qué es lo que sobra. -->
+    <div id="lugMvSobra" class="hidden" style="margin-top:8px"></div>
     <div id="lugMvHint" class="aj-hint" style="margin:6px 0 8px;cursor:default"></div>
     <div style="display:flex;gap:8px">
       <button type="button" onclick="cerrarMoverLug()" style="flex:1;padding:12px;background:transparent;border:1.5px solid var(--border);border-radius:10px;font-family:inherit;font-size:14px;font-weight:700;color:var(--bl);cursor:pointer">Cancelar</button>
@@ -19703,7 +19705,7 @@ function _leerVersion(app){
    "El HTML no sabe que version es" dejo de ser cierto: el build le escribe
    adentro el CACHE_NAME de sw-panel.js, el mismo que deploy.sh obliga a subir en
    cada cambio. Si lo publicado dice otra cosa, esta pagina es vieja. Punto. */
-var _APP_CN_PAGINA='maleu-panel-v1397';
+var _APP_CN_PAGINA='maleu-panel-v1398';
 
 /* Devuelve [{k,v}] si lo publicado no es lo que esta pagina corre. */
 function _chequearVersiones(){
@@ -22123,7 +22125,7 @@ function lugAtajo(a){
   a=String(a||'');
   _lugMv.modo=(a==='vendedor')?'vendedor':'';
   _lugMv.quien='';
-  _lugMv.recibi='';_lugMv.cobros={};_lugMv.lleva='';
+  _lugMv.recibi='';_lugMv.cobros={};_lugMv.lleva='';_lugMv.sobraQue='';_lugMv.sobraQuien='';
   if(a==='pagar'){
     /* (874) Sacar para pagar: el destino es lo En camino; el origen se elige y lo lleva quien está logueado (se cambia). */
     _lugMv.desde='';_lugMv.hacia='camino:nuevo';_lugMv.lleva=yo||'';
@@ -22294,18 +22296,96 @@ function _lugChk(){
   else if(h==='camino:nuevo'&&!$('lugMvProv').value.trim())falta='¿Para qué proveedor?';   /* (874) */
   else if(h==='camino:nuevo'&&!_lugMv.lleva)falta='¿Quién lo lleva?';
   else if(!(m>0))falta='Poné el monto';
-  else if(m>_lugSaldo(d)+0.5)falta='En '+_lugNombre(d).replace(/^\S+ /,'')+' hay $'+f$(_lugSaldo(d));
+  else if(m>_lugSaldo(d)+0.5){
+    /* (30/11/2026, 955) De un lugar de guardado se puede traer MÁS de lo que dice el ERP: se contó y había de más. */
+    var so=_lugSobra();
+    if(!so)falta='En '+_lugNombre(d).replace(/^\S+ /,'')+' hay $'+f$(_lugSaldo(d));
+    else if(!_lugMv.sobraQue)falta='¿Qué son los $'+f$(so)+' de más?';
+    else if(_lugMv.sobraQue==='propina'&&!_lugMv.sobraQuien)falta='¿De quién es la propina?';
+  }
+  _lugPintarSobra();
   var deOtro=/^(bil|cob):./.test(d||'')&&d.slice(4)!==_lugYo();
   var parte=(m>0&&d&&m<_lugSaldo(d)-0.5)?(' Quedan $'+f$(Math.round(_lugSaldo(d)-m))+' en '+_lugNombre(d).replace(/^\S+ /,'')+'.'):'';
   hint.textContent=(d&&h&&d!==h)?(_lugNombre(d)+' → '+_lugNombre(h)+'. El efectivo total no cambia.'+parte+(deOtro?' Queda anotado que lo moviste vos, con día y hora.':''))
     :(_lugMv.recibi&&d&&!h)?('Si lo tenés vos, elegí «Sin guardar '+_lugCorto(_lugYo())+'». Si ya lo guardaste, «Caja fuerte».'):'';
   btn.disabled=!!falta;
+  var _so=_lugSobra();
+  if(_so&&d&&h){
+    var _bs=Math.round(_lugSaldo(d));
+    hint.textContent='$'+f$(_bs)+' de '+_lugNombre(d)+' → '+_lugNombre(h)+'. '
+      +(_lugMv.sobraQue==='propina'?('Los $'+f$(_so)+' de más son propina de '+(_lugMv.sobraQuien?_lugCorto(_lugMv.sobraQuien):'…')+': entran a '+_lugNombre(h)+' y se le pagan con su quincena. No es ingreso de Maleu.')
+       :_lugMv.sobraQue==='sobrante'?('Los $'+f$(_so)+' de más entran a '+_lugNombre(h)+' como sobrante (Ajuste de caja).'):'');
+  }
   if(!falta&&h==='camino:nuevo')hint.textContent='Sale de '+_lugNombre(d)+' y queda En camino con '+_lugCorto(_lugMv.lleva)+' hasta que se carga el pago a '+_lugH($('lugMvProv').value.trim())+' en Abastecimiento, o «Volvió».';
   btn.textContent=falta||((_lugMv.recibi?'Recibí $':(h==='camino:nuevo')?'Sacar $':(d.indexOf('camino:')===0)?'Volvió $':((h==='cf'||h.indexOf('g:')===0)&&d.indexOf('cob:')===0)?'Guardé $':'Mover $')+f$(m));
+}
+/* ── LO QUE SOBRA AL TRAER LA PLATA DE UN LUGAR DE GUARDADO (30/11/2026, 955) ──
+   Tadeo, 14:52: en la Casa de Lucas no había $81.500 sino $82.100, «es propina, le corresponde a Rufino al cierre del
+   sueldo de la quincena». Lo que sobra entra al destino igual, pero se dice qué es:
+     · Propina de X → ingreso «Propinas recibidas» (fuera del resultado, 955) + `pago_persona` «Propinas …» (lo suma a su
+       quincena y a lo que se le debe de propinas, 700/937). Se le paga con la quincena como «Propinas pagadas».
+     · Sobrante de caja → ingreso «Ajuste de caja», como un arqueo que da de más.
+   Solo desde un lugar de guardado y hacia un lugar donde puede entrar un ingreso (caja fuerte, billetera, sin guardar). */
+function _lugSobra(){
+  var d=String(_lugMv.desde||''),h=String(_lugMv.hacia||'');
+  if(_lugMv.modo==='vendedor'||d.indexOf('g:')!==0||!/^(cf|bil:.|cob:.)/.test(h))return 0;
+  var m=parseM($('lugMvMonto').value),s=_lugSaldo(d);
+  return m>s+0.5?Math.round(m-s):0;
+}
+function _lugPropinaPersonas(){
+  var yo=_lugYo(),vis={},o=[];
+  ((D&&D.vendedores)||[]).map(function(v){return v&&v.nombre;}).concat(_lugPersonas()).forEach(function(n){
+    n=String(n||'').trim();if(!n||vis[n.toLowerCase()])return;
+    if(/PRUEBA/i.test(n)&&!/PRUEBA/i.test(yo))return;
+    vis[n.toLowerCase()]=1;o.push(n);
+  });
+  return o.sort(function(a,b){return a.localeCompare(b);});
+}
+function _lugPintarSobra(){
+  var box=$('lugMvSobra');if(!box)return;
+  var so=_lugSobra();
+  if(!so){box.classList.add('hidden');box.innerHTML='';_lugMv.sobraQue='';_lugMv.sobraQuien='';return;}
+  var q=_lugMv.sobraQue||'',ch=function(c,id,t,sub,on){return '<button type="button" class="lug-chip'+(on?' on':'')+'" aria-pressed="'+(!!on)+'" data-c="'+c+'" data-l="'+_lugH(id)+'" onclick="_lugSobraSet(this.dataset.c,this.dataset.l)">'+t+(sub?'<small>'+sub+'</small>':'')+'</button>';};
+  var h='<div class="lug-lbl">Contaste $'+f$(so)+' más de lo que decía el ERP ($'+f$(Math.round(_lugSaldo(_lugMv.desde)))+'). ¿Qué es?</div><div class="lug-chips">'
+    +ch('que','propina','Propina de alguien','se le paga con su quincena',q==='propina')
+    +ch('que','sobrante','Sobrante de caja','Ajuste de caja',q==='sobrante')+'</div>';
+  if(q==='propina')h+='<div class="lug-lbl">¿De quién?</div><div class="lug-chips">'+_lugPropinaPersonas().map(function(n){return ch('quien',n,_lugH(n),'',n===_lugMv.sobraQuien);}).join('')+'</div>';
+  box.innerHTML=h;box.classList.remove('hidden');
+}
+function _lugSobraSet(c,v){
+  if(c==='que'){_lugMv.sobraQue=v;if(v!=='propina')_lugMv.sobraQuien='';}
+  else _lugMv.sobraQuien=v;
+  _lugChk();
+}
+/** Después del movimiento: el ingreso de lo que sobró y, si es propina, lo que se le debe a esa persona. */
+function _lugSobraGuardar(so,h,d,base){
+  var hoy=new Date(),iso=hoy.getFullYear()+'-'+String(hoy.getMonth()+1).padStart(2,'0')+'-'+String(hoy.getDate()).padStart(2,'0');
+  var lug=_lugNombre(d),prop=_lugMv.sobraQue==='propina',quien=_lugMv.sobraQuien;
+  var ing={action:'ingreso',fecha:iso,hora:'',categoria:prop?'Propinas recibidas':'Ajuste de caja',
+    concepto:prop?('Propina de '+quien+' (contada en '+lug+')'):('Sobrante al contar '+lug),
+    notas:prop?'Se le paga con la quincena':'',montoEf:so,montoMp:0,lugar:h,metodo:'Efectivo',monto:so,clientOpId:base+'_ing'};
+  return _ordenPost(ing).then(function(r){return r.json();}).then(function(r){
+    if(!(r&&r.ok))throw new Error((r&&(r.err||r.error))||'el ingreso no entró');
+    if(!prop)return {ok:true};
+    return _baseRpcCrudo('pago_persona_directo',{p:{persona:quien,concepto:'Propinas '+String(hoy.getDate()).padStart(2,'0')+'/'+String(hoy.getMonth()+1).padStart(2,'0')+' (contadas en '+lug+')',monto:so,dia:iso}})
+      .then(function(x){if(!(x&&x.ok))throw new Error((x&&(x.err||x.error))||'no se anotó en su quincena');return x;});
+  });
 }
 function guardarMoverLug(){
   var btn=$('lugMvBtn');if(btn.disabled)return;
   var m=Math.round(parseM($('lugMvMonto').value));
+  var so=_lugSobra(),sobraD=_lugMv.desde,sobraH=_lugMv.hacia;
+  if(so)m=Math.round(_lugSaldo(sobraD));   /* el movimiento lleva lo que había; lo de más entra aparte */
+  if(so&&m<1){
+    /* Según el ERP no había nada: no hay movimiento, todo es lo que sobra. */
+    btn.disabled=true;var _t0=btn.textContent;btn.textContent='Guardando...';
+    var _q0=_lugMv.sobraQue,_qn0=_lugMv.sobraQuien;
+    _lugSobraGuardar(so,sobraH,sobraD,_movClientOp(btn,{action:'sobra',desde:sobraD,hacia:sobraH,monto:so})).then(function(){
+      toast('$'+f$(so)+(_q0==='propina'?' de propina de '+_lugCorto(_qn0)+' (va a su quincena)':' de sobrante')+' a '+_lugNombre(sobraH),5000);
+      _movClientOpLimpiar(btn);cerrarMoverLug();_recargarCaja();
+    },function(e){toast('No se guardó: '+(e&&e.message||'error'),6000);btn.disabled=false;btn.textContent=_t0;});
+    return;
+  }
   var payload,okTxt;
   if(_lugMv.modo==='vendedor'){
     var v=$('lugMvVendSel').value;
@@ -22340,6 +22420,18 @@ function guardarMoverLug(){
            emparejarla, reponerla la sumaria dos veces): esa espera la lectura. */
         if(payload.action==='moverPlata'){ try{ _lugAnotar(payload.desde,payload.hacia,payload.monto,payload.nota); render(); }catch(eL){} }
         _lugSel={};
+        if(so&&payload.action==='moverPlata'){
+          /* (955) Lo que sobró: el ingreso y, si es propina, su quincena. Si falla, el movimiento ya está: se dice qué falta. */
+          var _q=_lugMv.sobraQue,_qn=_lugMv.sobraQuien;
+          _lugSobraGuardar(so,sobraH,sobraD,payload.clientOpId).then(function(){
+            toast(okTxt+' · y $'+f$(so)+(_q==='propina'?' de propina de '+_lugCorto(_qn)+' (va a su quincena)':' de sobrante'),5000);
+            _movClientOpLimpiar(btn);cerrarMoverLug();_pfAplicar(r).then(function(){_recargarCaja();});
+          },function(e){
+            toast('Se movieron los $'+f$(payload.monto)+', pero los $'+f$(so)+' de más no: '+(e&&e.message||'error')+'. Cargalos como ingreso.',8000);
+            _movClientOpLimpiar(btn);cerrarMoverLug();_recargarCaja();
+          });
+          return;
+        }
         toast(okTxt);_movClientOpLimpiar(btn);cerrarMoverLug();_pfAplicar(r).then(function(){_recargarCaja();});
       }
       else{toast('No se movió: '+((r&&(r.err||r.error))||'error'));btn.disabled=false;btn.textContent=txt;}
