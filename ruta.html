@@ -7945,9 +7945,9 @@ function fetchCobrosPendientes(fresh,auto){
       if(typeof data.redEf==='boolean')RUT_RED_EF=data.redEf;   /* redondeo del efectivo (19/10/2026) */
       /* La sincronizacion (auto) no repinta si nada cambio. */
       var _fc='';try{_fc=JSON.stringify([data.cobros,data.sinCerrar||null,data.billetera]);}catch(x){}
+      _ctasDe(data);   /* antes del corte por firma: el cuadro de cobro puede estar esperando las cuentas (30/11/2026) */
       if(auto&&_fc&&_fc===_cobFirma)return true;
       _cobFirma=_fc;
-      _ctasDe(data);
       _saldosDelBackend(data);
       /* Sin esto la carne de un cobro salia "0.668x CEn" si no se habia abierto
          RUTA antes: los nombres y los kilos llegaban solo con `entregas`. */
@@ -11369,9 +11369,22 @@ function _fpDelCobro(st){
  *  mas de una cuenta donde pueda entrar. */
 function _faltaCtaCobro(st){
   if(!st||st.cta)return false;
-  if(_ctasCobro().length<2)return false;
   var f=_fpDelCobro(st);
-  return f==='Transferencia'||f==='Mixto';
+  if(f!=='Transferencia'&&f!=='Mixto')return false;
+  /* (30/11/2026, robot v1387) Sin las cuentas cargadas (app recién abierta, sin copia) la transferencia salía con
+     `cuenta:""` y Caja la contaba en MP (753: lo que no dice cuenta es MP, por lo histórico). No se confirma a ciegas:
+     se piden las cuentas y el cuadro se destraba solo cuando llegan. */
+  if(!_ctasCobro().length){ _ctasPedirParaCobro(); return 'cargando'; }
+  return _ctasCobro().length>=2;
+}
+var _ctasPidiendo=false;
+function _ctasPedirParaCobro(){
+  if(_ctasPidiendo||typeof fetchCobrosPendientes!=='function')return;
+  _ctasPidiendo=true;
+  Promise.resolve().then(function(){ return fetchCobrosPendientes(false,true); }).catch(function(){}).then(function(){
+    _ctasPidiendo=false;
+    try{ var o=document.getElementById('cobroRutaOverlay'); if(o&&!o.classList.contains('hidden')&&_ctasCobro().length)_recalcCobroRuta(); }catch(e){}
+  });
 }
 
 /* ══ EL VUELTO POR TRANSFERENCIA DICE DE QUE CUENTA SALIO (12/9/2026) ═══════
@@ -11997,7 +12010,8 @@ function _recalcCobroRuta(){
      que no cierra: imputar plata a una cuenta que nadie eligio es el mismo
      error silencioso que un descuento tacito. */
   var faltaCta=_faltaCtaCobro(st);
-  if(faltaCta)errors.push('¿A qué cuenta entró la transferencia? Tocá '+_ctasDigitales().map(function(c){
+  if(faltaCta==='cargando')errors.push('Esperá un segundo: estoy trayendo las cuentas para saber a dónde entró la transferencia.'+(navigator.onLine===false?' Sin señal no llegan: destildá «Ya me pagó» y cobralo desde COBRANZA cuando vuelva.':''));
+  else if(faltaCta)errors.push('¿A qué cuenta entró la transferencia? Tocá '+_ctasDigitales().map(function(c){
     return '<b>'+String(c.nombre||c.id).replace(/[<>&"]/g,'')+'</b>';}).join(' o ')+' arriba.');
   _pintarCobroCtas();
   _pintarCobroEnt();
@@ -12066,7 +12080,8 @@ function _recalcCobroRuta(){
     var msgs=errors.filter(function(e){return e && e.length>0;});
     err.innerHTML=(msgs.length?(''+msgs.join('<br>')):'')+sobrBtnExtra+descBtnExtra;
     btn.disabled=true;
-    btn.textContent=(errors.length===1&&faltaCta)?'Elegí a qué cuenta entró'
+    btn.textContent=(errors.length===1&&faltaCta==='cargando')?'Trayendo las cuentas…'
+      :(errors.length===1&&faltaCta)?'Elegí a qué cuenta entró'
       :(errors.length===1&&faltaCtaCam)?'Elegí de qué cuenta salió el vuelto'
       :(!st.fp)?'Elegí cómo te pagó'
       :(errors.length===1&&pagado<=0)?'Indicá cuánto recibiste'
