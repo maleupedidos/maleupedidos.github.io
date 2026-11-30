@@ -11,7 +11,10 @@
    mande el código. Chequea que el repintado haya reemplazado los elementos: si no, el verde no prueba nada.
    Solo lecturas: todo POST que escribe se corta.
      SESION=<archivo de sesion_prueba.py> BASE=http://localhost:8080/app.html node probar_desplegables_abiertos.js [390|1440]
-   Contra la v1385 da rojo en «el otro sigue abierto», «se abrió solo el que toqué» y «el título cambió». */
+   Contra la v1385 da rojo en «el otro sigue abierto», «se abrió solo el que toqué» y «el título cambió».
+   (Y, 29/11) Casos 5 y 6: un <details> que se repinta en su ontoggle, y la TARJETA DEL PEDIDO tocada de verdad con un
+   cambio en vivo de otro pedido. Contra la v1386 el 6 da rojo («sigue abierta»). El 5 da verde también en la v1386:
+   en Chromium el toggle llega después del setTimeout(0), así que es una GUARDA (para WebKit), no una prueba del bug. */
 'use strict';
 const fs = require('fs');
 const cdp = require('./cdp.js');
@@ -90,6 +93,48 @@ const MAS = `window.__mas=function(){return [].slice.call(document.querySelector
       return new Promise(function(r){setTimeout(function(){var d=document.querySelector('#kitPruebaW1 details');r({antes:a,reemplazado:!v.isConnected,despues:d.open,titulo:d.textContent.trim().slice(0,30)});},100);});})()`);
     chk('el título cambió («1 pedido» → «2 pedidos») y sigue abierto', !!t && r4.antes === true && r4.reemplazado === true && r4.despues === true, r4);
     await ev(`document.getElementById('kitPruebaW1').remove()`);
+
+    /* 5. (Y) un <details> que se repinta en su propio ontoggle, con una anotación vieja «cerrado» de la misma clave:
+       si el toque se anota en la vuelta siguiente, el observador restaura lo viejo sobre el elemento nuevo. */
+    await ev(`(function(){var c=document.createElement('div');c.id='kitPruebaY';document.body.appendChild(c);
+      var pinta=function(ab){c.innerHTML='<details class="kit-y"'+(ab?' open':'')+' ontoggle="__pintaY(this.open)"><summary>Orígenes</summary><div>x</div></details>';};
+      window.__pintaY=function(ab){pinta(ab);}; pinta(false); return true;})()`);
+    await ev(`document.querySelector('#kitPruebaY summary').click()`); await pausa(200);   /* abro */
+    await ev(`document.querySelector('#kitPruebaY summary').click()`); await pausa(200);   /* cierro: queda anotado «cerrado» */
+    await ev(`document.querySelector('#kitPruebaY summary').click()`); await pausa(400);   /* abro otra vez */
+    const r5 = await ev(`(function(){var d=document.querySelector('#kitPruebaY details');return {abierto:d.open};})()`);
+    chk('un <details> que se repinta al abrirse queda abierto (no vuelve la anotación vieja)', r5.abierto === true, r5);
+    await ev(`document.getElementById('kitPruebaY').remove()`);
+
+    /* 6. (Y) Lucas, viernes 27/11: «abría un pedido para ver orígenes y ¡pum!, se cerraba solo». La tarjeta del pedido no
+       es un <details> (togglePc + clase collapsed). Toque REAL (touchStart/touchEnd por CDP, el navegador arma el click)
+       y enseguida un cambio en vivo de OTRO pedido: _pedVivoAplicar → render() 0,8 s después del toque. */
+    await cli.enviar('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await ev(`go('pedidos')`);
+    if (!await esperar(`[].filter.call(document.querySelectorAll('.pc.collapsed[data-pc-key] .pc-summary'),function(s){return s.checkVisibility();}).length>=2`, 60000)) { chk('Pedidos con tarjetas para tocar', false); }
+    else {
+      await pausa(2500);
+      const pos = await ev(`(function(){var s=[].filter.call(document.querySelectorAll('.pc.collapsed[data-pc-key] .pc-summary'),function(s){return s.checkVisibility();})[0];
+        s.scrollIntoView({block:'center'});var r=s.getBoundingClientRect();var c=s.closest('.pc');window.__pcY=c;window.__pcKeyY=c.dataset.pcKey;
+        window.__clicksY=0;document.addEventListener('click',function(e){if(e.target.closest&&e.target.closest('.pc-summary'))window.__clicksY++;},true);
+        /* un punto neutro de la tarjeta: ni el nombre (abre la ficha), ni un chip, ni un botón */
+        for(var fx=0.95;fx>0.05;fx-=0.05)for(var fy=0.2;fy<0.9;fy+=0.15){var x=r.left+r.width*fx,y=r.top+r.height*fy,e=document.elementFromPoint(x,y);
+          if(e&&e.closest('.pc-summary')===s&&!e.closest('a,button,input,select,textarea,.ord-link,[onclick]:not(.pc-summary)'))return {x:x,y:y};}
+        return {x:r.left+r.width/2,y:r.top+r.height/2};})()`);
+      await pausa(400);
+      const tp = [{ x: pos.x, y: pos.y, radiusX: 4, radiusY: 4, force: 1, id: 1 }];
+      await cli.enviar('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: tp }); await pausa(60);
+      await cli.enviar('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await pausa(200);
+      if (process.env.DBG) console.log('DBG', JSON.stringify(await ev(`(function(){var c=window.__pcY;return {abierta:!c.classList.contains('collapsed'),cls:c.className,P:__kitAbiertosEstado().pedidos,vista:_pedVistaTabla(),en:document.elementFromPoint(${pos.x},${pos.y}).className};})()`)));
+      const vivo = await ev(`(function(){var o=(D.pedidos||[]).filter(function(p){return _pcKey(p)&&_pcKey(p)!==window.__pcKeyY;})[0];
+        var c=JSON.parse(JSON.stringify(o));c.__prueba=Date.now();return _pedVivoAplicar([c],Date.now());})()`);
+      await pausa(2500);
+      const r6 = await ev(`(function(){var c=document.querySelector('.pc[data-pc-key="'+window.__pcKeyY.replace(/"/g,'\\\\"')+'"]');
+        return {clicks:window.__clicksY,reemplazada:!window.__pcY.isConnected,abierta:!!c&&!c.classList.contains('collapsed')};})()`);
+      chk('el toque llegó como UN click', r6.clicks === 1, r6);
+      chk('el cambio en vivo repintó la lista (si no, el verde no prueba nada)', vivo === true && r6.reemplazada === true, { vivo, r6 });
+      chk('la tarjeta del pedido que abrí sigue abierta después del cambio en vivo de otro pedido', r6.abierta === true, r6);
+    }
 
     const err = await ev(`window.__err`);
     chk('sin errores en la consola', Array.isArray(err) && err.length === 0, err);

@@ -17843,13 +17843,35 @@ function traer(clave,url,pintar,opts){
   }
   function borrar(a,sinContar){ var r=M[a]; if(!r)return; delete M[a]; if(!sinContar)N--; if(MB[r.b])delete MB[r.b][a]; if(MC[r.c])delete MC[r.c][a]; }
   function unico(mapa,k){ var o=mapa[k]; if(!o)return null; var as=Object.keys(o); return as.length===1?as[0]:null; }
-  /* el toque del usuario: el navegador abre/cierra DESPUÉS del click; se mira en la vuelta siguiente */
+  /* el toque del usuario: el navegador abre/cierra DESPUÉS del click. (Y, 29/11) Se anota YA lo que va a quedar (!antes):
+     si se anotara en la vuelta siguiente, un ontoggle que repinta en el medio haría que el observador restaure la
+     anotación VIEJA (cerrado) sobre el elemento nuevo. En la vuelta siguiente solo se corrige si no cambió (preventDefault). */
   document.addEventListener('click',function(ev){
     var s=ev.target&&ev.target.closest&&ev.target.closest('summary'); if(!s)return;
     var d=s.parentElement; if(!d||d.tagName!=='DETAILS')return;
-    var antes=d.open, k=claves(d); d.__kitClick=Date.now();
-    setTimeout(function(){ if(d.open!==antes)anotar(k,d.open); },0);
+    var antes=d.open, k=claves(d), viejo=k&&M[k.a]?M[k.a].o:null; d.__kitClick=Date.now();
+    anotar(k,!antes);
+    setTimeout(function(){ if(d.isConnected&&d.open===antes){ if(viejo===null){ if(k)borrar(k.a); } else anotar(k,viejo); } },0);
   },true);
+  /* (Y, 29/11/2026) LA TARJETA DEL PEDIDO no es un <details>: es `.pc` con la clase `collapsed` (togglePc). Lucas la abría
+     en el celular y «¡pum!, se cerraba sola»: cualquier cambio en vivo de OTRO pedido (_pedVivoAplicar → render, 0,8 s
+     después del toque) la volvía a dibujar cerrada. Misma regla: lo que el usuario abrió o cerró se anota por la clave
+     del pedido (canal|número, no cambia con el repintado) y el observador la deja así. En la compu, con la vista de
+     tabla, lo abierto es la fila (`pt-abierta`). togglePc y la fila de la tabla avisan con __kitPc. */
+  var P={}, NP=0;
+  function pcAbierta(c){ return c.classList.contains('pc-en-tabla')?c.classList.contains('pt-abierta'):!c.classList.contains('collapsed'); }
+  window.__kitPc=function(c){ var k=c&&c.dataset&&c.dataset.pcKey; if(!k)return; if(!P[k])NP++; P[k]={o:pcAbierta(c),t:Date.now()}; };
+  function restaurarPc(L){
+    var ah=Date.now();
+    L.forEach(function(c){
+      var k=c.dataset.pcKey, r=k&&P[k]; if(!r)return;
+      if(ah-r.t>TTL){ delete P[k]; NP--; return; }
+      if(pcAbierta(c)===r.o)return;
+      if(c.classList.contains('pc-en-tabla')){ c.classList.toggle('pt-abierta',r.o); if(c.__ptFila)c.__ptFila.classList.toggle('pt-on',r.o); if(!r.o)return; }
+      if(r.o){ try{ if(typeof _pcCuerpo==='function')_pcCuerpo(c); }catch(e){} c.classList.remove('collapsed'); }
+      else c.classList.add('collapsed');
+    });
+  }
   /* el código cambia el MISMO elemento a propósito (no un repintado): manda el código */
   document.addEventListener('toggle',function(ev){
     var d=ev.target; if(!d||d.tagName!=='DETAILS'||!N)return;
@@ -17878,18 +17900,25 @@ function traer(clave,url,pintar,opts){
   function arrancar(){
     if(!document.body||typeof MutationObserver!=='function')return;
     new MutationObserver(function(ms){
-      if(!N)return;
-      var L=[], vistos=new Set();
+      if(!N&&!NP)return;
+      var L=[], C=[], vistos=new Set();
       for(var i=0;i<ms.length;i++){ var an=ms[i].addedNodes;
         for(var j=0;j<an.length;j++){ var nd=an[j]; if(nd.nodeType!==1)continue;
-          if(nd.tagName==='DETAILS'&&!vistos.has(nd)){ vistos.add(nd); L.push(nd); }
-          if(nd.firstElementChild){ var q=nd.getElementsByTagName('details'); for(var x=0;x<q.length;x++){ if(!vistos.has(q[x])){ vistos.add(q[x]); L.push(q[x]); } } }
+          if(N){
+            if(nd.tagName==='DETAILS'&&!vistos.has(nd)){ vistos.add(nd); L.push(nd); }
+            if(nd.firstElementChild){ var q=nd.getElementsByTagName('details'); for(var x=0;x<q.length;x++){ if(!vistos.has(q[x])){ vistos.add(q[x]); L.push(q[x]); } } }
+          }
+          if(NP){
+            if(nd.classList&&nd.classList.contains('pc')&&nd.dataset.pcKey&&!vistos.has(nd)){ vistos.add(nd); C.push(nd); }
+            if(nd.firstElementChild){ var qc=nd.querySelectorAll('.pc[data-pc-key]'); for(var y=0;y<qc.length;y++){ if(!vistos.has(qc[y])){ vistos.add(qc[y]); C.push(qc[y]); } } }
+          }
         } }
       try{ restaurar(L.filter(function(d){return d.isConnected;})); }catch(e){}
+      try{ if(C.length)restaurarPc(C.filter(function(c){return c.isConnected;})); }catch(e){}
     }).observe(document.body,{childList:true,subtree:true});
   }
   if(document.body)arrancar(); else document.addEventListener('DOMContentLoaded',arrancar);
-  window.__kitAbiertosEstado=function(){ return {n:N,claves:Object.keys(M)}; };   /* para las pruebas */
+  window.__kitAbiertosEstado=function(){ return {n:N,claves:Object.keys(M),pedidos:P}; };   /* para las pruebas */
 })();
 
 /* LA MARCA DEL PROVEEDOR (19/10/2026, migracion 075). El ERP guarda el proveedor
@@ -26274,6 +26303,7 @@ function togglePc(ev, elt){
   if(!card)return;
   _pcCuerpo(card);
   card.classList.toggle('collapsed');
+  try{ if(window.__kitPc)window.__kitPc(card); }catch(e){}   /* (Y) que un repintado no la vuelva a cerrar */
   // Al expandir: marcar como visto y quitar el highlight de "nuevo"
   if(!card.classList.contains('collapsed')){
     var key=card.dataset.pcKey||'';
@@ -31193,7 +31223,9 @@ function _pedFila(card,p,dest,key){
     var ab=!card.classList.contains('pt-abierta');
     card.classList.toggle('pt-abierta',ab);r.classList.toggle('pt-on',ab);
     if(ab&&card.classList.contains('collapsed')){var su=card.querySelector('.pc-summary');if(su)togglePc(null,su);}
+    try{ if(window.__kitPc)window.__kitPc(card); }catch(e){}
   };
+  card.__ptFila=r;
   r.onclick=abrir;r.onkeydown=function(e){if(e.key==='Enter')abrir(e);};
   dest.appendChild(r);
 }
