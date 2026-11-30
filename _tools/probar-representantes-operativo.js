@@ -45,7 +45,8 @@ const sum=(xs,a)=>xs.filter(x=>x.abbr===a).reduce((s,x)=>s+x.q,0);
     {h:'Home',id:3,r:12,fe:'2026-10-31',p:[{a:'PMu',q:4}]}];
   const anterior=JSON.stringify(lista);
   /* (5/11/2026) En Red `fe` es el viernes de la bolsa (534/539): el jueves la bolsa va al viernes, no a hoy. */
-  const ctxDia=hoy=>ctx(ruta,['_rutParaRetiroHoy','getHoyPendientes','getOtrosDias','getAtrasados','getSorted'],{
+  const ctxDia=hoy=>ctx(ruta,['_rutParaRetiroHoy','getHoyPendientes','getOtrosDias','getAtrasados','getSorted','_rutAparte','_rutApartarAlFinal'],{
+    isEntregado:e=>e.es==='Entregado',_rutaUser:()=>'Tadeo',   /* (953 tanda 2) lo que no es de la vuelta, al final */
     getHoyISO:()=> hoy,getPendientes:()=>lista,esHoy:e=>e.fe===hoy,sortByZona:x=>x,sortByHora:x=>x,
     rutaOrdenModo:'zona',rutaOrden:{},armadoDone:{},eKey:e=>e.h+'|R'+e.r,_origenTipo:()=> 'dep',
     _itemsDepDe:e=>e.p,_itemsOCDe:()=>[],_sortProds:x=>x,_agruparPedidos:x=>x,
