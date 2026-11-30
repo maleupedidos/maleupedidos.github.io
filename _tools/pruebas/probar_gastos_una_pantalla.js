@@ -67,7 +67,7 @@ const chk = (c, t) => { if (c) { ok++; console.log('  ok  ', t); } else { mal++;
   for (let i = 0; i < 30; i++) { hero = await ev(`(function(){var h=document.querySelector('#gasBody .res-hero-v');return h&&h.checkVisibility()?h.textContent:''})()`); if (hero) break; await T(1000); }
   chk(!!hero, 'POR CUENTA muestra el total del mes: ' + hero);
   const ks = await ev(`[].map.call(document.querySelectorAll('#gasBody .res-k-l'),function(x){return x.textContent}).join('|')`);
-  chk(ks === 'Fijos|Variables|Extraordinarios', 'Fijos, Variables y Extraordinarios: ' + ks);
+  chk(ks === 'Fijos|Variables|No se repiten', 'Fijos, Variables y No se repiten: ' + ks);
   const nCtas = Number(await ev(`document.querySelectorAll('#gasBody .gas-cta').length`));
   chk(nCtas > 0, nCtas + ' cuentas en la tabla');
   chk(await ev(`!!document.querySelector('#gasBody #resProv')&&document.querySelector('#gasBody #resProv').checkVisibility()`), 'las provisiones están al pie');
