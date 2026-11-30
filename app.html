@@ -19691,7 +19691,7 @@ function _leerVersion(app){
    "El HTML no sabe que version es" dejo de ser cierto: el build le escribe
    adentro el CACHE_NAME de sw-panel.js, el mismo que deploy.sh obliga a subir en
    cada cambio. Si lo publicado dice otra cosa, esta pagina es vieja. Punto. */
-var _APP_CN_PAGINA='maleu-panel-v1393';
+var _APP_CN_PAGINA='maleu-panel-v1394';
 
 /* Devuelve [{k,v}] si lo publicado no es lo que esta pagina corre. */
 function _chequearVersiones(){
@@ -32079,6 +32079,16 @@ function _lugLocalesReponer(){
   });
 }
 function _saldoLocalAnotar(sb,cajaAntes){ if(_saldoLocal)_medCerrar(_saldoLocal.med,'perdido'); _saldoLocal={t:Date.now(),sb:JSON.parse(JSON.stringify(sb||{})),antes:cajaAntes?JSON.parse(JSON.stringify(cajaAntes)):null,med:_medEmpezar(cajaAntes?'contar':'invertir','')}; }
+/* (30/11/2026) «dd/mm/aaaa hh:mm» de Argentina (UTC−3, sin horario de verano), en ms. 0 si no se puede leer. */
+function _arTs(s){ var m=String(s||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/); return m?Date.UTC(+m[3],+m[2]-1,+m[1],(+m[4]||0)+3,+m[5]||0):0; }
+/* (30/11/2026, Organizador) EL SELLO DE CADA CUENTA, chico debajo del saldo: «contado el 30/11» si el último conteo la contó
+   de verdad; si no, «según el ERP · contado el 21/11» (el saldo es el cálculo del ERP desde su último conteo real). */
+function _cjCtSello(id){
+  var sb=(D&&D.saldoBase)||{}, c=id&&sb.contado&&sb.contado[id]; if(!c)return '';
+  var tc=_arTs(c), tf=Date.parse(sb.fechaDate||'')||0, dm=String(c).replace(/^0?(\d{1,2})\/0?(\d{1,2}).*$/,'$1/$2');
+  var este=tc>0&&tf>0&&Math.abs(tf-tc)<3*60*1000;
+  return '<small class="cj-ct-sello">'+(este?'contado el '+dm:'según el ERP · contado el '+dm)+'</small>';
+}
 function _saldoIgual(a,b){
   if(!a||!b)return false;
   var n=function(x){return Math.round(Number(x)||0);};
@@ -32098,8 +32108,14 @@ function _cajaRestar(c,a){
 }
 function _saldoLocalReponer(d){
   if(!_saldoLocal||!D)return;
-  if(Date.now()-_saldoLocal.t>MOV_LOC_MS||!d||!d.saldoBase||_saldoIgual(d.saldoBase,_saldoLocal.sb)){
-    _medCerrar(_saldoLocal.med,(d&&d.saldoBase&&_saldoIgual(d.saldoBase,_saldoLocal.sb))?'base':'perdido'); _saldoLocal=null; return;
+  /* (30/11/2026, Tadeo 13:19: «GALICIA MALEU $8.660.592», con el banco en $11.066.161) LA LECTURA QUE YA TRAE EL CONTEO se
+     reconoce por la hora del conteo (`fechaDate`, ISO), no comparando textos: el conteo local anota la fecha «30/11/2026»
+     y la base manda «30/11 13:13», y `_saldoIgual` no daba NUNCA igual. Durante 15 minutos cada lectura nueva se tomaba
+     por atrasada: se ponía el saldo del conteo y se le RESTABAN los movimientos de antes del conteo (Galicia
+     11.066.156 − 2.405.564 = 8.660.592; MP 215.265 − 1.275 = 213.990: los números del conteo anterior). */
+  var _fd=d&&d.saldoBase?(Date.parse(d.saldoBase.fechaDate||'')||0):0, _trae=_fd>0&&_fd>=_saldoLocal.t-120000;
+  if(Date.now()-_saldoLocal.t>MOV_LOC_MS||!d||!d.saldoBase||_trae||_saldoIgual(d.saldoBase,_saldoLocal.sb)){
+    _medCerrar(_saldoLocal.med,(d&&d.saldoBase&&(_trae||_saldoIgual(d.saldoBase,_saldoLocal.sb)))?'base':'perdido'); _saldoLocal=null; return;
   }
   if(_saldoLocal.med)_saldoLocal.med.rel++;
   D.saldoBase=JSON.parse(JSON.stringify(_saldoLocal.sb));
@@ -32850,7 +32866,7 @@ function guardarAjuste(){
         var _sbPrev=D.saldoBase||{},_cntN={},_hhmm=String(hoy.getHours()).padStart(2,'0')+':'+String(hoy.getMinutes()).padStart(2,'0');
         Object.keys(_sbPrev.contado||{}).forEach(function(k){_cntN[k]=_sbPrev.contado[k];});
         payload.contadas.forEach(function(k){_cntN[k]=fStr+' '+_hhmm;});
-        D.saldoBase={ef:ef,mp:mp,bil:(r.bil!==undefined?r.bil:bil),sob:(r.sob!==undefined?r.sob:sob),inv:(r.inv!==undefined?r.inv:inv),fecha:fStr,porCuenta:_pcNuevo,
+        D.saldoBase={ef:ef,mp:mp,bil:(r.bil!==undefined?r.bil:bil),sob:(r.sob!==undefined?r.sob:sob),inv:(r.inv!==undefined?r.inv:inv),fecha:fStr,fechaDate:hoy.toISOString(),porCuenta:_pcNuevo,
           contado:_cntN,contadoDesde:_sbPrev.contadoDesde||(payload.contadas.length?fStr+' '+_hhmm:'')};
         /* El ajuste rebalancea: los acumuladores vuelven a cero porque de ahora
            en mas cuentan solo lo posterior al conteo. Los mapas por cuenta se
@@ -32859,8 +32875,11 @@ function guardarAjuste(){
            la Caja hasta el proximo volcado, que son 10-14 segundos. */
         var _ctsPrev=(D.caja||{}).cuentas;
         _saldoLocalAnotar(D.saldoBase,D.caja);   /* (2/11/2026) la lectura atrasada no lo vuelve atras */
+        /* (30/11/2026) También se conservan cuál es de DEUDA (la tarjeta) y cuál es la por defecto: sin eso, hasta la próxima
+           lectura «Tarjeta MP» salía como una cuenta más ($0 en vez de «Al día»). */
         D.caja={cobradoEf:0,cobradoMP:0,gastosEf:0,gastosMP:0,ingresosEf:0,ingresosMP:0,
-                cobradoPorCuenta:{},gastosPorCuenta:{},ingresosPorCuenta:{},cuentas:_ctsPrev};
+                cobradoPorCuenta:{},gastosPorCuenta:{},ingresosPorCuenta:{},cuentas:_ctsPrev,
+                deudaCuentas:(D.caja||{}).deudaCuentas,defCuenta:(D.caja||{}).defCuenta};
         render();
         // Decir QUE se ajusto: si toco un solo campo, un toast con los dos
         // numeros lo hace dudar de si le movio el otro.
@@ -37925,7 +37944,7 @@ function rCaja(){
       /* El nombre sale de la hoja `Cuentas`, o sea que lo escribe una persona:
          va escapado. `esc()` vive DENTRO de otras funciones del panel y acá
          sería un ReferenceError que el try/catch del repintado se come. */
-      _digs.push({ico:(_c.id==='mp'||_c.inv)?'':'',nom:String(_c.nombre).replace(/[<>&"]/g,''),
+      _digs.push({id:_c.id,ico:(_c.id==='mp'||_c.inv)?'':'',nom:String(_c.nombre).replace(/[<>&"]/g,''),
         corto:String(_ctaCorto(_c)).replace(/[<>&"]/g,''),saldo:_c.saldo,nueva:!_c.visto&&!_c.inv&&!_c.deuda,deuda:!!_c.deuda});
       if(_c.deuda)_deudaTot+=Math.max(0,-_c.saldo);
     }
@@ -38023,7 +38042,7 @@ function rCaja(){
   _digs.forEach(function(d,ix){
     h+='<div class="cj-ct'+(d.deuda?' cj-ct-deuda':'')+'" style="--c:'+_CJ_COL[ix%_CJ_COL.length]+'"><span>'+d.nom+'</span>'
       +(d.deuda?'<b'+(d.saldo<-0.5?' class="neg"':'')+'>'+(d.saldo<-0.5?'Debés '+_pl$(-d.saldo):'Al día')+'</b><small>El resumen se paga con «Mover entre cuentas»</small>'
-              :'<b'+(d.saldo<0?' class="neg"':'')+'>'+_pl$(d.saldo)+'</b>'+(d.nueva?'<small>Sin contar todavía</small>':''))
+              :'<b'+(d.saldo<0?' class="neg"':'')+'>'+_pl$(d.saldo)+'</b>'+(d.nueva?'<small>Sin contar todavía</small>':_cjCtSello(d.id)))
       +'<button type="button" class="cj-ct-ver" data-q="'+d.nom+'" onclick="cjVerCuenta(this.dataset.q)">Ver movimientos \u2192</button></div>';
   });
   h+='<div class="cj-ct" style="--c:#8D6E63"><span>Inversiones</span><b>$'+f$(Math.round(inv))+'</b>'
@@ -72901,6 +72920,7 @@ html:not(#_e1):not(#_e2):not(#_e3) #egrKpi .card:not(.acc) .ks{color:var(--ink3)
 #p-caja .cj-ct>b{font-size:20px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;margin:4px 0 6px}
 #p-caja .cj-ct>b.neg{color:var(--r)}
 #p-caja .cj-ct>small{font-size:11px;color:#8B3A0E;margin:-2px 0 6px;line-height:1.3}
+#p-caja .cj-ct>small.cj-ct-sello{color:var(--ink3,#8A7B70);font-weight:500}
 html:not(#_e1):not(#_e2):not(#_e3) #p-caja .cj-ct-ver{margin-top:auto;align-self:flex-start;border:none;background:none;padding:4px 0;min-height:32px;font:inherit;font-size:12.5px;font-weight:500;color:var(--o);cursor:pointer}
 html:not(#_e1):not(#_e2):not(#_e3) #p-caja .cj-ct-ver:hover{text-decoration:none;color:var(--o)}
 #p-caja .cj-dig{padding:10px}
