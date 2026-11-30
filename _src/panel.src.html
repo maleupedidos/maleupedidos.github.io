@@ -12759,6 +12759,8 @@ function _yoFotoTraer(){
   var clave='mc_yofoto_'+usu, c=null;
   try{c=JSON.parse(localStorage.getItem(clave)||'null');}catch(e){}
   if(c&&c.exp-Date.now()>5*60e3){_YO_FOTO.u=c.u||'';_yoFotoPintar();return;}
+  /* (30/11/2026) La URL vencida (de la copia o de memoria) no se pinta mientras se firma la nueva: daba 400. */
+  if(c&&c.u&&_YO_FOTO.u===c.u&&!(c.exp-Date.now()>30e3))_YO_FOTO.u='';
   _yoFotoPintar();
   if(_YO_FOTO.vuelo||typeof _baseRpc!=='function')return;
   _YO_FOTO.vuelo=_baseRpc('mi_foto_pantalla').then(function(d){
@@ -43908,19 +43910,28 @@ function _eqFotoUrl(nombre){
   var c=EQ.fotos[nombre];
   if(!c){ try{ c=JSON.parse(localStorage.getItem('mc_eqfoto_'+nombre)||'null'); if(c)EQ.fotos[nombre]=c; }catch(e){} }
   if(c&&c.exp-Date.now()>5*60e3)return c.u;
-  if(!EQ.fotoVuelo[nombre]){
+  /* (30/11/2026) Una URL vencida NO se pinta mientras se firma la nueva. Antes se devolvía `c.u` igual: el navegador la
+     pedía con el token vencido y daba 400 en cada foto (12 en Liquidaciones, Organizador 18:21), y si la firma nueva
+     fallaba se tragaba el error y la foto quedaba rota. Ahora: las iniciales hasta que llega la nueva, y si la firma
+     falla se reintenta (5, 10, 20, 40 s). */
+  var _f=EQ.fotoFalla||(EQ.fotoFalla={}), _ff=_f[nombre];
+  if(!EQ.fotoVuelo[nombre]&&!(_ff&&Date.now()<_ff.prox)){
     EQ.fotoVuelo[nombre]=Promise.resolve(typeof _sbPermiso==='function'?_sbPermiso(true):null).then(function(sb){
       if(!sb||!sb.token)throw new Error('sin sesión');
       return fetch(sb.url+'/storage/v1/object/sign/equipo/'+encodeURIComponent(nombre),{method:'POST',headers:{apikey:sb.key,Authorization:'Bearer '+sb.token,'Content-Type':'application/json'},body:JSON.stringify({expiresIn:3600})})
-        .then(function(r){return r.ok?r.json():null;}).then(function(j){
-          var s=j&&(j.signedURL||j.signedUrl); if(!s)return;
+        .then(function(r){if(!r.ok)throw new Error('firma '+r.status);return r.json();}).then(function(j){
+          var s=j&&(j.signedURL||j.signedUrl); if(!s)throw new Error('firma sin URL');
           var o={u:sb.url+'/storage/v1'+(s.charAt(0)==='/'?'':'/')+s,exp:Date.now()+3600e3};
-          EQ.fotos[nombre]=o; try{localStorage.setItem('mc_eqfoto_'+nombre,JSON.stringify(o));}catch(e){}
+          EQ.fotos[nombre]=o; delete _f[nombre]; try{localStorage.setItem('mc_eqfoto_'+nombre,JSON.stringify(o));}catch(e){}
           _eqRepintarFotos(nombre);
         });
-    }).catch(function(){}).then(function(){ delete EQ.fotoVuelo[nombre]; });
+    }).catch(function(){
+      var n=((_f[nombre]||{}).n||0)+1; if(n>4)return;
+      var ms=5000*Math.pow(2,n-1); _f[nombre]={n:n,prox:Date.now()+ms};
+      setTimeout(function(){ _eqFotoUrl(nombre); },ms+50);
+    }).then(function(){ delete EQ.fotoVuelo[nombre]; });
   }
-  return c?c.u:'';
+  return (c&&c.exp-Date.now()>30e3)?c.u:'';
 }
 /* (755) El nombre que se ve (el que puso Tadeo en la ficha) o, si no hay, la clave de siempre. La clave (`persona`)
    sigue siendo la de los pagos, los recibos y los cruces: se muestra esto, se guarda aquello. */
@@ -43967,7 +43978,20 @@ function _eqCierreHoy(d){
     if(suma>0.5){ if(!(Number(p.hoy)>0.5))nuevos++; p.hoy=Math.round(((Number(p.hoy)||0)+suma)*100)/100; p.enCurso=Math.max(0,Math.round(((Number(p.enCurso)||0)-suma)*100)/100); extra+=suma; }
   });
   if(extra>0.5){ d.aPagarHoy=Math.round(((Number(d.aPagarHoy)||0)+extra)*100)/100; d.nHoy=(Number(d.nHoy)||0)+nuevos; d.enCurso=Math.max(0,Math.round(((Number(d.enCurso)||0)-extra)*100)/100); }
+  /* (30/11/2026) El total de arriba suma también las propinas del efectivo sin rendir de quien tiene algo a pagar hoy:
+     el mismo número que la fila y la ficha (_eqHoyVer). */
+  var prT=0; d.personas.forEach(function(p){ prT+=_eqHoyVer(p)-(Number(p.hoy)||0); });
+  if(prT>0.5){ d.aPagarHoy=Math.round(((Number(d.aPagarHoy)||0)+prT)*100)/100; }
   return d;
+}
+/* (30/11/2026) Lo que se le paga hoy, como lo dice el pie de la ficha: la liquidación + la propina que el cliente le dejó en
+   el efectivo que todavía tiene (`sinRendirPeds[].prop`, 958). La propina es suya y se le paga con la liquidación cuando
+   Maleu recibe ese efectivo (664): por eso solo cuando hay algo a pagar hoy. `p.hoy` no se toca: «Pagar los $X y esperar
+   el efectivo» sigue siendo sin la propina. */
+function _eqHoyVer(p){
+  var h=Number(p&&p.hoy)||0; if(!(h>0.5))return h;
+  var pr=((p&&p.sinRendirPeds)||[]).reduce(function(s,it){return s+(Number(it.prop)||0);},0);
+  return Math.round((h+pr)*100)/100;
 }
 
 /* ── Traer: la copia guardada al instante, y la base atrás ── */
@@ -44031,7 +44055,7 @@ function eqPintar(){
       }).join('')+'</div></div>';
   h+='<div class="eq-lista" role="list">';
   ps.forEach(function(p){
-    var hoy=Number(p.hoy)||0, cur2=Number(p.enCurso)||0;
+    var hoy=_eqHoyVer(p), cur2=Number(p.enCurso)||0;
     h+='<button type="button" role="listitem" class="eq-row" data-p="'+_eqH(p.persona)+'" onclick="eqAbrir(this.dataset.p)">'+_eqAv(p)
       +'<span class="eq-quien"><span class="eq-nom">'+_eqH(_eqNom(p))+'</span><span class="eq-meta"><span class="eq-tag">'+_eqH(p.rol)+'</span><span class="eq-cobra">'+_eqH(p.cobra)+'</span>'+(_eqSinTg(p)?'<span class="eq-sintg">Sin Telegram</span>':'')+(_eqCumpleSemana((p.datos||{}).nacimiento)?'<span class="eq-cumple">Cumple '+(_eqCumpleSemana(p.datos.nacimiento)==='hoy'?'hoy':_eqCumpleSemana(p.datos.nacimiento))+'</span>':'')+'</span></span>'
       +'<span class="eq-cuanto">'+(p.grupo==='accionistas'?'<span class="eq-curso">Grupo Matriz</span>':(hoy>0.5?'<span class="eq-hoy debe">'+_eqP(hoy)+'</span>'+(_eqDesde(p)?'<span class="eq-debe"><span class="eq-larga">Le debés d</span><span class="eq-corta">D</span>esde el '+_eqDM(_eqDesde(p))+'</span>':''):'<span class="eq-aldia">Al día</span>'))
@@ -44185,9 +44209,12 @@ function _eqFichaRepintar(forzar){
     $('eqfIn').innerHTML=h;
     return;
   }
-  /* Los dos números */
-  var hoy=Number(p.hoy)||0, curso=Number(p.enCurso)||0, qc=(p.quincenas||[]).filter(function(x){return x.estado==='curso';})[0];
-  h+='<div class="eqf-kpis"><div class="eqf-kpi'+(hoy>0.5?' due':'')+'"><b>'+(hoy>0.5?_eqP(hoy):'Al día')+'</b><span>A pagar hoy</span></div>'
+  /* Los dos números. (30/11/2026) «A pagar hoy» es el mismo de abajo: lo de la liquidación + su propina del efectivo
+     (Lou: decía $195.110 y abajo $195.110 + $6.000 de Jaime). Con efectivo sin rendir, debajo, lo que queda si compensás. */
+  var hoy=_eqHoyVer(p), curso=Number(p.enCurso)||0, qc=(p.quincenas||[]).filter(function(x){return x.estado==='curso';})[0];
+  var _cmp=(Number(p.hoy)>0.5&&Number(p.sinRendir)>0.5)?Math.round((hoy-(Number(p.sinRendir)||0))*100)/100:null;
+  h+='<div class="eqf-kpis"><div class="eqf-kpi'+(hoy>0.5?' due':'')+'"><b>'+(hoy>0.5?_eqP(hoy):'Al día')+'</b><span>A pagar hoy'
+    +(_cmp!=null?' · si compensás, '+(_cmp>=0?'le pagás ':'te paga ')+_eqP(Math.abs(_cmp)):'')+'</span></div>'
     +'<div class="eqf-kpi"><b>'+_eqP(curso)+'</b><span>En curso'+(qc?' · cierra '+_eqH(_eqCierra(qc,p)):'')+'</span></div></div>';
   /* (745) Lo que tiene en efectivo sin rendir: plata que le debe a Maleu. Va aparte (no se netea) y se rinde con «Recibí»,
      el mismo cuadro de Ruta › Cobranza. */
