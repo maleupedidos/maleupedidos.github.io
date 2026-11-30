@@ -4496,6 +4496,35 @@ function updatePagoTotal(key, montoSugerido) {
   btnP.textContent = faltaCta ? 'Elegí de qué cuenta salió' : (faltaLug ? 'Elegí de dónde salió el efectivo' : (faltaF || noAlc || 'Confirmar pago'));
 }
 
+/* (30/11/2026, Organizador) EL REDONDEO SE MIRA CONTRA LO QUE SE LE DEBE AL PROVEEDOR EN TOTAL, no contra la semana del
+   formulario. Los pagos del formulario se reparten de la semana más vieja a la más nueva (`imputed_week` vacío), así que
+   la diferencia cae donde terminó el reparto, no en la semana que dice el botón. Bernardo: $117.000 «Semana 48» con $100
+   colgados de la 47 → la 47 quedó saldada y faltaron $100 en la 48; con la regla por semana no saltaba. Carmín:
+   $1.491.350 por la semana 48 con un neto de $1.491.320. `neto` = lo pendiente − lo que nos deben (a favor y NC).
+   Devuelve {red:[{prov,sem,monto}]} para marcar solo, {exc,neto} si sobra más que el tope, o {}. Sin DOM: se prueba suelta. */
+function _abaRedondeoAuto(dP, tt, semana, max) {
+  if (!dP || !(tt > 0) || !(max > 0) || semana === 'PLAN') return {};   /* PLAN = adelanto de lo que no llegó: no se compara */
+  var sems = dP.semanas || [], neto = Number(dP.neto != null ? dP.neto : dP.total) || 0, dif = Math.round((neto - tt) * 100) / 100;
+  if (dif < -0.5) {
+    /* De más: a la compra de la última semana que se le compró (como «Es redondeo, no lo cuentes»): lo a favor solo se
+       descuenta hacia adelante, así que en una semana anterior quedaría colgado. */
+    var exc = -dif, ult = '';
+    sems.forEach(function (x) { if ((Number(x.original) || 0) > 0) ult = String(x.sem); });
+    if (exc <= max + 0.001 && ult) return { red: [{ prov: dP.n, sem: ult, monto: exc }] };
+    return { exc: exc, neto: neto };
+  }
+  /* (957) De MENOS, hasta el tope y menos del 10% de lo pagado (un pago parcial a propósito, $300 de $600, NO es
+     redondeo): NEGATIVO en la(s) semana(s) donde queda colgado después del reparto, de la más nueva hacia atrás. */
+  if (dif > 0.5 && dif <= max + 0.001 && dif < tt * 0.1) {
+    var resto = dif, rds = [];
+    sems.slice().reverse().forEach(function (x) {
+      var p = Math.round((Number(x.pendiente) || 0) * 100) / 100; if (resto <= 0.005 || p <= 0.005) return;
+      var u = Math.min(p, resto); rds.push({ prov: dP.n, sem: String(x.sem), monto: -Math.round(u * 100) / 100 }); resto = Math.round((resto - u) * 100) / 100;
+    });
+    if (rds.length && resto <= 0.005) return { red: rds };
+  }
+  return {};
+}
 function confirmarPago(key, idx, semana, fz) {
   /* (19/11/2026) «Pagar $total»: no se paga más de lo que se debe (lo de más quedaría como pago a cuenta que sobra). */
   /* (30/11/2026) PAGAR DE MÁS HASTA REDONDEO_PROV_MAX ES REDONDEO, SOLO. Tadeo, Carmín y Fuegos: transfirió $1.491.350 (lo
@@ -4508,28 +4537,10 @@ function confirmarPago(key, idx, semana, fz) {
     var _tt = _abaMonto((document.getElementById('pagoEf_' + key) || {}).value) + _abaMonto((document.getElementById('pagoMp_' + key) || {}).value) + _abaMonto(((document.getElementById('pagoBonif_' + key) || {}).value) || 0);
     var _dP = (busqueda.deudas || [])[idx], _pvP = (document.getElementById('btnPagar_' + key) || { getAttribute: function () { return ''; } }).getAttribute('data-prov') || '';
     if (_pvP && (!_dP || _dP.n !== _pvP)) _dP = (busqueda.deudas || []).filter(function (x) { return x && x.n === _pvP; })[0];
-    var _sems = (_dP && _dP.semanas) || [], _obj = null, _semRd = '';
-    if (/^todo_/.test(key) && window._abaTodoMax && window._abaTodoMax[key] != null) {
-      _obj = Number(window._abaTodoMax[key]) || 0;
-      _sems.forEach(function (x) { if ((Number(x.pendiente) || 0) > 0.01) _semRd = String(x.sem); });
-    } else if (semana && semana !== 'PLAN') {
-      var _sx = _sems.filter(function (x) { return String(x.sem) === String(semana); })[0];
-      if (_sx) { _obj = Number(_sx.pendiente) || 0; _semRd = String(semana); }
-    }
-    if (_obj != null && _tt > _obj + 0.5) {
-      var _exc = Math.round((_tt - _obj) * 100) / 100, _rMx = Number(busqueda.redondeoMax) || 0;
-      if (_rMx > 0 && _exc <= _rMx + 0.001 && _semRd && _dP) _redAuto = { prov: _dP.n, sem: _semRd, monto: _exc };
-      else if (/^todo_/.test(key) && !confirm('Son ' + abaFormatMoney(_exc) + ' más de lo que se debe (' + abaFormatMoney(_obj) + ').\n\n'
-               + 'Si le pagaste de más a propósito, queda como saldo a favor y se descuenta de lo próximo que le compres.\n\n¿Lo cargo así?')) return;
-    }
-    /* (30/11/2026, 957) PAGAR DE MENOS HASTA EL TOPE TAMBIÉN ES REDONDEO, SOLO. Bernardo Pisano, semana 47: se debían
-       $124.100 y se pagaron $124.000 («se cerró con esos 124.000», Tadeo). Lo que falta, si es hasta REDONDEO_PROV_MAX y
-       menos del 10% de lo que se debía (un pago parcial a propósito, $300 de $600, NO es redondeo), se marca como redondeo
-       NEGATIVO en esa semana: queda en $0, con su renglón «Redondeo −$100 descontados de la semana 47» y su Deshacer. */
-    else if (_obj != null && _tt > 0 && _tt < _obj - 0.5) {
-      var _fal = Math.round((_obj - _tt) * 100) / 100, _rMx2 = Number(busqueda.redondeoMax) || 0;
-      if (_rMx2 > 0 && _fal <= _rMx2 + 0.001 && _fal < _obj * 0.1 && _semRd && _dP) _redAuto = { prov: _dP.n, sem: _semRd, monto: -_fal };
-    }
+    var _ra = _abaRedondeoAuto(_dP, _tt, semana, Number(busqueda.redondeoMax) || 0);
+    if (_ra.red) _redAuto = _ra.red;
+    else if (_ra.exc && /^todo_/.test(key) && !confirm('Son ' + abaFormatMoney(_ra.exc) + ' más de lo que se debe (' + abaFormatMoney(_ra.neto) + ').\n\n'
+             + 'Si le pagaste de más a propósito, queda como saldo a favor y se descuenta de lo próximo que le compres.\n\n¿Lo cargo así?')) return;
   }
   var deudas = busqueda.deudas || [];
   var d = deudas[idx];
@@ -4639,17 +4650,24 @@ function confirmarPago(key, idx, semana, fz) {
     cerrarForm();
     /* (30/11/2026) Lo pagado de más hasta el tope: el redondeo, solo (ver arriba). Si no entra, el pago ya está: queda a
        cuenta y el botón «Es redondeo, no lo cuentes» sigue estando. */
-    if (_redAuto) {
-      var _rdB = { action: 'provRedondeo', prov: _redAuto.prov, sem: _redAuto.sem, monto: _redAuto.monto };
-      (typeof _hojaPost === 'function' ? _hojaPost(_rdB) : fetch(ABA_APPS_SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(_rdB) }))
-        .then(function (r) { return r.json(); })
-        .then(function (x) {
-          var _rdTx = _redAuto.monto < 0 ? abaFormatMoney(-_redAuto.monto) + ' que faltaban, de redondeo,' : abaFormatMoney(_redAuto.monto) + ' de redondeo';
-          if (x && x.ok) abaShowToast('Pago registrado · ' + _rdTx + ' en la semana ' + _redAuto.sem + ': queda saldada', 5000);
-          else abaShowToast('El pago está, pero el redondeo de ' + abaFormatMoney(Math.abs(_redAuto.monto)) + ' no: ' + ((x && (x.err || x.error)) || 'error') + (_redAuto.monto < 0 ? '. La semana sigue debiendo esa diferencia.' : '. Tocá «Es redondeo, no lo cuentes».'), 8000);
-          try { abaRefresh(true); } catch (eR) {}
-        })
-        .catch(function () { abaShowToast('El pago está, pero el redondeo no se pudo marcar: tocá «Es redondeo, no lo cuentes».', 8000); });
+    if (_redAuto && _redAuto.length) {
+      /* Uno por semana, en fila (el alta toma el candado de la planilla: de a uno no se pisan). */
+      var _rdOk = [], _rdMal = '';
+      _redAuto.reduce(function (pr, ra) {
+        return pr.then(function () {
+          var _rdB = { action: 'provRedondeo', prov: ra.prov, sem: ra.sem, monto: ra.monto };
+          return (typeof _hojaPost === 'function' ? _hojaPost(_rdB) : fetch(ABA_APPS_SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(_rdB) }))
+            .then(function (r) { return r.json(); })
+            .then(function (x) { if (x && x.ok) _rdOk.push(ra); else _rdMal = (x && (x.err || x.error)) || 'error'; },
+                  function () { _rdMal = 'sin conexión'; });
+        });
+      }, Promise.resolve()).then(function () {
+        var _sumR = _redAuto.reduce(function (a, ra) { return a + ra.monto; }, 0), _semsR = _redAuto.map(function (ra) { return ra.sem; }).join(' y ');
+        var _rdTx = _sumR < 0 ? abaFormatMoney(-_sumR) + ' que faltaban, de redondeo,' : abaFormatMoney(_sumR) + ' de redondeo';
+        if (!_rdMal) abaShowToast('Pago registrado · ' + _rdTx + ' en la semana ' + _semsR + ': queda en $0', 5000);
+        else abaShowToast('El pago está, pero el redondeo de ' + abaFormatMoney(Math.abs(_sumR)) + ' no: ' + _rdMal + (_sumR < 0 ? '. Tocá «Se cerró así» en la semana.' : '. Tocá «Es redondeo, no lo cuentes».'), 8000);
+        try { abaRefresh(true); } catch (eR) {}
+      });
     }
     /* EL PAGO SE VE EN CAJA Y EN PAGOS AL INSTANTE (2/11/2026). Los mismos renglones que escribe el backend en
        Egresos (Proveedor, «Pago a X», uno por efectivo y otro por la cuenta; la bonificacion no sale de caja), por

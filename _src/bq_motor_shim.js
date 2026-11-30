@@ -144,6 +144,9 @@ function _bqmCargar_(d) {
   Object.keys(hj).forEach(function (n) {
     var filas = hj[n] || [], cab = _BQM_CAB_[n] || _motCabLarga_(filas), out = [cab.slice()];
     filas.forEach(function (x) { _bqmPoner_(out, x.row, cab.map(function (k) { return _bqmCelda_(x.d[k]); })); });
+    /* (30/11/2026) Lo escrito por la base sin fila de la hoja (row null) va al final, como los pedidos y las compras de
+       carne. Sin esto se tiraba: el RD-0003 de Carmín (+$30, semana 47) estaba vigente y Pagos decía «A favor $30». */
+    (out._neg || []).forEach(function (x) { out.push(x); }); delete out._neg;
     H[n] = new _Hoja(n, out);
   });
   /* Los pagos salen de la base (ver arriba): la palanca va prendida para el motor. */
