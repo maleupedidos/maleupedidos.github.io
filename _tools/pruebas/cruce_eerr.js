@@ -49,22 +49,26 @@ const expr = () => `(async function(){
 const EXPR = expr();
 
 /* Compara {erp, base} de cada mes al peso. Devuelve {ok, difs, resumen}. */
+/* (30/11/2026) El mes EN CURSO el tablero lo recalcula el cron cada 30 min: una venta cargada en esa media hora lo deja
+   atrás del libro sin que nada esté mal (el robot del deploy lo vio: +$7.900 de una venta recién entregada). Sus
+   diferencias van a `avisos`, no frenan. Los meses cerrados, al peso y estrictos. */
 function comparar(r) {
-  const difs = (r.difs || []).slice(), resumen = [];
+  const difs = (r.difs || []).slice(), avisos = [], resumen = [];
+  const h = r.hoy ? new Date(r.hoy) : new Date(), ymHoy = h.getFullYear() + '-' + String(h.getMonth() + 1).padStart(2, '0');
   Object.keys(r.meses || {}).forEach((ym) => {
-    const e = r.meses[ym].erp || {}, b = r.meses[ym].base;
+    const e = r.meses[ym].erp || {}, b = r.meses[ym].base, lista = ym === ymHoy ? avisos : difs;
     if (!b) return;
     let n = 0;
     Object.keys(Object.assign({}, e, b)).forEach((k) => {
       n++;
-      if (!(k in b)) { difs.push(ym + ' · ' + k + ': falta en el tablero (libro ' + Math.round(e[k]) + ')'); return; }
-      if (!(k in e)) { difs.push(ym + ' · ' + k + ': falta en el libro (tablero ' + Math.round(b[k]) + ')'); return; }
-      if (Math.abs(e[k] - b[k]) > 1) difs.push(ym + ' · ' + k + ': libro ' + Math.round(e[k]) + ' / tablero ' + Math.round(b[k]));
+      if (!(k in b)) { lista.push(ym + ' · ' + k + ': falta en el tablero (libro ' + Math.round(e[k]) + ')'); return; }
+      if (!(k in e)) { lista.push(ym + ' · ' + k + ': falta en el libro (tablero ' + Math.round(b[k]) + ')'); return; }
+      if (Math.abs(e[k] - b[k]) > 1) lista.push(ym + ' · ' + k + ': libro ' + Math.round(e[k]) + ' / tablero ' + Math.round(b[k]));
     });
     resumen.push({ mes: ym, renglones: n, resultadoErp: Math.round(e.resultado), resultadoBase: Math.round(b.resultado),
       ventasErp: Math.round(e.ventas), ventasBase: Math.round(b.ventas) });
   });
-  return { ok: !difs.length, difs, resumen };
+  return { ok: !difs.length, difs, avisos, resumen };
 }
 module.exports = { EXPR, expr, comparar, LINEAS };
 
