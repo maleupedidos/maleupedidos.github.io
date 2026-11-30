@@ -76,6 +76,11 @@ const num = (s) => Number(String(s || '').replace(/[^0-9,-]/g, '').replace(',', 
   chk(debes > 0 && debes === kpi, 'Le debés $' + debes + ' = A pagar hoy $' + kpi);
   chk(tedebe > 0, 'te debe $' + tedebe);
   chk(/Compensar/.test(pie) && new RegExp('Pagar los \\$' + debes.toLocaleString('es-AR')).test(pie), 'el pie ofrece Compensar y Pagar los $' + debes.toLocaleString('es-AR'));
+  /* (958, Organizador 17:42) El PRIMER número ya cuenta la propina: el mismo antes y después de elegir la cuenta. */
+  const prop0 = num((pie.match(/propina del efectivo[^$]*\$[\d.]+/) || [''])[0].split('$')[1]);
+  const neto0 = num(pie.split('le pagás')[1]);
+  chk(neto0 === debes + prop0 - tedebe, 'el primer número: le pagás $' + neto0 + ' = ' + debes + ' + propina ' + prop0 + ' − ' + tedebe);
+  if (/Lourdes/.test(PERSONA)) chk(prop0 === 6000 && neto0 === 101110, 'Lou: + su propina $6.000 → $101.110 desde el principio');
 
   /* COMPENSAR */
   await tocarEl(`[].filter.call(document.querySelectorAll('#eqFicha .eqf-pie button'),function(b){return /^Compensar$/.test(b.textContent.trim())})[0]`, 'Compensar');
@@ -90,10 +95,10 @@ const num = (s) => Number(String(s || '').replace(/[^0-9,-]/g, '').replace(',', 
   console.log('   co:', await ev(`JSON.stringify(EQ.pago&&EQ.pago.co)`), await ev(`document.querySelectorAll('#eqFicha .eqf-puntas').length`));
   const pu = await ev(`document.querySelector('#eqFicha .eqf-puntas').innerText`);
   console.log('   puntas:', pu.replace(/\s+/g, ' '), '· botón:', btn);
-  const prop = num((pu.match(/propina en ese efectivo\s*\$[\d.]+/) || [''])[0].split('$')[1]);
+  const prop = num((pu.match(/propina del efectivo[^$]*\$[\d.]+/) || [''])[0].split('$')[1]);
   const neto = debes + prop - tedebe;
   chk(new RegExp('Compensar y transferir \\$' + neto.toLocaleString('es-AR')).test(btn), 'el botón dice «Compensar y transferir $' + neto.toLocaleString('es-AR') + '» (' + debes + ' + ' + prop + ' − ' + tedebe + ')');
-  chk(/Si lo compensás, le pagás\s*\$/.test(pu) && num(pu.split('le pagás')[1]) === neto, 'las puntas dicen el mismo neto');
+  chk(num(pu.split('le pagás')[1]) === neto && neto === neto0, 'las puntas dicen el mismo neto, antes y después de elegir la cuenta (' + neto0 + ' → ' + neto + ')');
   await ev(`window.__bloqueados=[]`);
   await tocarEl(`document.getElementById('eqpBtn')`, 'Compensar y transferir');
   await T(2500);

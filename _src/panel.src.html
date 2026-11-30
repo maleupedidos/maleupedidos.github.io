@@ -43950,7 +43950,9 @@ function _eqCierreHoy(d){
       if(q.estado!=='curso'||!(Number(q.saldo)>0.5))return;
       var h=_eqQHasta(q.key); if(!h||h>hoy)return;
       q.estado='cierre'; q.hasta=h; suma+=Number(q.saldo)||0;
-      if(!(p.pagar||[]).some(function(x){return x.key===q.key;}))p.pagar=(p.pagar||[]).concat([{key:q.key,saldo:Number(q.saldo)||0,cierre:true}]);
+      /* (958) En una fila mixta (Representante · Suplente) `pagar` es solo lo de Red: la parte del equipo va por `pagarEq`. */
+      var sr=q.red?Number(q.red.saldo)||0:(p.mixto?0:Number(q.saldo)||0);
+      if(sr>0.5&&!(p.pagar||[]).some(function(x){return x.key===q.key;}))p.pagar=(p.pagar||[]).concat([{key:q.key,saldo:sr,cierre:true}]);
     });
     if(suma>0.5){ if(!(Number(p.hoy)>0.5))nuevos++; p.hoy=Math.round(((Number(p.hoy)||0)+suma)*100)/100; p.enCurso=Math.max(0,Math.round(((Number(p.enCurso)||0)-suma)*100)/100); extra+=suma; }
   });
@@ -44265,7 +44267,7 @@ function _eqQuincenaHtml(x,p){
   var h='<div class="eqf-q'+(x.estado==='vencida'?' eqf-q-venc':'')+'"><div class="eqf-q-h"><div><b>'+_eqH(x.corto||x.lbl||'')+'</b><div style="font-size:12px;color:var(--ink3);margin-top:2px">'+_eqH(sub)+'</div></div>'
     +'<span class="eqf-est '+x.estado+'">'+est+'</span></div>';
   (x.lineas||[]).forEach(function(l){
-    var det=l.det||[], lc=_eqLineaNom(l,x);
+    var det=l.det||[], lc=(l.de?l.de+' · ':'')+_eqLineaNom(l,x);   /* (958) en una fila mixta, de qué rol es el renglón */
     if(!det.length){ h+='<div class="eqf-l"><div class="eqf-l-s"><span class="eqf-chev"></span><span class="eqf-c">'+_eqH(lc)+'</span><span class="eqf-m">'+_eqP(l.m)+'</span></div></div>'; return; }
     h+='<details class="eqf-l"><summary><span class="eqf-chev">'+_EQ_SVG.chev+'</span><span class="eqf-c">'+_eqH(lc)+'</span><span class="eqf-m">'+_eqP(l.m)+'</span></summary><div class="eqf-det">';
     var pinta=function(it){
@@ -44490,10 +44492,14 @@ function _eqPieBoton(p){
    suya: la base se la suma a la quincena en que Maleu la recibe (664), así que la diferencia la sumamos acá. El número
    exacto (`co`) sale de la base EN SECO al elegir la cuenta. */
 function _eqPuntasHtml(p,co){
-  var deb=Number(p.hoy)||0, te=Number(p.sinRendir)||0, prop=co&&co.ok?(Number(co.propinas)||0):0;
-  var peds=(p.sinRendirPeds||[]).map(function(it){return (it.c?it.c+' ':'')+'Red #'+it.n;}).join(', ');
+  /* (958, Organizador 17:42) La propina viene con cada pedido (`prop`): el primer número ya es el bueno. El seco, si
+     llegó, manda (es lo que la base va a hacer de verdad). */
+  var deb=Number(p.hoy)||0, te=Number(p.sinRendir)||0, peds0=p.sinRendirPeds||[];
+  var prop=co&&co.ok?(Number(co.propinas)||0):peds0.reduce(function(s,it){return s+(Number(it.prop)||0);},0);
+  var peds=peds0.map(function(it){return (it.c?it.c+' ':'')+'Red #'+it.n;}).join(', ');
+  var quien=peds0.length===1&&peds0[0].c?' de '+peds0[0].c.split(' ')[0]:'';
   var h='<div class="eqf-puntas"><div><span>Le debés (liquidación)</span><b>'+_eqP(deb)+'</b></div>';
-  if(prop>0.5)h+='<div><span>+ su propina en ese efectivo</span><b>'+_eqP(prop)+'</b></div>';
+  if(prop>0.5)h+='<div><span>+ su propina del efectivo'+_eqH(quien)+'</span><b>'+_eqP(prop)+'</b></div>';
   h+='<div><span>'+_eqH(_eqNom1(p))+' te debe (efectivo)</span><b>'+_eqP(te)+'</b></div>'+(peds?'<small>'+_eqH(peds)+'</small>':'');
   var neto=Math.round((deb+prop-te)*100)/100;
   h+='<div class="eqf-pn"><span>Si lo compensás, le '+(neto>=0?'pagás':'cobrás')+'</span><b>'+_eqP(Math.abs(neto))+'</b></div>';
@@ -44506,7 +44512,7 @@ function eqPagarAbrir(modo){
   EQ.pago={per:p.persona,monto:String(Math.round(def*100)/100).replace('.',','),dia:0,fecha:'',op:'',enviando:false,foco:p.grupo!=='red',modo:modo||'',co:null};
   _eqFichaRepintar(true);
   /* (937) Lo que se le debe de propinas, quincena por quincena: el pago se separa en sueldo + propinas. */
-  if(p.grupo!=='red'&&typeof _baseRpc==='function'){
+  if((p.grupo!=='red'||p.mixto)&&typeof _baseRpc==='function'){
     var per=p.persona; EQ.prop=EQ.prop||{};
     _baseRpc('propinas_saldo_pantalla',{p:{persona:per}}).then(function(d){
       EQ.prop[per]=((d&&d.personas)||[])[0]||{quincenas:[]}; if(EQ.pago&&EQ.pago.per===per)_eqFichaRepintar(true);
@@ -44572,6 +44578,9 @@ function _eqPagoHtml(p){
       h+='<div class="eqp-fijo">'+_eqP(p.hoy)+'</div><div class="eqp-nota">Liquidación '+_eqH(vs.join(' y '))+': todos sus pedidos quedan liquidados.</div>';
       if(Number(p.sinRendir)>0.5)h+='<div class="eqp-nota">El efectivo que te debe ('+_eqP(p.sinRendir)+') sigue pendiente: lo recibís cuando te lo dé.</div>';
     }
+    var _mxs=_eqMixSuma(p);
+    if(_mxs>0.5){ var _pl=_eqPlanSep({persona:p.persona,pagar:_eqMixEq(p),quincenas:p.quincenas},_mxs), _tp=_pl.reduce(function(s,x){return s+x.prop;},0);
+      h+='<div class="eqp-nota">Incluye '+_eqP(_mxs)+' como suplente'+(_tp>0.004?' ('+(_tp>=_mxs-0.004?'propinas':'propinas '+_eqP(_tp))+'): va aparte, como «Propinas pagadas», fuera del resultado':': va aparte, como sueldo')+'.</div>'; }
     if(_ci.length)h+='<div class="eqp-nota">La quincena '+_eqH(_ci.join(' y '))+' cierra hoy: se paga lo de hasta ahora. Si entra otro pedido del período, va a la liquidación siguiente.</div>';
   }else{
     h+='<label class="eqp-lbl" for="eqpMonto">Monto</label><input id="eqpMonto" class="eqp-m" inputmode="decimal" autocomplete="off" value="'+_eqH(g.monto)+'" oninput="EQ.pago.monto=this.value;_eqPagoBoton()">';
@@ -44652,11 +44661,33 @@ function _eqPlanSep(p,m){
     return Object.assign({},x,{prop:pp,sue:Math.round((x.m-pp)*100)/100});
   });
 }
+/* (937) Cada quincena en dos gastos: «Propinas pagadas» (fuera del resultado) y «Sueldo» (Logística). La nota lleva la
+   quincena en las dos, así `_quincena_de_nota` las imputa a la misma y la quincena queda paga con las dos partes. */
+function _eqPasosGasto(p,m,st,base){
+  var pasos=[];
+  _eqPlanSep(p,m).forEach(function(x,i){
+    [['prop','Propinas pagadas',String(x.nota||'').replace(/^Sueldo\b/i,'Propinas')],['sue','Sueldo',x.nota]].forEach(function(t){
+      if(!(x[t[0]]>0.004))return;
+      var montos={}; montos[st.op.cta]=x[t[0]];
+      pasos.push({action:'gasto',fecha:st.f,hora:'',categoria:t[1],concepto:p.persona,notas:t[2],montos:montos,lugar:st.op.lug||'',ajusteDec:'',clientOpId:base+'-'+i+t[0]});
+    });
+  });
+  return pasos;
+}
+/* (958) La parte del equipo de una fila mixta que se paga hoy: las quincenas vencidas o que cierran hoy. */
+function _eqMixEq(p){
+  if(!p||!p.mixto)return [];
+  return (p.pagarEq||[]).filter(function(x){
+    var q=(p.quincenas||[]).filter(function(y){return y.key===x.key;})[0];
+    return Number(x.saldo)>0.5&&q&&(q.estado==='vencida'||q.estado==='cierre');
+  });
+}
+function _eqMixSuma(p){ return Math.round(_eqMixEq(p).reduce(function(s,x){return s+(Number(x.saldo)||0);},0)*100)/100; }
 function eqPagarConfirmar(){
   var p=_eqDe(EQ.abierto), g=EQ.pago; if(!p||!g||g.enviando)return;
   var st=_eqPagoEstado(p); if(st.falta)return;
   /* (937) Sin la lectura de propinas todavía, esperar: si no, todo saldría como sueldo. */
-  if(p.grupo!=='red'&&!(EQ.prop&&EQ.prop[p.persona])){ toast('Esperá un segundo: estoy leyendo sus propinas'); return; }
+  if((p.grupo!=='red'||_eqMixEq(p).length)&&!(EQ.prop&&EQ.prop[p.persona])){ toast('Esperá un segundo: estoy leyendo sus propinas'); return; }
   g.enviando=true; _eqPagoBoton();
   /* (30/11/2026) COMPENSAR, en dos pasos y en este orden: (1) el efectivo queda rendido contra la cuenta elegida
      (`red_rendir_pedidos`: pedido Cobrado, lo en mano recibido; su propina entra a la quincena de hoy), (2) se relee la
@@ -44677,18 +44708,12 @@ function eqPagarConfirmar(){
   var antes={}; (p.historial||[]).forEach(function(x){ antes[(x.tipo==='liq'?x.id:x.k)]=1; });
   var base='eq-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7), pasos;
   if(p.grupo==='red'){
-    pasos=(p.pagar||[]).map(function(x,i){ return {action:'redLiquidacionPagar',vendedor:p.persona,quincena:x.key,cuenta:st.op.cta,lugar:st.op.lug||'',totalVisto:x.saldo,clientOpId:base+'-'+i}; });
+    pasos=(p.pagar||[]).filter(function(x){return Number(x.saldo)>0.5;}).map(function(x,i){ return {action:'redLiquidacionPagar',vendedor:p.persona,quincena:x.key,cuenta:st.op.cta,lugar:st.op.lug||'',totalVisto:x.saldo,clientOpId:base+'-'+i}; });
+    /* (958) Fila mixta (Representante · Suplente): lo del equipo que toca hoy, como gasto (sueldo + propinas). */
+    var _mx=_eqMixEq(p);
+    if(_mx.length)pasos=pasos.concat(_eqPasosGasto({persona:p.persona,pagar:_mx,quincenas:p.quincenas},_eqMixSuma(p),st,base+'-eq'));
   }else{
-    /* (937) Cada quincena en dos gastos: «Propinas pagadas» (fuera del resultado) y «Sueldo» (Logística). La nota lleva la
-       quincena en las dos, así `_quincena_de_nota` las imputa a la misma y la quincena queda paga con las dos partes. */
-    pasos=[];
-    _eqPlanSep(p,st.m).forEach(function(x,i){
-      [['prop','Propinas pagadas',String(x.nota||'').replace(/^Sueldo\b/i,'Propinas')],['sue','Sueldo',x.nota]].forEach(function(t){
-        if(!(x[t[0]]>0.004))return;
-        var montos={}; montos[st.op.cta]=x[t[0]];
-        pasos.push({action:'gasto',fecha:st.f,hora:'',categoria:t[1],concepto:p.persona,notas:t[2],montos:montos,lugar:st.op.lug||'',ajusteDec:'',clientOpId:base+'-'+i+t[0]});
-      });
-    });
+    pasos=_eqPasosGasto(p,st.m,st,base);
   }
   var hechos=[], err='';
   var uno=function(i){
@@ -44700,7 +44725,7 @@ function eqPagarConfirmar(){
     });
   };
   uno(0).catch(function(){ err=err||'No pude confirmar: reviso cómo quedó'; }).then(function(){
-    var total=hechos.reduce(function(s,h){ return s+(p.grupo==='red'?(Number(h.r.total)||Number(h.paso.totalVisto)||0):(Number((h.paso.montos||{})[st.op.cta])||0)); },0);
+    var total=hechos.reduce(function(s,h){ return s+(h.paso.action==='redLiquidacionPagar'?(Number(h.r.total)||Number(h.paso.totalVisto)||0):(Number((h.paso.montos||{})[st.op.cta])||0)); },0);
     if(hechos.length){ EQ.pago=null; }
     else{ g.enviando=false; _eqFichaRepintar(true); toast('No se pagó: '+err,6000); return; }
     _eqFichaRepintar(true);
