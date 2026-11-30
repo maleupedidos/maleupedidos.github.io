@@ -332,7 +332,7 @@ async function flujoYaPago() {
     /* SIN_SENAL=1: dos fallas a la vez. GUARDAR sin red (el alta queda en la cola de + Pedido), «Listo →», COBRANZA, y la
        señal vuelve a los 8 s: el cobro anotado tiene que salir solo cuando entra el alta. */
     await contestarConocio();   /* antes de cortar la señal: la pregunta depende de `casa_es_nueva`, que va a la base */
-    if (process.env.SIN_SENAL) { await pg.context().setOffline(true); await pg.evaluate(() => window.dispatchEvent(new Event('offline'))); }
+    if (process.env.SIN_SENAL) { await pg.context().setOffline(true); SIN_RED = true; await pg.evaluate(() => window.dispatchEvent(new Event('offline'))); }   /* (30/11/2026) SIN_RED como en Ruta: el ERR_FAILED sin red no es de la app */
     const g = await tocar('button', 'GUARDAR', '#nuevoView', { espera: 150 });
     if (!g) { chk(medio + ': GUARDAR', false); continue; }
     await tocar('button', 'Listo', '#nuevoView', { callado: true, espera: 200 });
@@ -341,7 +341,7 @@ async function flujoYaPago() {
       const cola = await pg.evaluate(() => { try { return (JSON.parse(localStorage.getItem('maleu_np_cola') || '[]') || []).length; } catch (e) { return -1; } });
       chk(medio + ' sin señal: el alta quedó en la cola de + Pedido (' + cola + ')', cola > 0, cola);
       await T(8000);
-      await pg.context().setOffline(false); await pg.evaluate(() => window.dispatchEvent(new Event('online')));
+      await pg.context().setOffline(false); setTimeout(() => { SIN_RED = false; }, 3000); await pg.evaluate(() => window.dispatchEvent(new Event('online')));
     }
     const env = await esperar(() => window.__npCobroPreEnviado || null, null, 90000);
     if (!chk(medio + ': cuando vuelve el alta, el cobro sale solo', !!(env && env.n), await pg.evaluate((n0) => window.__posts.slice(n0).map((p) => p.u + ' → ' + (p.r || '…').slice(0, 80)), n0))) continue;
