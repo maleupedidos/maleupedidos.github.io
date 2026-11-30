@@ -17781,6 +17781,117 @@ function traer(clave,url,pintar,opts){
   });
 }
 
+/* UN REPINTADO NUNCA CIERRA LO QUE EL USUARIO ABRIÓ (W1, 29/11/2026). Tadeo, viernes 27/11 12:40: «Los desplegables se
+   cierran solos!!!». Medido a 390 con la sesión real: Cobranza (`renderCobrosFromServer`) rearma `#cobrosContent` con
+   la respuesta del servidor y los 22 <details> abiertos volvían cerrados; lo mismo cualquier lista que se repinta sola
+   (traer() pinta la copia y después lo fresco, el en vivo, los relojes de cada tab). Había una regla general desde el
+   9/11 («LO QUE ABRISTE QUEDA ABIERTO»), con clave = clase + título sin números, y fallaba de dos maneras: las tarjetas
+   iguales compartían clave (cada «Otras opciones» de Cobranza: abrir uno los abría todos, y CERRAR uno cerraba también el
+   que tenías abierto), y un título que pasa por 1 o por 0 cambiaba de clave. Esta la reemplaza
+   (_tools/pruebas/probar_desplegables_abiertos.js: la v1385 da 4 rojos, esta 0).
+   LA REGLA, para todo el ERP y las sub-apps (es un solo documento), sin tocar ningún repintado:
+     · Lo que el USUARIO abre o cierra tocando un <summary> se anota con una clave que sobrevive al repintado: el id
+       propio, o el del contenedor más cercano + los data-* que identifican (data-k, data-c, data-n…) + la clase + el
+       texto del summary. Si el texto trae números que cambian («5 clientes · $364.338»), sirve la clave sin números
+       cuando es la única que coincide.
+     · Un MutationObserver mira cada <details> que entra al documento: si tiene clave anotada, lo deja como lo dejó el
+       usuario (abierto o cerrado). Si el código lo cierra o abre a propósito sobre el mismo elemento (no un repintado),
+       manda el código y la anotación se borra.
+     · Dura 30 minutos desde el último toque. Freno: si la misma clave se restaura más de 4 veces en 2 s (un ontoggle que
+       repinta), se deja de restaurar.
+   No toca los <select> (el menú nativo se cierra si su lista se rearma: eso lo cuida _hayEditorAbierto en traer()). */
+(function(){
+  if(window.__kitAbiertos)return; window.__kitAbiertos=1;
+  var M={}, MB={}, MC={}, N=0, TTL=30*60e3;
+  var IDS=['data-id','data-k','data-key','data-c','data-n','data-h','data-card','data-tel','data-ck','data-cli','data-pedido','data-sku','data-lz','data-cliente','data-collapse-key'];
+  function sum(d){ var s=null,c=d.children; for(var i=0;i<c.length;i++){ if(c[i].tagName==='SUMMARY'){s=c[i];break;} } return s?s.textContent.replace(/\s+/g,' ').trim().slice(0,80):''; }
+  function cadena(d){
+    if(d.id)return '#'+d.id;
+    var p=[], e=d;
+    for(var n=0;e&&e!==document.body&&n<40;n++){
+      if(e!==d&&e.id){ p.push('#'+e.id); break; }
+      for(var i=0;i<IDS.length;i++){ var v=e.getAttribute&&e.getAttribute(IDS[i]); if(v)p.push(IDS[i]+'='+v); }
+      e=e.parentElement;
+    }
+    return p.reverse().join('>')+'|'+String(d.className||'').split(/\s+/)[0];
+  }
+  /* Las claves de TODOS los <details> del documento, en orden: la posición entre los iguales separa el «Otras opciones»
+     de una tarjeta del de la siguiente (con la regla vieja eran el mismo). a = contenedor+clase+título+posición;
+     b = lo mismo con el título sin números («5 clientes»); c = solo contenedor+clase+posición, para un título que cambia
+     de palabras al pasar por 1 o por 0 («1 pedido» → «2 pedidos», «nada esperando» → «3 esperando»): vale solo si la
+     primera palabra del título es la misma (w). */
+  function clavesTodas(){
+    var all=document.getElementsByTagName('details'), cnt={}, out=new Map();
+    for(var i=0;i<all.length;i++){ var x=all[i];
+      if(x.id){ var ki='#'+x.id; out.set(x,{a:ki,b:ki,c:ki,w:''}); continue; }
+      var b=cadena(x), t=sum(x), s=t.replace(/[\d$.,%]+/g,'#'), w=(s.split(/[\s:·(]/)[0]||'').toLowerCase();
+      var ka='a'+b+'|'+t, kb='b'+b+'|'+s, kc='c'+b;
+      var na=cnt[ka]=(cnt[ka]||0)+1, nb=cnt[kb]=(cnt[kb]||0)+1, nc=cnt[kc]=(cnt[kc]||0)+1;
+      out.set(x,{a:b+'|'+t+'|'+na,b:b+'|'+s+'|'+nb,c:b+'|'+nc,w:w});
+    }
+    return out;
+  }
+  function claves(d){ return clavesTodas().get(d)||null; }
+  function anotar(k,abierto){
+    if(!k)return;
+    var ah=Date.now();
+    if(!M[k.a])N++; else borrar(k.a,true);
+    M[k.a]={o:abierto,b:k.b,c:k.c,w:k.w,t:ah,r:[]};
+    (MB[k.b]||(MB[k.b]={}))[k.a]=1;
+    (MC[k.c]||(MC[k.c]={}))[k.a]=1;
+    if(N>300){ Object.keys(M).forEach(function(a){ if(ah-M[a].t>TTL){ borrar(a); } }); }
+  }
+  function borrar(a,sinContar){ var r=M[a]; if(!r)return; delete M[a]; if(!sinContar)N--; if(MB[r.b])delete MB[r.b][a]; if(MC[r.c])delete MC[r.c][a]; }
+  function unico(mapa,k){ var o=mapa[k]; if(!o)return null; var as=Object.keys(o); return as.length===1?as[0]:null; }
+  /* el toque del usuario: el navegador abre/cierra DESPUÉS del click; se mira en la vuelta siguiente */
+  document.addEventListener('click',function(ev){
+    var s=ev.target&&ev.target.closest&&ev.target.closest('summary'); if(!s)return;
+    var d=s.parentElement; if(!d||d.tagName!=='DETAILS')return;
+    var antes=d.open, k=claves(d); d.__kitClick=Date.now();
+    setTimeout(function(){ if(d.open!==antes)anotar(k,d.open); },0);
+  },true);
+  /* el código cambia el MISMO elemento a propósito (no un repintado): manda el código */
+  document.addEventListener('toggle',function(ev){
+    var d=ev.target; if(!d||d.tagName!=='DETAILS'||!N)return;
+    if(d.__kitRest){ d.__kitRest=0; return; }
+    var ah=Date.now();
+    if(ah-(d.__kitClick||0)<600)return;
+    if(d.__kitVisto&&ah-d.__kitVisto<1500)return;   /* recién entrado: es el parseo o nuestra restauración */
+    var k=claves(d), r=k&&M[k.a]; if(r&&r.o!==d.open)borrar(k.a);
+  },true);
+  function restaurar(lista){
+    if(!N||!lista.length)return;
+    var ah=Date.now(), T=clavesTodas();
+    lista.forEach(function(d){
+      d.__kitVisto=ah;
+      var k=T.get(d); if(!k)return;
+      var a=k.a, r=M[a];
+      if(!r){ a=unico(MB,k.b); r=a&&M[a]; }
+      if(!r){ a=unico(MC,k.c); r=a&&M[a]; if(r&&r.w!==k.w)r=null; }
+      if(!r)return;
+      if(ah-r.t>TTL){ borrar(a); return; }
+      if(d.open===r.o)return;
+      r.r=r.r.filter(function(t){return ah-t<2000;}); if(r.r.length>=4)return;   /* freno */
+      r.r.push(ah); d.__kitRest=1; d.open=r.o;
+    });
+  }
+  function arrancar(){
+    if(!document.body||typeof MutationObserver!=='function')return;
+    new MutationObserver(function(ms){
+      if(!N)return;
+      var L=[], vistos=new Set();
+      for(var i=0;i<ms.length;i++){ var an=ms[i].addedNodes;
+        for(var j=0;j<an.length;j++){ var nd=an[j]; if(nd.nodeType!==1)continue;
+          if(nd.tagName==='DETAILS'&&!vistos.has(nd)){ vistos.add(nd); L.push(nd); }
+          if(nd.firstElementChild){ var q=nd.getElementsByTagName('details'); for(var x=0;x<q.length;x++){ if(!vistos.has(q[x])){ vistos.add(q[x]); L.push(q[x]); } } }
+        } }
+      try{ restaurar(L.filter(function(d){return d.isConnected;})); }catch(e){}
+    }).observe(document.body,{childList:true,subtree:true});
+  }
+  if(document.body)arrancar(); else document.addEventListener('DOMContentLoaded',arrancar);
+  window.__kitAbiertosEstado=function(){ return {n:N,claves:Object.keys(M)}; };   /* para las pruebas */
+})();
+
 /* LA MARCA DEL PROVEEDOR (19/10/2026, migracion 075). El ERP guarda el proveedor
    como texto («Bernardo Pisano»); la App de Proveedores tiene la marca. provMarca(t)
    devuelve la marca si ese texto tiene alias, y si no el mismo texto: sin alias
@@ -20350,6 +20461,55 @@ function _pedPalancaYa(){ return _palancaYa('pedidosPg'); }
 /* EL TAKEAWAY (305, 29/10/2026): el pedido que el cliente pasa a buscar. La tienda escribe «Horario Cliente» =
    «Takeaway · horario a coordinar» y la lectura de pedidos lo manda en `hc` (solo si hay). */
 function _esTakeaway(p){ return !!(p&&/^\s*takeaway/i.test(String(p.hc||''))); }
+/* LA FRANJA DEL PEDIDO, A LA VISTA (W2, 29/11/2026). Tadeo, 28/11: «aclarar del lado interno […] si un pedido es para el
+   mediodía o para horario de delivery (19 a 21hs)». Un solo lugar para Ruta, Armado, Inicio › Falta entregar y la ficha.
+   De dónde sale, en orden:
+     1. `hc` = «Horario Cliente» (`customer_schedule`): la franja que vio el cliente en la tienda.
+     2. Sin `hc` (cargado en el ERP): la más común entre los pedidos del MISMO día, canal y zona que sí la traen. Así un
+        fin de semana largo (domingo 17 a 19) vale también para el que se cargó a mano.
+     3. Si tampoco: la semana de Estancias, el mismo cuadro que la tienda (`ZONAS.estancias.horarios`) y que la base
+        (`_horario_del_dia`, 906). Lunes 18 a 19, miércoles, viernes y sábado 19 a 21, domingo 11 a 13.
+   `delivery_time` NO sirve: es la hora en que se ENTREGÓ (20:38, 01:31). Takeaway, «a coordinar» y «durante el día»
+   no tienen franja: no sale chip. */
+var _FR_SEM_EST=['11 a 13 hs','18 a 19 hs','','19 a 21 hs','','19 a 21 hs','19 a 21 hs'];   /* getDay(): domingo primero */
+function _franjaRango(t){
+  var s=String(t||''); if(/takeaway|coordinar|durante/i.test(s))return null;
+  var m=/(\d{1,2})(?:[:.]\d{2})?\s*(?:a|-|–)\s*(\d{1,2})(?:[:.]\d{2})?\s*h/i.exec(s); if(!m)return null;
+  var a=+m[1],b=+m[2]; return (a>=6&&a<24&&b>a&&b<=24)?{a:a,b:b}:null;
+}
+function _franjaZona(h,b){ return String(h||'')+'|'+(/^\s*estancias del/i.test(String(b||''))?'E':''); }
+/* idx: lo que traen los otros pedidos. lista = cualquier arreglo; leer(x) → {h,b,fe,hc}. */
+function _franjaIndice(lista,leer){
+  var c={},idx={};
+  (lista||[]).forEach(function(x){ var o=leer(x); if(!o||!o.fe)return; var r=_franjaRango(o.hc); if(!r)return;
+    var k=_franjaZona(o.h,o.b)+'|'+String(o.fe).slice(0,10), t=r.a+'|'+r.b; (c[k]||(c[k]={}))[t]=(c[k][t]||0)+1; });
+  Object.keys(c).forEach(function(k){ var best='',n=0; Object.keys(c[k]).forEach(function(t){ if(c[k][t]>n){n=c[k][t];best=t;} });
+    var p=best.split('|'); idx[k]={a:+p[0],b:+p[1]}; });
+  return idx;
+}
+function _franjaDe(o,idx){
+  if(!o)return null;
+  var hc=String(o.hc||''); if(/takeaway|coordinar|durante/i.test(hc))return null;
+  var r=_franjaRango(hc), de='cliente', fe=String(o.fe||'').slice(0,10);
+  if(!r&&idx&&fe){ r=idx[_franjaZona(o.h,o.b)+'|'+fe]||null; de='dia'; }
+  if(!r&&o.h==='Home'&&/^\s*estancias del/i.test(String(o.b||''))&&/^\d{4}-\d{2}-\d{2}$/.test(fe)){
+    r=_franjaRango(_FR_SEM_EST[new Date(fe+'T12:00:00').getDay()]); de='semana'; }
+  if(!r)return null;
+  return {a:r.a,b:r.b,medio:r.a<15,t:r.a<15?'Mediodía':(r.a+'–'+r.b),rango:r.a+' a '+r.b+' h',de:de};
+}
+/* La de un pedido del panel (D.pedidos: h, bar, dee, hc). El índice se rehace solo cuando cambia la lista. */
+var _frIdxP={ref:null,n:-1,idx:null};
+function _franjaPed(p){
+  if(!p)return null;
+  var L=(typeof D!=='undefined'&&D&&D.pedidos)||[];
+  if(_frIdxP.ref!==L||_frIdxP.n!==L.length){ _frIdxP={ref:L,n:L.length,idx:_franjaIndice(L,function(x){ return x&&!x.hist?{h:x.h,b:x.bar||x.br,fe:x.dee,hc:x.hc}:null; })}; }
+  return _franjaDe({h:p.h,b:p.bar||p.br,fe:p.dee,hc:p.hc},_frIdxP.idx);
+}
+function _franjaChip(f){
+  if(!f)return '';
+  var tt=(f.de==='cliente'?'La franja que eligió el cliente: ':'La franja de ese día: ')+f.rango;
+  return '<span class="tg fr-chip'+(f.medio?' medio':'')+'" title="'+tt+'">'+f.t+'</span>';
+}
 function _fotoConf(estado,screen){
   var m=0;
   (estado||[]).forEach(function(e){
@@ -29504,42 +29664,10 @@ function _rtClientesDe(desde,hasta){
   out.nuevos.sort(ord);out.recompra.sort(ord);out.react.sort(ord);
   return out;
 }
-/* ══ LO QUE ABRISTE QUEDA ABIERTO (9/11/2026) ═══════════════════════════════
-   Tadeo: «cuando toco ver los reactivados se me cierra el desplegable solo… un software profesional no hace eso de que
-   estás viendo un dato y ¡pum!, se te va». Las pantallas se repintan solas cuando llega un dato nuevo (el en vivo, el
-   refresco) y un `<details>` recién dibujado nace cerrado. Esto lo arregla para TODO el ERP, sin tocar pantalla por
-   pantalla: cuando una persona abre o cierra un desplegable, se anota; cuando ese desplegable se vuelve a dibujar, se
-   deja como lo dejó ella. La clave es su id, o su clase + el texto del título sin números (que cambian: «Hoy corregiste 2»).
-   Lo que nadie tocó sigue con su estado de siempre. */
-var _DET_AB={}, _DET_N=0;
-function _detClave(d){
-  if(d.id)return '#'+d.id;
-  var sm=d.querySelector('summary');
-  var t=sm?sm.textContent.replace(/[0-9.,$%]+/g,'').replace(/\s+/g,' ').trim().slice(0,60):'';
-  return String(d.className||'')+'|'+t;
-}
-(function(){
-  try{
-    document.addEventListener('click',function(ev){
-      var sm=ev.target&&ev.target.closest&&ev.target.closest('summary'); if(!sm)return;
-      var d=sm.parentElement; if(!d||d.tagName!=='DETAILS')return;
-      setTimeout(function(){ _DET_AB[_detClave(d)]=d.open; _DET_N++; },0);
-    },true);
-    if(typeof MutationObserver!=='function')return;
-    new MutationObserver(function(ms){
-      if(!_DET_N)return;
-      for(var i=0;i<ms.length;i++){
-        var ad=ms[i].addedNodes;
-        for(var j=0;j<ad.length;j++){
-          var n=ad[j]; if(n.nodeType!==1)continue;
-          var l=(n.tagName==='DETAILS')?[n]:[];
-          if(n.querySelectorAll){ var q=n.querySelectorAll('details'); for(var z=0;z<q.length;z++)l.push(q[z]); }
-          l.forEach(function(d){ var k=_detClave(d); if(Object.prototype.hasOwnProperty.call(_DET_AB,k)&&d.open!==_DET_AB[k])d.open=_DET_AB[k]; });
-        }
-      }
-    }).observe(document.documentElement,{childList:true,subtree:true});
-  }catch(e){}
-})();
+/* (9/11/2026) LO QUE ABRISTE QUEDA ABIERTO vivió acá hasta el 29/11. Su clave (clase + título sin números) era gruesa:
+   abrir un «Otras opciones» abría los de TODAS las tarjetas, cerrar uno los cerraba a todos, y un título que pasa por
+   1 o por 0 («1 pedido» → «2 pedidos», «nada esperando») cambiaba de clave y volvía cerrado. La reemplazó «UN REPINTADO
+   NUNCA CIERRA LO QUE EL USUARIO ABRIÓ» (W1), al lado de traer(). */
 /* La tarjeta de clientes del período (Inicio) no es un <details>: qué lista está abierta va en una variable. */
 var RT_CL_AB='';
 function _rtClientesHTML(cl){
@@ -29670,7 +29798,9 @@ function _rtDiaDetHTML(s){
     if(pend)est=x.cob>=x.f?'<em class="ok">ya cobrado</em>':(x.cob>0?'<em>$'+f$(x.cob)+' cobrado</em>':'');
     else if(!x.red)est=x.cob>=x.f?'<em class="ok">cobrado</em>':'<em class="mal">sin cobrar'+(x.cob>0?' $'+f$(x.f-x.cob):'')+'</em>';
     var nums=x.peds.length>1?' · '+x.peds.map(function(p){return '<button type="button" class="rt-dd-n" onclick="event.stopPropagation();'+abre(p)+'">#'+_rtEsc(p.n)+'</button>';}).join(pend?' + ':' '):(x.peds.length?' · #'+_rtEsc(x.peds[0].n):'');
-    var sub=_rtEsc(x.canal)+(x.he?' · '+_rtEsc(x.he)+' h':'')+(x.n>1?' · '+x.n+' entregas':(x.peds.length>1&&!pend?' · '+x.peds.length+' pedidos en un viaje':''))+nums;
+    /* (W2, 29/11/2026) Lo que falta entregar dice para cuándo: «Mediodía» o «19–21». */
+    var _frR=(pend&&!x.red&&x.peds.length)?_franjaChip(_franjaPed(x.peds[0])):'';
+    var sub=(_frR?_frR+' ':'')+_rtEsc(x.canal)+(x.he?' · '+_rtEsc(x.he)+' h':'')+(x.n>1?' · '+x.n+' entregas':(x.peds.length>1&&!pend?' · '+x.peds.length+' pedidos en un viaje':''))+nums;
     var can=x.peds.length&&x.peds[0].n!=null&&x.peds[0].n!=='';
     return '<div class="rt-dd-f'+(can?' rt-dd-ok':'')+'"'+(can?' role="button" tabindex="0" onclick="'+abre(x.peds[0])+'" onkeydown="if(event.key===\'Enter\')this.click()"':'')+'>'
       +'<span class="rt-dd-o'+(pend?' pend':'')+'">'+(pend?'·':i)+'</span>'
@@ -29699,7 +29829,9 @@ function _rtDiaDetHTML(s){
        debería tomarlo como 1 VENTA»). Agrupa con la misma clave que lo entregado de arriba. */
     var GF={}, oF=[];
     falta.forEach(function(p){var k=p.h==='Red'?'R|'+_redVentaKey(p,s):'V|'+_ventaKey(p);if(!GF[k]){GF[k]={peds:[],red:p.h==='Red'};oF.push(k);}GF[k].peds.push(p);});
-    var fl=oF.map(function(k){var x=fila(GF[k].peds,GF[k].red);x.he='';return x;}).sort(function(a,b){return b.f-a.f;});
+    /* (W2) Lo del mediodía va primero: es lo que sale antes. */
+    var _frA=function(x){ var f=(!x.red&&x.peds.length)?_franjaPed(x.peds[0]):null; return f&&f.medio?0:1; };
+    var fl=oF.map(function(k){var x=fila(GF[k].peds,GF[k].red);x.he='';return x;}).sort(function(a,b){return (_frA(a)-_frA(b))||(b.f-a.f);});
     var ft=fl.reduce(function(a,x){return a+x.f;},0), fp=falta.length;
     h+='<div class="rt-dd-t rt-dd-fa'+(pas?' pas':'')+'">'+(pas?'Quedó sin marcar entregado':(s===hoyIso?'Falta entregar hoy':'Para entregar'))
       +' · '+fl.length+(fl.length===1?' entrega':' entregas')+(fp!==fl.length?' · '+fp+' pedidos':'')+' · $'+f$(ft)+'</div>'
@@ -31454,7 +31586,8 @@ function rPedidos(opts){
     if(_esTakeaway(p))html+='<div style="font-size:11px;color:var(--o,#c2410c);font-weight:800;margin-top:3px">'+String(p.hc).replace(/</g,'&lt;')+'</div>';
     else{
       /* (20/11/2026) La franja que vio el cliente al pedir (fin de semana largo: domingo 17 a 19, lunes 11 a 13). */
-      var _fr=String(p.hc||'').trim(); if(_fr&&!/coordinar/i.test(_fr))html+='<div style="font-size:11px;color:var(--bl);font-weight:700;margin-top:3px">Franja: '+_fr.replace(/</g,'&lt;')+'</div>';
+      /* (W2) Desde el 29/11 con chip, y también para el cargado en el ERP (la franja de ese día). */
+      var _frF=_franjaPed(p); if(_frF)html+='<div class="pc-franja" style="margin-top:4px;font-size:11px;color:var(--bl)">'+_franjaChip(_frF)+' <span>'+_frF.rango+(_frF.de==='cliente'?'':' · la de ese día')+'</span></div>';
       if(p.br)html+='<div style="font-size:11px;color:var(--bl);margin-top:3px">'+p.br+'</div>';
     }
     html+='<div class="pc-tags">';
@@ -51775,7 +51908,9 @@ if('serviceWorker' in navigator){
     }
     _ordAbierto=p;
     var head=document.getElementById('ordHeadId');
-    if(head)head.textContent=p.n+'  ·  '+p.h;
+    if(head){ head.textContent=p.n+'  ·  '+p.h;
+      /* (W2, 29/11/2026) La franja a la vista en la ficha: «Mediodía» o «19–21». */
+      try{ var _frH=_franjaPed(p); if(_frH)head.insertAdjacentHTML('beforeend',' '+_franjaChip(_frH)); }catch(eFr){} }
     var body=document.getElementById('ordBody');
     /* (19/11/2026, Tadeo: «al cambiar cosas de un pedido se mueve inmediatamente para arriba») Si es la MISMA ficha que ya
        está abierta (un repintado después de +/−, sacar, agregar, gusto u origen), el scroll queda donde estaba. Abrir
@@ -67747,6 +67882,10 @@ html:not(#_e1):not(#_e2):not(#_e3) :is(.tg,.va-chip,.eq-ritmo,.jg-tag,.jg-chip,.
   display:inline-flex;align-items:center;min-height:20px;padding:0 8px;border-radius:4px;
   font-size:11px;font-weight:600;line-height:1.2;letter-spacing:0;text-transform:none;white-space:nowrap;
 }
+/* (W2, 29/11/2026) La franja del pedido (`_franjaChip`): la noche en azul pizarra, el mediodía en ámbar para que se
+   distinga de un vistazo. Mismo chip que .tg; sin emojis. */
+html:not(#_e1):not(#_e2):not(#_e3) .tg.fr-chip{background:#E7EDF5;color:#2C4A6E;vertical-align:middle;flex:none}
+html:not(#_e1):not(#_e2):not(#_e3) .tg.fr-chip.medio{background:#FDEFC8;color:#7A4E00}
 
 /* ══ KIT, bloque 2 (12/11/2026) ══════════════════════════════════════════════
    SEGMENTADO (elegir UNA vista: Todos / Home / Pilar…). Antes: tres dibujos (Pedidos de 28 px y radio 9; Caja, una

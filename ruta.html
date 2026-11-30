@@ -3591,6 +3591,12 @@ function getSorted(){
   });
   // Orden base: zona (geográfico, minimiza zigzag) o hora (FIFO por hora pedido)
   var clientes=(rutaOrdenModo==='hora')?sortByHora(_filtrados):sortByZona(_filtrados);
+  /* (W2, 29/11/2026) Si el día tiene pedidos de las dos franjas, primero los del MEDIODÍA (salen antes). Estable: adentro
+     de cada franja queda el orden de zona u hora. El orden manual (↑↓) sigue mandando por encima. */
+  var _frM=clientes.map(function(e){ var f=esHoy(e)?_rutFranja(e):null; return f&&f.medio?0:1; });
+  if(_frM.indexOf(0)>=0&&_frM.indexOf(1)>=0){
+    clientes=clientes.map(function(e,i){return {e:e,k:_frM[i],i:i};}).sort(function(a,b){return (a.k-b.k)||(a.i-b.i);}).map(function(x){return x.e;});
+  }
   // Aplicar orden manual (botones ↑↓🔝 en vista "Ordenar"). Los pedidos con prioridad
   // asignada van primero, ordenados por valor (menor=arriba). Los sin prioridad
   // mantienen el orden geográfico relativo.
@@ -4954,6 +4960,7 @@ function _renderArmadoCardCombo(cli,pedidos){
     +'<div class="armado-check">'+(allDone?'<svg class="ic-ok" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>':'')+'</div>'
     +'<span class="armado-name">'+cli
     +'<span class="armado-saldo" data-cliente="'+cliEsc+'" style="display:none"></span>'
+    +(function(){ var c=isRed?'':_rutFranjaChip(pedidos[0]); return c?' '+c:''; })()   /* (W2) la franja de la bolsa */
     +'</span>'
     +'</div>'
     +'<div class="armado-prods" onclick="toggleArmadoMasivo(\''+keysList+'\')">'+prodText(prodsToShow,true,pedidos.reduce(function(a,p){return a.concat(p.pz||[]);},[]))+ocTag+_rutWTag(pedidos)+'</div>'
@@ -5292,6 +5299,7 @@ function _renderArmadoCard(e){
   var ocTag=(depItems.length>0 && ocSum>0)?_ocLineas(ocItems,[e]):'';
   var _cb=_armCambioHtml([e]);   /* (630) cambió después de armado */
   var _armPzCuadro=_armPzHtml(e);
+  var _frC=isRed?'':_rutFranjaChip(e);   /* (W2) la franja de la bolsa */
   return '<div class="armado-card'+(isDone?' done':'')+(_cb?' cambio':'')+(isRed?' red':'')+'">'
     +(loteStr?'<div class="armado-lote">'+loteStr+'</div>':'')
     +cancelBtn
@@ -5299,7 +5307,7 @@ function _renderArmadoCard(e){
     +'<div class="armado-check">'+(isDone?'<svg class="ic-ok" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>':'')+'</div>'
     +'<span class="armado-name"><span class="ord-link" onclick="event.stopPropagation();_openOrdInPanel(\''+e.h+'\',\''+e.id+'\')" title="Ver detalle">'+e.c+'</span>'
     +'<span class="armado-saldo" data-cliente="'+(e.c||'').replace(/"/g,'&quot;')+'" style="display:none"></span>'
-    +retiraTag+'</span>'
+    +retiraTag+(_frC?' '+_frC:'')+'</span>'
     +'</div>'
     +'<div class="armado-prods" onclick="toggleArmado(\''+key+'\')">'+prodText(prodsToShow,true,_pzDe(e),!!_armPzCuadro)+ocTag+_rutWTag([e])+'</div>'
     +_armPzCuadro   /* (739) las piezas: «Sacá la de X kg» y Confirmar */
@@ -7221,6 +7229,16 @@ function _rtcTakeaway(e){ return !!(e&&/^\s*takeaway/i.test(String(e.hc||''))); 
 /* (20/11/2026) La franja que vio el cliente al pedir (la tienda la guarda en el pedido): el fin de semana largo el domingo es
    de 17 a 19 y el lunes de 11 a 13, y el repartidor tiene que verlo. Sin franja (pedido cargado en el ERP), nada. */
 function _rtcFranja(e){ var h=String((e&&e.hc)||'').trim(); return (!h||_rtcTakeaway(e)||/coordinar/i.test(h))?'':h; }
+/* (W2, 29/11/2026) La franja como chip («Mediodía» / «19–21»), con el helper del panel (`_franjaDe`): también para el
+   pedido cargado en el ERP, que no trae `hc` (la franja de ese día). Abierta suelta (?standalone=1) no hay chip. */
+var _rutFrIdx={ref:null,n:-1,idx:null};
+function _rutFranja(e){
+  if(!e||typeof _franjaDe!=='function'||_rtcTakeaway(e)||e._depAgg||e._redAgg||e.h==='Red')return null;
+  var L=(typeof entregas!=='undefined'&&entregas)||[];
+  if(_rutFrIdx.ref!==L||_rutFrIdx.n!==L.length)_rutFrIdx={ref:L,n:L.length,idx:_franjaIndice(L,function(x){ return x?{h:x.h,b:x.b,fe:x.fe,hc:x.hc}:null; })};
+  return _franjaDe({h:e.h,b:e.b,fe:e.fe,hc:e.hc},_rutFrIdx.idx);
+}
+function _rutFranjaChip(e){ try{ return typeof _franjaChip==='function'?_franjaChip(_rutFranja(e)):''; }catch(x){ return ''; } }
 function _rtcZonaLbl(e){
   if(_rtcTakeaway(e))return String(e.hc);
   var _fr=_rtcFranja(e); if(_fr)return _rtcZonaLbl0(e)+' · '+_fr;
@@ -7616,7 +7634,7 @@ function rutRenderRuta(){
     h+='<div class="rtc-atr"><b>Atrasado:</b> era para el '+_rtcEsc(lf)+'. Si ya se lo entregaste, marcalo abajo.</div>';
   }
   h+='<section class="rtc-dest '+canal+'">'
-    +'<div class="rtc-dest-top"><span class="rtc-zona">'+_rtcEsc(_rtcZonaLbl(e))+'</span><span class="rtc-canal">'+_rtcEsc(e.h)+' '+ids+'</span></div>'
+    +'<div class="rtc-dest-top"><span class="rtc-zona">'+(function(){ var c=_rutFranjaChip(e); return c?c+' '+_rtcEsc(_rtcZonaLbl0(e)):_rtcEsc(_rtcZonaLbl(e)); })()+'</span><span class="rtc-canal">'+_rtcEsc(e.h)+' '+ids+'</span></div>'
     +_rtcDestino(e);
   /* (668) La entrega va a la dirección del primero; si las del grupo difieren, se dice. */
   if(e._combo){ var _dirs={}; e._pedidos.forEach(function(p){ var d=String(p.dir||p.l||'').trim().toLowerCase(); if(d)_dirs[d]=1; });
