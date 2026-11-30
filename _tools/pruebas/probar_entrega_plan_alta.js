@@ -31,7 +31,12 @@ const INIT = `try{localStorage.setItem('maleu_ensayo','1');localStorage.removeIt
     const E = await rpc('robot_entidades_pantalla', {});
     await pg.evaluate(() => go('ruta'));
     await pg.waitForFunction(() => typeof switchTab === 'function' && typeof npEntPintar === 'function', null, { timeout: 60000 });
-    await pg.evaluate(() => switchTab('nuevo')); await T(3000);
+    /* (Organizador 14:05) EL CAMINO DE UN USUARIO: tocar «+ PEDIDO» como primera acción, sin llamar a nada a mano. */
+    const tb = await pg.evaluate(() => { const e = [].filter.call(document.querySelectorAll('.tab[data-tab="nuevo"]'), (x) => x.getBoundingClientRect().width > 0)[0]; if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    if (tb) await pg.touchscreen.tap(tb.x, tb.y); else await pg.evaluate(() => switchTab('nuevo'));
+    await T(3000);
+    const real = await pg.evaluate(() => ({ c: document.querySelectorAll('#npEntC .np-chip').length, q: document.querySelectorAll('#npEntQ .np-chip').length, act: [].map.call(document.querySelectorAll('#npEntC .np-chip.active,#npEntQ .np-chip.active'), (x) => x.textContent) }));
+    chk('tocar «+ PEDIDO» (sin nada antes): Cuándo y Quién tienen sus botones, con Noche y Repartidor', !!tb && real.c === 4 && real.q >= 3 && real.act.join() === 'Noche,Repartidor', Object.assign({ tab: !!tb }, real));
     await pg.evaluate((E) => {
       npSetZona('Home'); document.getElementById('npNombre').value = 'PRUEBA Robot'; document.getElementById('npTel').value = String(E.telefono || '');
       try { document.getElementById('npTel').dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
