@@ -20516,8 +20516,22 @@ function _franjaIndice(lista,leer){
     var p=best.split('|'); idx[k]={a:+p[0],b:+p[1]}; });
   return idx;
 }
+/* (953, 30/11/2026) CUÁNDO Y QUIÉN ENTREGA, A MANO. Tadeo: «el único que sabe la información real es el que recibió ese
+   mensaje». fm = noche | mediodia | tarde | otra (fmt = el texto: «13 h», «pasa a buscar»); fq = quién la lleva (un nombre
+   de Usuarios o «retira»). Lo manual gana sobre la franja de la tienda y sobre la deducida; sin nada, sigue la regla de W2. */
 function _franjaDe(o,idx){
   if(!o)return null;
+  if(o.fm||o.fq){
+    var b0=_franjaDe({h:o.h,b:o.b,fe:o.fe,hc:o.hc},idx), f=null, q=String(o.fq||'');
+    if(o.fm==='mediodia')f={a:11,b:15,medio:true,t:'Mediodía',rango:'mediodía'};
+    else if(o.fm==='tarde')f={a:15,b:18,medio:true,t:'Tarde',rango:'15 a 18 h'};
+    else if(o.fm==='otra'){ var tx=String(o.fmt||'').trim(); f={a:0,b:0,medio:true,t:tx||'Otra hora',rango:tx||'otra hora'}; }
+    else if(o.fm==='noche')f=(b0&&!b0.medio)?Object.assign({},b0):{a:19,b:21,medio:false,t:'Noche',rango:'noche'};
+    else f=b0?Object.assign({},b0):{a:0,b:0,medio:false,t:'',rango:''};
+    f.de='manual'; f.fm=o.fm||''; f.fq=q;
+    f.quien=q==='retira'?'Retira':(q?q.split(' ')[0]:'');
+    return f;
+  }
   var hc=String(o.hc||''); if(/takeaway|coordinar|durante/i.test(hc))return null;
   var r=_franjaRango(hc), de='cliente', fe=String(o.fe||'').slice(0,10);
   if(!r&&idx&&fe){ r=idx[_franjaZona(o.h,o.b)+'|'+fe]||null; de='dia'; }
@@ -20532,12 +20546,82 @@ function _franjaPed(p){
   if(!p)return null;
   var L=(typeof D!=='undefined'&&D&&D.pedidos)||[];
   if(_frIdxP.ref!==L||_frIdxP.n!==L.length){ _frIdxP={ref:L,n:L.length,idx:_franjaIndice(L,function(x){ return x&&!x.hist?{h:x.h,b:x.bar||x.br,fe:x.dee,hc:x.hc}:null; })}; }
-  return _franjaDe({h:p.h,b:p.bar||p.br,fe:p.dee,hc:p.hc},_frIdxP.idx);
+  if(p.es==='Entregado'||p.es==='Cancelado')return null;   /* (953) entregado = sin chip */
+  return _franjaDe({h:p.h,b:p.bar||p.br,fe:p.dee,hc:p.hc,fm:p.fm,fmt:p.fmt,fq:p.fq},_frIdxP.idx);
 }
-function _franjaChip(f){
+/* h y n: el chip se puede tocar y abre «Cuándo y quién entrega» (953). Sin ellos, es solo para mirar. */
+function _franjaChip(f,h,n){
   if(!f)return '';
-  var tt=(f.de==='cliente'?'La franja que eligió el cliente: ':'La franja de ese día: ')+f.rango;
-  return '<span class="tg fr-chip'+(f.medio?' medio':'')+'" title="'+tt+'">'+f.t+'</span>';
+  var tt=f.de==='manual'?'Elegido a mano'+(f.rango?': '+f.rango:'')+(f.quien?' · '+(f.fq==='retira'?'retira el cliente':'la lleva '+f.quien):'')
+        :(f.de==='cliente'?'La franja que eligió el cliente: ':'La franja de ese día: ')+f.rango;
+  var tx=_kEsc(f.t||'')+(f.quien?(f.t?' · ':'')+_kEsc(f.quien):'');
+  var tap=h&&n!=null&&n!==''&&h!=='Red';
+  return '<span class="tg fr-chip'+(f.medio?' medio':'')+(f.quien?' otro':'')+(tap?' tap':'')+'" title="'+_kEsc(tt)+(tap?' · tocá para cambiarlo':'')+'"'
+    +(tap?' role="button" tabindex="0" onclick="event.stopPropagation();entPlanAbrir(\''+String(h).replace(/[^\w]/g,'')+'\',\''+String(n).replace(/[^\w-]/g,'')+'\')"':'')
+    +'>'+tx+'</span>';
+}
+/* «Cuándo y quién entrega» (953): el cuadro que abren el chip y la ficha. La base decide (`pedido_entrega_plan_directo`):
+   un pedido entregado o cancelado no cambia; el nombre tiene que ser de los que reparten (los mismos de «Reparto del día»).
+   Los que miran el pedido en otra pantalla (Ruta, Armado) se enteran por _ENT_PLAN_HOOKS y repintan. */
+var _ENT_QUIENES=null, _ENT_PLAN_HOOKS=[], _ENT_PLAN_FUENTES=[];
+function _entPlanPed(h,n){
+  var p=((typeof D!=='undefined'&&D&&D.pedidos)||[]).filter(function(x){ return x&&!x.hist&&x.h===h&&String(x.n)===String(n); })[0];
+  if(p)return {h:h,n:n,c:p.c,es:p.es,fm:p.fm,fmt:p.fmt,fq:p.fq,f:_franjaPed(p)};
+  for(var i=0;i<_ENT_PLAN_FUENTES.length;i++){ try{ var e=_ENT_PLAN_FUENTES[i](h,n); if(e)return e; }catch(x){} }   /* Ruta: su lista */
+  return null;
+}
+function entPlanAbrir(h,n){
+  var p=_entPlanPed(h,n);
+  if(!p){ toast('Ese pedido todavía no llegó: probá en unos segundos'); return; }
+  if(p.es==='Entregado'||p.es==='Cancelado'){ toast('Ya está '+String(p.es).toLowerCase()+': no cambia'); return; }
+  var c0=p.fm||((p.f&&p.f.medio)?'mediodia':'noche'), q0=p.fq||'';
+  window.__entPlan={h:h,n:String(n),c:c0,t:p.fmt||'',q:q0};
+  var o=document.getElementById('entFechaOv'); if(!o){o=document.createElement('div');o.id='entFechaOv';document.body.appendChild(o);}
+  o.className='ent-ov';
+  o.innerHTML='<div class="ent-box ent-plan" role="dialog" aria-label="Cuándo y quién entrega"><div class="ent-h"><b>Cuándo y quién entrega</b></div>'
+    +'<p class="ent-nota">'+_kEsc(p.c||'')+' · '+_kEsc(h)+' #'+_kEsc(n)+'</p>'
+    +'<div class="ent-plan-l">Cuándo</div><div class="ent-plan-ops" id="entPlanC"></div>'
+    +'<input id="entPlanT" class="np-input" maxlength="40" autocomplete="off" placeholder="«13 h», «pasa a buscar»" style="display:none;width:100%;min-height:44px;font-size:16px;margin-top:6px" oninput="window.__entPlan.t=this.value">'
+    +'<div class="ent-plan-l">Quién lo entrega</div><div class="ent-plan-ops" id="entPlanQ"><span class="ent-nota">cargando…</span></div>'
+    +'<div style="display:flex;gap:8px;margin-top:14px"><button type="button" id="entPlanOk" class="aj-btn" style="flex:1;min-height:44px" onclick="_entPlanGuardar()">Guardar</button>'
+    +'<button type="button" class="aj-btn ghost" style="flex:1;min-height:44px" onclick="document.getElementById(\'entFechaOv\').remove()">Cancelar</button></div></div>';
+  _entPlanPintar();
+  if(_ENT_QUIENES===null&&typeof _baseRpc==='function'){
+    _ENT_QUIENES=[];
+    _baseRpc('entrega_quienes_pantalla',{}).then(function(r){ _ENT_QUIENES=(r&&r.quienes)||[]; _entPlanPintar(); })
+      .catch(function(){ _ENT_QUIENES=null; var b=document.getElementById('entPlanQ'); if(b)b.innerHTML='<span class="ent-nota">No pude traer los nombres: probá de nuevo.</span>'; });
+  }
+}
+function _entPlanPintar(){
+  var s=window.__entPlan; if(!s)return;
+  var bc=document.getElementById('entPlanC'), bq=document.getElementById('entPlanQ'), t=document.getElementById('entPlanT');
+  if(bc)bc.innerHTML=[['noche','Noche'],['mediodia','Mediodía'],['tarde','Tarde (15 a 18)'],['otra','Otra hora / retira']].map(function(x){
+    return '<button type="button" class="aj-pill'+(s.c===x[0]?' on':'')+'" aria-pressed="'+(s.c===x[0])+'" onclick="window.__entPlan.c=\''+x[0]+'\';_entPlanPintar()">'+x[1]+'</button>'; }).join('');
+  if(t){ t.style.display=s.c==='otra'?'':'none'; if(t.value!==s.t)t.value=s.t; }
+  if(bq&&_ENT_QUIENES&&_ENT_QUIENES.length){
+    var L=[['','Repartidor']].concat(_ENT_QUIENES.map(function(n){ return [n,String(n).split(' ')[0]]; })).concat([['retira','Retira el cliente']]);
+    if(s.q&&!L.some(function(x){ return x[0]===s.q; }))L.splice(1,0,[s.q,String(s.q).split(' ')[0]]);
+    bq.innerHTML=L.map(function(x,i){ return '<button type="button" class="aj-pill'+(s.q===x[0]?' on':'')+'" aria-pressed="'+(s.q===x[0])+'" data-i="'+i+'" onclick="window.__entPlan.q=this.getAttribute(\'data-q\');_entPlanPintar()" data-q="'+_kEsc(x[0])+'">'+_kEsc(x[1])+'</button>'; }).join('');
+  }
+}
+function _entPlanGuardar(){
+  var s=window.__entPlan; if(!s)return;
+  if(s.c==='otra'&&!String(s.t||'').trim()){ toast('Escribí la hora o «pasa a buscar»'); return; }
+  var b=document.getElementById('entPlanOk'); if(b){b.disabled=true;b.textContent='Guardando…';}
+  _baseRpc('pedido_entrega_plan_directo',{p:{hoja:s.h,id:s.n,cuando:s.c,cuandoTxt:s.c==='otra'?String(s.t).trim():'',quien:s.q,clientOpId:_pfId()}}).then(function(r){
+    if(!r||r.ok===false)throw new Error((r&&(r.err||r.error))||'error');
+    var ov=document.getElementById('entFechaOv'); if(ov)ov.remove();
+    var v={fm:r.fm||undefined,fmt:r.fmt||undefined,fq:r.fq||undefined};
+    try{ _patchPedidoLocal(s.h,s.n,v); }catch(e){}
+    ((typeof D!=='undefined'&&D&&D.pedidos)||[]).forEach(function(x){ if(x&&x.h===s.h&&String(x.n)===s.n){ ['fm','fmt','fq'].forEach(function(k){ if(v[k])x[k]=v[k]; else delete x[k]; }); } });
+    _ENT_PLAN_HOOKS.forEach(function(fn){ try{ fn(s.h,s.n,v); }catch(e){} });
+    var f=_franjaDe({fm:v.fm,fmt:v.fmt,fq:v.fq});
+    toast(r.igual?'Ya estaba así':'Listo: '+[f&&f.t,f&&f.fq==='retira'?'retira el cliente':(f&&f.quien?'la lleva '+f.quien:'la lleva el repartidor')].filter(Boolean).join(' · '),6000);
+    /* la ficha abierta de ese pedido se vuelve a pintar (window._ordAbierto = [hoja, n, r]) */
+    try{ var oa=window._ordAbierto, dr=document.getElementById('ordDrawer');
+      if(oa&&oa[0]===s.h&&String(oa[1])===s.n&&dr&&dr.classList.contains('open')&&typeof window.openOrdDetail==='function')window.openOrdDetail(oa[0],oa[1],oa[2]); }catch(e){}
+    try{ if(typeof _recargarPedidos==='function')_recargarPedidos(); }catch(e){}
+  }).catch(function(e){ if(b){b.disabled=false;b.textContent='Guardar';} toast('No se cambió: '+((e&&e.message)||'error'),8000); });
 }
 function _fotoConf(estado,screen){
   var m=0;
@@ -29885,7 +29969,7 @@ function _rtDiaDetHTML(s){
     else if(!x.red)est=x.cob>=x.f?'<em class="ok">cobrado</em>':'<em class="mal">sin cobrar'+(x.cob>0?' $'+f$(x.f-x.cob):'')+'</em>';
     var nums=x.peds.length>1?' · '+x.peds.map(function(p){return '<button type="button" class="rt-dd-n" onclick="event.stopPropagation();'+abre(p)+'">#'+_rtEsc(p.n)+'</button>';}).join(pend?' + ':' '):(x.peds.length?' · #'+_rtEsc(x.peds[0].n):'');
     /* (W2, 29/11/2026) Lo que falta entregar dice para cuándo: «Mediodía» o «19–21». */
-    var _frR=(pend&&!x.red&&x.peds.length)?_franjaChip(_franjaPed(x.peds[0])):'';
+    var _frR=(pend&&!x.red&&x.peds.length)?_franjaChip(_franjaPed(x.peds[0]),x.peds[0].h,x.peds[0].n):'';   /* (953) tocarla la cambia */
     var sub=(_frR?_frR+' ':'')+_rtEsc(x.canal)+(x.he?' · '+_rtEsc(x.he)+' h':'')+(x.n>1?' · '+x.n+' entregas':(x.peds.length>1&&!pend?' · '+x.peds.length+' pedidos en un viaje':''))+nums;
     var can=x.peds.length&&x.peds[0].n!=null&&x.peds[0].n!=='';
     return '<div class="rt-dd-f'+(can?' rt-dd-ok':'')+'"'+(can?' role="button" tabindex="0" onclick="'+abre(x.peds[0])+'" onkeydown="if(event.key===\'Enter\')this.click()"':'')+'>'
@@ -31675,7 +31759,7 @@ function rPedidos(opts){
     else{
       /* (20/11/2026) La franja que vio el cliente al pedir (fin de semana largo: domingo 17 a 19, lunes 11 a 13). */
       /* (W2) Desde el 29/11 con chip, y también para el cargado en el ERP (la franja de ese día). */
-      var _frF=_franjaPed(p); if(_frF)html+='<div class="pc-franja" style="margin-top:4px;font-size:11px;color:var(--bl)">'+_franjaChip(_frF)+' <span>'+_frF.rango+(_frF.de==='cliente'?'':' · la de ese día')+'</span></div>';
+      var _frF=_franjaPed(p); if(_frF)html+='<div class="pc-franja" style="margin-top:4px;font-size:11px;color:var(--bl)">'+_franjaChip(_frF,p.h,p.n)+' <span>'+_kEsc(_frF.rango||'')+(_frF.de==='cliente'||_frF.de==='manual'?'':' · la de ese día')+'</span></div>';
       if(p.br)html+='<div style="font-size:11px;color:var(--bl);margin-top:3px">'+p.br+'</div>';
     }
     html+='<div class="pc-tags">';
@@ -51296,7 +51380,10 @@ if('serviceWorker' in navigator){
     var head=document.getElementById('ordHeadId');
     if(head){ head.textContent=p.n+'  ·  '+p.h;
       /* (W2, 29/11/2026) La franja a la vista en la ficha: «Mediodía» o «19–21». */
-      try{ var _frH=_franjaPed(p); if(_frH)head.insertAdjacentHTML('beforeend',' '+_franjaChip(_frH)); }catch(eFr){} }
+      /* (953) Tocarla abre «Cuándo y quién entrega»; sin franja y sin entregar, «¿Cuándo?» para elegirla. */
+      try{ var _frH=_franjaPed(p), _frE=p.h!=='Red'&&p.es!=='Entregado'&&p.es!=='Cancelado';
+        if(_frH)head.insertAdjacentHTML('beforeend',' '+_franjaChip(_frH,_frE?p.h:'',p.n));
+        else if(_frE)head.insertAdjacentHTML('beforeend',' '+_franjaChip({t:'¿Cuándo?',rango:'sin elegir',de:'manual'},p.h,p.n)); }catch(eFr){} }
     var body=document.getElementById('ordBody');
     /* (19/11/2026, Tadeo: «al cambiar cosas de un pedido se mueve inmediatamente para arriba») Si es la MISMA ficha que ya
        está abierta (un repintado después de +/−, sacar, agregar, gusto u origen), el scroll queda donde estaba. Abrir
@@ -67283,6 +67370,13 @@ html:not(#_e1):not(#_e2):not(#_e3) :is(.tg,.va-chip,.eq-ritmo,.jg-tag,.jg-chip,.
    distinga de un vistazo. Mismo chip que .tg; sin emojis. */
 html:not(#_e1):not(#_e2):not(#_e3) .tg.fr-chip{background:#E7EDF5;color:#2C4A6E;vertical-align:middle;flex:none}
 html:not(#_e1):not(#_e2):not(#_e3) .tg.fr-chip.medio{background:#FDEFC8;color:#7A4E00}
+/* (953) lo lleva otra persona: borde marcado; tocable: el cursor y un área de toque decente sin agrandar el chip */
+html:not(#_e1):not(#_e2):not(#_e3) .tg.fr-chip.otro{box-shadow:inset 0 0 0 1.5px currentColor;font-weight:700}
+html:not(#_e1):not(#_e2):not(#_e3) .tg.fr-chip.tap{cursor:pointer;position:relative}
+html:not(#_e1):not(#_e2):not(#_e3) .tg.fr-chip.tap::after{content:'';position:absolute;inset:-10px -4px}
+.ent-plan-l{font-size:12px;font-weight:600;color:var(--bl);text-transform:uppercase;letter-spacing:.3px;margin:12px 0 6px}
+.ent-plan-ops{display:flex;flex-wrap:wrap;gap:6px}
+.ent-plan-ops .aj-pill{min-height:40px;padding:8px 12px;font-size:14px;border:1px solid var(--bd,#ddd);border-radius:999px;background:#fff;color:inherit}
 
 /* ══ KIT, bloque 2 (12/11/2026) ══════════════════════════════════════════════
    SEGMENTADO (elegir UNA vista: Todos / Home / Pilar…). Antes: tres dibujos (Pedidos de 28 px y radio 9; Caja, una
