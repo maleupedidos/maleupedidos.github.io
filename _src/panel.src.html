@@ -6642,6 +6642,35 @@ div.rb-esq .rb-n{color:#bbb}
       <button type="button" class="cj-cancel" onclick="cerrarEntre()">Cancelar</button>
       <button type="button" class="btn-submit" id="ecBtn" onclick="guardarEntre()" style="flex:2" disabled>Mover</button>
     </div>
+    <button type="button" class="cj-ct-ver" style="margin-top:10px" onclick="cerrarEntre();usdAbrir('comprar')">¿Comprar o vender dólares? →</button>
+  </div>
+  <!-- (961) La cuenta en dólares: comprar, vender y pagar en dólares -->
+  <div class="form-card hidden" id="usdForm">
+    <div class="form-title" id="usdTit">Dólares</div>
+    <div class="lug-chips" id="usdOps"></div>
+    <div id="usdSaldo" class="aj-hint" style="margin:6px 0 4px;cursor:default"></div>
+    <div id="usdCtaBox"><div class="lug-lbl" id="usdCtaLbl">Salen los pesos de</div><div class="lug-chips" id="usdCta"></div></div>
+    <div class="fg-row" style="margin-top:10px">
+      <div class="fg"><label for="usdUsd">Dólares (USD)</label><input type="text" id="usdUsd" placeholder="0" inputmode="decimal" autocomplete="off" oninput="_usdChk()"></div>
+      <div class="fg" id="usdCotBox"><label for="usdCot">Cotización ($ por dólar)</label><input type="text" id="usdCot" placeholder="0" inputmode="decimal" autocomplete="off" oninput="_usdChk()"></div>
+    </div>
+    <div id="usdGastoBox">
+      <div class="fg"><label for="usdCat">Categoría</label><select id="usdCat" onchange="_usdChk()"></select></div>
+      <div class="fg"><label for="usdCon">Concepto</label><input type="text" id="usdCon" placeholder="Ej: WATI diciembre" autocomplete="off" oninput="_usdChk()"></div>
+    </div>
+    <div class="fg"><label for="usdFecha">Fecha</label>
+      <div class="fecha-row">
+        <button type="button" class="fecha-step" data-target="usdFecha" data-step="-1" title="Día anterior">‹</button>
+        <input type="text" id="usdFecha" placeholder="dd/mm/aaaa" inputmode="numeric" maxlength="10" autocomplete="off" oninput="_usdChk()">
+        <button type="button" class="fecha-step" data-target="usdFecha" data-step="1" title="Día siguiente">›</button>
+      </div>
+    </div>
+    <div class="fg"><label for="usdNota">Nota (opcional)</label><input type="text" id="usdNota" autocomplete="off"></div>
+    <div id="usdHint" class="aj-hint" style="margin:6px 0 8px;cursor:default"></div>
+    <div style="display:flex;gap:8px">
+      <button type="button" class="cj-cancel" onclick="usdCerrar()">Cancelar</button>
+      <button type="button" class="btn-submit" id="usdBtn" onclick="usdGuardar()" style="flex:2" disabled>Guardar</button>
+    </div>
   </div>
   <!-- Ajustar saldo (oculto por defecto) -->
   <div class="form-card hidden" id="ajusteForm">
@@ -27806,7 +27835,9 @@ function _saldoLiquido(){
       else if(cts[i].tipo==='efectivo')ef+=cts[i].saldo;else dig+=cts[i].saldo;
     }
   }
-  return {ef:ef,dig:dig,total:ef+dig,cuentas:cts?cts.filter(function(c){return !c.deuda;}):cts,deuda:deuda,deudas:deudas};
+  /* (961) Los dólares, en pesos al costo: no están en la hoja Cuentas (a propósito, ver _usdDatos), pero son plata de Maleu. */
+  var usdArs=(typeof _usdArs==='function')?_usdArs():0; dig+=usdArs;
+  return {ef:ef,dig:dig,total:ef+dig,usdArs:usdArs,cuentas:cts?cts.filter(function(c){return !c.deuda;}):cts,deuda:deuda,deudas:deudas};
 }
 /* (753) La cuenta que el arqueo cuenta en el campo de MP (la columna C de Saldo Base): «mp» por id. Hasta el 17/11/2026 era
    «la por defecto», que era la misma por casualidad; con la por defecto en Galicia, el campo de MP tiene que seguir
@@ -33285,6 +33316,7 @@ function rCaja(){
   });
   h+='<div class="cj-ct" style="--c:#8D6E63"><span>Inversiones</span><b>$'+f$(Math.round(inv))+'</b>'
     +'<button type="button" class="cj-ct-ver" onclick="toggleInvertir()">Invertir o rescatar</button></div>';
+  h+=_usdCardHtml();   /* (961) la cuenta en dólares: USD y su valor en pesos al costo */
   h+='</div></div></div>';
   /* El sello del último conteo NO va pegado al número (10/09/2026): se leía
      como "este saldo es de esa fecha", y es al revés: el saldo está al día. */
@@ -33924,6 +33956,107 @@ function guardarEntre(dec){
     }
     toast(okTxt);_movClientOpLimpiar(btn);fin();cerrarEntre();_recargarCaja();
   }).catch(function(e){toast('No pude confirmar ('+(e&&e.message||'sin red')+'). Tocá Mover otra vez: no se va a duplicar.',5000);fin();});
+}
+/* ── (961, 30/11/2026) LA CUENTA EN DÓLARES ──
+   Vive solo en la base (cash_account `galicia_usd`, moneda USD) y NO en la hoja Cuentas: así no aparece en ningún selector
+   de cobro, vuelto, liquidaciones ni proveedores. Sus movimientos van en PESOS AL COSTO (Caja y Resultados suman pesos como
+   siempre) y el libro en dólares lo lleva la base (`fx_movement`). Todo pasa por `caja_dolares_directo`: comprar (un
+   «entre cuentas» en pesos), vender (sale al costo promedio; la diferencia con lo que entró va a «Diferencia de cambio»,
+   Financieros) y pagar un gasto en dólares (en pesos al costo promedio, a su categoría de siempre). */
+var USD={d:null,t:0,vuelo:null,op:'comprar',cta:''};
+function _usdDatos(){
+  if(!USD.d){ try{ var g=_swrLeer('dolares'); if(g&&g.d&&g.d.ok){ USD.d=g.d; USD.t=g.t; } }catch(e){} }
+  return USD.d;
+}
+function usdCargar(forzar){
+  if(USD.vuelo)return USD.vuelo;
+  if(!forzar&&USD.d&&Date.now()-USD.t<60e3)return Promise.resolve(USD.d);
+  if(typeof _baseRpc!=='function')return Promise.resolve(null);
+  USD.vuelo=_baseRpc('dolares_pantalla').then(function(d){
+    USD.vuelo=null; if(!d||!d.ok)return null;
+    USD.d=d; USD.t=Date.now(); try{_swrGuardar('dolares',d);}catch(e){}
+    if(typeof cur!=='undefined'&&cur==='caja'){ try{render();}catch(e){} }
+    if(!$('usdForm').classList.contains('hidden'))_usdPintar();
+    return d;
+  },function(){ USD.vuelo=null; return null; });
+  return USD.vuelo;
+}
+function _usdCta(){ var d=_usdDatos(); return (d&&d.cuentas&&d.cuentas[0])||null; }
+/* Lo que vale en pesos al costo: entra en «Plata disponible» (_saldoLiquido). */
+function _usdArs(){ var c=_usdCta(); return c?Number(c.ars)||0:0; }
+function _usdF(n){ return 'USD '+(Number(n)||0).toLocaleString('es-AR',{minimumFractionDigits:0,maximumFractionDigits:2}); }
+function _usdCardHtml(){
+  usdCargar(false);
+  var c=_usdCta(); if(!c)return '';
+  return '<div class="cj-ct" style="--c:#2E7D32"><span>'+String(c.nombre||'Dólares').replace(/[<>&"]/g,'')+'</span><b>'+_usdF(c.usd)+'</b>'
+    +'<small>$'+f$(Math.round(Number(c.ars)||0))+' al costo'+(Number(c.usd)>0.004?' · US$1 = $'+f$(Math.round(Number(c.costo)||0)):'')+'</small>'
+    +'<button type="button" class="cj-ct-ver" onclick="usdAbrir(\'comprar\')">Comprar, vender o pagar en dólares →</button></div>';
+}
+var _USD_OPS=[['comprar','Comprar'],['vender','Vender'],['gasto','Pagar en dólares']];
+function usdAbrir(op){
+  USD.op=op||'comprar'; USD.cta='';
+  ['usdUsd','usdCot','usdCon','usdNota'].forEach(function(k){$(k).value='';});
+  var gc=$('gCat'),uc=$('usdCat');
+  if(gc&&uc&&!uc.options.length)uc.innerHTML=gc.innerHTML;
+  if(uc)uc.value='';
+  var d=new Date();d.setHours(12,0,0,0);_setFechaDmy('usdFecha',d);
+  $('usdForm').classList.remove('hidden');
+  _usdPintar(); usdCargar(true);
+  requestAnimationFrame(function(){try{$('usdForm').scrollIntoView({block:'start',behavior:'smooth'});}catch(e){}});
+}
+function usdCerrar(){$('usdForm').classList.add('hidden');try{_cjMarcarAcc();}catch(e){}}
+function _usdSetOp(op){ USD.op=op; USD.cta=''; _usdPintar(); }
+function _usdSetCta(id){ USD.cta=(USD.cta===id)?'':id; _usdPintar(); }
+/* Las cuentas en pesos donde salen o entran los pesos: las digitales de Mover entre cuentas, sin efectivo ni la de dólares. */
+function _usdCtasPesos(){ return (typeof _ecOpciones==='function'?_ecOpciones():[]).filter(function(x){return !x.ef&&x.id!=='galicia_usd';}); }
+function _usdPintar(){
+  var c=_usdCta(), op=USD.op;
+  $('usdTit').textContent=c?String(c.nombre):'Dólares';
+  $('usdOps').innerHTML=_USD_OPS.map(function(o){return '<button type="button" class="lug-chip'+(o[0]===op?' on':'')+'" aria-pressed="'+(o[0]===op)+'" data-o="'+o[0]+'" onclick="_usdSetOp(this.dataset.o)">'+o[1]+'</button>';}).join('');
+  $('usdSaldo').textContent=c?('En la cuenta: '+_usdF(c.usd)+' · $'+f$(Math.round(Number(c.ars)||0))+' al costo'+(Number(c.usd)>0.004?' (US$1 = $'+f$(Math.round(Number(c.costo)||0))+')':'')):'Cargando la cuenta…';
+  $('usdCtaBox').hidden=(op==='gasto'); $('usdCotBox').hidden=(op==='gasto'); $('usdGastoBox').hidden=(op!=='gasto');
+  $('usdCtaLbl').textContent=op==='vender'?'Entran los pesos a':'Salen los pesos de';
+  $('usdCta').innerHTML=_usdCtasPesos().map(function(x){return '<button type="button" class="lug-chip'+(x.id===USD.cta?' on':'')+'" aria-pressed="'+(x.id===USD.cta)+'" data-l="'+_lugH(x.id)+'" onclick="_usdSetCta(this.dataset.l)">'+_lugH(x.n)+'<small>$'+f$(Math.round(Number(x.s)||0))+'</small></button>';}).join('');
+  $('usdBtn').textContent=op==='comprar'?'Comprar':(op==='vender'?'Vender':'Guardar gasto');
+  _usdChk();
+}
+function _usdChk(){
+  var btn=$('usdBtn'),hint=$('usdHint'); if(!btn)return;
+  var c=_usdCta(),op=USD.op,u=parseM($('usdUsd').value),cot=parseM($('usdCot').value),f=dmyToIso($('usdFecha').value)||'',falta='',info='';
+  var costo=c?Number(c.costo)||0:0, hay=c?Number(c.usd)||0:0;
+  if(!c)falta='Todavía no llegó la cuenta';
+  else if(op!=='gasto'&&!USD.cta)falta=op==='comprar'?'Elegí de qué cuenta salen los pesos':'Elegí a qué cuenta entran los pesos';
+  else if(!(u>0))falta='Poné cuántos dólares';
+  else if(op!=='gasto'&&!(cot>0))falta='Poné la cotización';
+  else if(op!=='comprar'&&u>hay+0.004)falta='En la cuenta hay '+_usdF(hay);
+  else if(op==='gasto'&&!$('usdCat').value)falta='Elegí la categoría';
+  else if(op==='gasto'&&!$('usdCon').value.trim())falta='Poné el concepto';
+  else if(!f)falta='La fecha va dd/mm/aaaa';
+  else if(f>_ecHoyIso())falta='La fecha es de un día que no llegó';
+  if(!falta){
+    if(op==='comprar')info='Salen $'+f$(Math.round(u*cot))+' en pesos y entran '+_usdF(u)+'. No es gasto ni ingreso: Resultados no cambia.';
+    else if(op==='vender'){var cs=u*costo,dif=u*cot-cs;info='Entran $'+f$(Math.round(u*cot))+'. Al costo valían $'+f$(Math.round(cs))+': '+(Math.abs(dif)<1?'sin diferencia de cambio.':('$'+f$(Math.round(Math.abs(dif)))+' de diferencia de cambio '+(dif>0?'a favor':'en contra')+' (Resultados › Financieros).'));}
+    else info='Al costo: $'+f$(Math.round(u*costo))+' (US$1 = $'+f$(Math.round(costo))+'). Va a Resultados como cualquier gasto de esa categoría.';
+  }
+  btn.disabled=!!falta; hint.textContent=falta||info;
+}
+function usdGuardar(dec){
+  var btn=$('usdBtn'); if(btn.disabled&&!dec)return;
+  var op=USD.op,u=Math.round(parseM($('usdUsd').value)*100)/100,cot=parseM($('usdCot').value),f=dmyToIso($('usdFecha').value)||'';
+  var p={action:'dolares',op:op,usd:u,fecha:(f===_ecHoyIso()?'':f),nota:$('usdNota').value.trim()};
+  if(op!=='gasto'){p.cotizacion=cot;p.cuenta=USD.cta;}
+  else{p.categoria=$('usdCat').value;p.concepto=$('usdCon').value.trim();p.notas=p.nota;p.hora='';}
+  p.clientOpId=_movClientOp(btn,p);
+  if(dec)p.ajusteDec=dec;
+  var txt=btn.textContent,fin=function(){btn.disabled=false;btn.textContent=txt;};
+  btn.disabled=true;btn.textContent='Guardando…';
+  _baseRpcCrudo('caja_dolares_directo',{p:p}).then(function(r){
+    if(r&&r.pideAjuste){ fin(); _ajusteCartel({ajuste:r.ajuste,cuenta:r.cuentas||'la cuenta'},function(x){usdGuardar(x);}); return; }
+    if(!(r&&r.ok)){ toast('No se guardó: '+((r&&(r.err||r.error))||'error'),6000); fin(); return; }
+    var s=r.saldo||{};
+    toast((op==='comprar'?'Compraste ':op==='vender'?'Vendiste ':'Pagaste ')+_usdF(u)+(r.repetida?' (ya estaba cargado)':' · quedan '+_usdF(s.usd)),5000);
+    _movClientOpLimpiar(btn); fin(); usdCerrar(); usdCargar(true); _recargarCaja();
+  }).catch(function(e){ toast('No pude confirmar ('+(e&&e.message||'sin red')+'). Tocá Guardar otra vez: no se va a duplicar.',6000); fin(); });
 }
 /* (746) DESHACER UN PAGO A PROVEEDOR, el mismo día (libro de Caja y Compras › Pagar). La base anula el documento, el pago y
    el Egreso juntos (`caja_pago_deshacer_directo`) y la deuda vuelve exacta; si el pago usó una reserva, la reserva vuelve. */
@@ -42314,6 +42447,7 @@ function _ckRenderPatrimonial(){
   /* El desglose de la tarjeta, una por cuenta: "Ef · MP" a secas escondia el
      Brubank adentro de "MP". */
   var _desgC=_slC.cuentas?_slC.cuentas.map(function(c){return _ctaCorto(c)+' '+_ckMoneyShort(c.saldo);}).join(' · ')
+                           +(_slC.usdArs>0.5?' · USD '+_ckMoneyShort(_slC.usdArs):'')   /* (961) los dólares al costo */
                          :('Ef '+_ckMoneyShort(saldoEf)+' · MP '+_ckMoneyShort(saldoMP));
   var _pcC=_porCobrar();
   var aCobrar=_pcC.total;
