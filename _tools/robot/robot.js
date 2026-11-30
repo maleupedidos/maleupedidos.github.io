@@ -40,7 +40,11 @@ async function servirLocal() {
 }
 const ahora = new Date(), dos = (n) => String(n).padStart(2, '0');
 const CORRIDA = process.env.ROBOT_CORRIDA || (ahora.getUTCFullYear() + dos(ahora.getUTCMonth() + 1) + dos(ahora.getUTCDate()) + '-' + dos(ahora.getUTCHours()) + dos(ahora.getUTCMinutes()) + dos(ahora.getUTCSeconds()));   /* (4/11) con segundos: dos corridas en el mismo minuto compartian id y la segunda recibia los pedidos ya borrados de la primera */
-const PREFIJO = 'robot-' + CORRIDA + '-';
+/* (30/11/2026) `let`: el reintento de un paso corre con otro prefijo (`…-r2-`). Con el mismo, cada clientOpId del reintento
+   era «repetida»: la base devolvía lo del 1er intento (el pedido, los pagos YA deshechos) y el reintento medía las sobras.
+   Así frenó la v1397 en «juntada: pagan los 3» («2 pagos», «No encuentro ese pago»): contra producción, solo, pasa en 8 s. */
+const PREFIJO_BASE = 'robot-' + CORRIDA + '-';
+let PREFIJO = PREFIJO_BASE;
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function credenciales() {
@@ -92,7 +96,9 @@ async function paso(nombre, fn, opt) {
   let v1 = await vuelta(), r = v1.r, ms = v1.ms, apps = v1.apps;
   if (!r.ok && !apps.length && !opt.esperado && !opt.sinReintento) {
     console.log('  ..   ' + nombre + '  falló en ' + ms + ' ms (' + String(r.detalle || '').slice(0, 160) + '): un reintento');
+    PREFIJO = PREFIJO_BASE + 'r2-';   /* (30/11/2026) clientOpId nuevos: si no, el reintento repite el 1er intento */
     const v2 = await vuelta();
+    PREFIJO = PREFIJO_BASE;
     if (v2.r.ok && !v2.apps.length) {
       const _int = '«' + nombre + '» falló en ' + ms + ' ms (' + String(r.detalle || 'falló').slice(0, 200) + ') y pasó al reintento en ' + v2.ms + ' ms';
       hallazgos.push('intermitente: ' + _int); intermitentes.push(_int);
