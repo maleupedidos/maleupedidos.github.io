@@ -1135,6 +1135,9 @@ function _cpmCargar_(d) {
   Object.keys(_CPM_PED_).forEach(function (h) {
     var c = (cab[h] || []).slice(), cc = _CPM_PED_[h], filas = [c], negs = [];
     var ix = function (n) { return c.indexOf(n); };
+    /* (968) Pilar y Clubes no tienen la columna «Grupal» en la planilla (Home sí, la 101): si la base manda la marca, se
+       agrega al final del encabezado para que el motor la lea. */
+    if (ix('Grupal') < 0 && (d.ped || []).some(function (x) { return x.h === h && x.grp !== undefined; })) c.push('Grupal');
     (d.ped || []).forEach(function (x) {
       if (x.h !== h) return;
       var f;
@@ -1147,6 +1150,10 @@ function _cpmCargar_(d) {
         if (ix('Sub Barrio') >= 0) f[ix('Sub Barrio')] = x.sb;
         if (ix('Domicilio - Lote') >= 0) f[ix('Domicilio - Lote')] = x.l;
       }
+      /* (1/12/2026, 968) La marca de juntada la manda la base (group_label): pisa la columna «Grupal» de la fila. La fila de
+         un pedido nacido en la planilla (raw_cells) no se entera cuando se lo marca juntada después, y Cobranza lo sumaba a
+         la tarjeta del cliente (Pilar #2634 de Lucas Moresco con su #2607). */
+      if (x.grp !== undefined && ix('Grupal') >= 0) { while (f.length <= ix('Grupal')) f.push(''); f[ix('Grupal')] = x.grp; }
       if (Number(x.row) < 0) negs.push([Number(x.row), f]); else _cpmPoner_(filas, x.row, f);
     });
     negs.forEach(function (z) { filas.push(z[1]); _cpmFALSAS_[h + '|' + filas.length] = z[0]; });
