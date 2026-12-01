@@ -907,7 +907,7 @@ const rpc = (fn, p) => ev(`(async function(){ var sb=await _sbPermiso(true); if(
     if (r && r.salteado) return { ok: true, salteado: true, detalle: r.detalle };
     const casos = (r && r.casos) || [];
     const malos = casos.filter((c) => !c.ok).map((c) => c.caso + ': ' + JSON.stringify(c.r || {}).slice(0, 160));
-    return { ok: !!(r && r.ok) && casos.length === 6, detalle: r && r.ok ? casos.length + ' de 6 casos (' + r.producto + ' ' + (r.escala || []).join(' → ') + ') · se deshizo' : ((r && (r.err || r.error)) || '') + ' ' + malos.join(' · ') };
+    return { ok: !!(r && r.ok) && casos.length === 7, detalle: r && r.ok ? casos.length + ' de 7 casos (' + r.producto + ' ' + (r.escala || []).join(' → ') + ') · se deshizo' : ((r && (r.err || r.error)) || '') + ' ' + malos.join(' · ') };
   }, { escribe: true, topeMs: 20000 });
 
   await paso('liquidación de PRUEBA', async () => {
