@@ -37,9 +37,11 @@ _Hoja.prototype.getRange = function (r, c, nr, nc) {
 _Hoja.prototype.getDataRange = function () { return this.getRange(1, 1, this.getLastRow(), this.getLastColumn()); };
 _Hoja.prototype.appendRow = function () {};
 _Hoja.prototype.setFrozenRows = function () {};
-var _HOJAS = {}, _PAGOS = [], _CONSIG = [];
-/* (959) Los proveedores en consignación los da la base (`busqueda_pantalla` → `consig`, de la ficha del proveedor). */
+var _HOJAS = {}, _PAGOS = [], _CONSIG = [], _CONSIGV = {};
+/* (959) Los proveedores en consignación los da la base (`busqueda_pantalla` → `consig`, de la ficha del proveedor).
+   (962) Y el vencimiento corregido a mano de cada OC (`consigVence`); sin él, la recepción + 1 mes. */
 function _consigDatos_() { return _CONSIG || []; }
+function _consigVence_() { return _CONSIGV || {}; }
 var SS = { getSheetByName: function (n) { return _HOJAS[n] || null; },
   insertSheet: function (n) { return (_HOJAS[n] = new _Hoja(n, [])); } };
 var CacheService = { getScriptCache: function () { return { get: function () { return null; }, put: function () {}, remove: function () {} }; } };
@@ -166,6 +168,7 @@ function _bqmCargar_(d) {
     return [x.id, _bqmFecha_(x.f) || '', x.prov, Number(x.monto) || 0, x.motivo, x.det, x.quien, x.est, '', ''];
   })));
   _PAGOS = d.pagos || []; _CONSIG = Array.isArray(d.consig) ? d.consig : [];
+  _CONSIGV = (d.consigVence && typeof d.consigVence === 'object') ? d.consigVence : {};
   var pg = [['Fecha']]; _PAGOS.forEach(function () { pg.push(['x']); });
   H['Pagos Proveedores'] = new _Hoja('Pagos Proveedores', pg);
   H.Productos = new _Hoja('Productos', [['N°', 'Producto', 'Abreviatura']].concat((d.prod || []).map(function (x, i) {
@@ -186,6 +189,6 @@ G.BQ_MOTOR = {
       var o = JSON.parse(_doGetBusqueda().getContent());
       o.base = true;
       return o;
-    } finally { _ahora = null; _HOJAS = {}; _PAGOS = []; _CONSIG = []; }
+    } finally { _ahora = null; _HOJAS = {}; _PAGOS = []; _CONSIG = []; _CONSIGV = {}; }
   }
 };

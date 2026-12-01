@@ -40,9 +40,11 @@ _Hoja.prototype.getRange = function (r, c, nr, nc) {
 _Hoja.prototype.getDataRange = function () { return this.getRange(1, 1, this.getLastRow(), this.getLastColumn()); };
 _Hoja.prototype.appendRow = function () {};
 _Hoja.prototype.setFrozenRows = function () {};
-var _HOJAS = {}, _PAGOS = [], _CONSIG = [];
-/* (959) Los proveedores en consignación los da la base (`busqueda_pantalla` → `consig`, de la ficha del proveedor). */
+var _HOJAS = {}, _PAGOS = [], _CONSIG = [], _CONSIGV = {};
+/* (959) Los proveedores en consignación los da la base (`busqueda_pantalla` → `consig`, de la ficha del proveedor).
+   (962) Y el vencimiento corregido a mano de cada OC (`consigVence`); sin él, la recepción + 1 mes. */
 function _consigDatos_() { return _CONSIG || []; }
+function _consigVence_() { return _CONSIGV || {}; }
 var SS = { getSheetByName: function (n) { return _HOJAS[n] || null; },
   insertSheet: function (n) { return (_HOJAS[n] = new _Hoja(n, [])); } };
 var CacheService = { getScriptCache: function () { return { get: function () { return null; }, put: function () {}, remove: function () {} }; } };
@@ -337,9 +339,22 @@ function _pagosProvDesdePg_(filasHoja) {
   }
 }
 
+function _consigIso_(f) {
+  if (!(f instanceof Date) || isNaN(f.getTime())) return '';
+  return f.getFullYear() + '-' + ('0' + (f.getMonth() + 1)).slice(-2) + '-' + ('0' + f.getDate()).slice(-2);
+}
+
+function _consigMasMes_(iso) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); if (!m) return '';
+  var y = +m[1], mo = +m[2], d = +m[3], ny = mo === 12 ? y + 1 : y, nm = mo === 12 ? 1 : mo + 1;
+  var ult = new Date(ny, nm, 0).getDate();   /* 31/1 + 1 mes = 28/2 (o 29), no 3/3 */
+  return ny + '-' + ('0' + nm).slice(-2) + '-' + ('0' + Math.min(d, ult)).slice(-2);
+}
+
 function _consigAplicar_(deudas) {
   var lista = _consigDatos_() || [], out = {};
   if (!lista.length) return out;
+  var vence = _consigVence_() || {};
   var norm = function (s) { return String(s || '').toLowerCase().replace(/\s*\(.*\)\s*$/, '').replace(/\s+/g, ' ').trim(); };
   var marca = {}; lista.forEach(function (n) { marca[norm(n)] = true; });
   var st = {}, hP = SS.getSheetByName('Productos');
@@ -348,22 +363,31 @@ function _consigAplicar_(deudas) {
   });
   Object.keys(deudas).forEach(function (prov) {
     if (!marca[norm(prov)]) return;
-    var d = deudas[prov], rec = {}, info = { unidades: 0, valor: 0, vendidas: 0, abbrs: [] };
+    var d = deudas[prov], rec = {};
+    var info = { abiertas: 0, cerradas: 0, debe: 0, vence: '', ocs: [], unidades: 0, valor: 0, cerr: {}, abbrs: [], cajas: [] };
     (d.rows || []).forEach(function (rw) { if (rw.abbr && !rw.redondeo) rec[rw.abbr] = (rec[rw.abbr] || 0) + (Number(rw.q) || 0); });
-    var debe = {}; Object.keys(rec).forEach(function (a) { debe[a] = Math.max(0, rec[a] - (st[a] || 0)); info.abbrs.push(a); });
+    var fuera = {}; Object.keys(rec).forEach(function (a) { fuera[a] = Math.max(0, rec[a] - (st[a] || 0)); });
     var sems = {}, total = 0, rows = [];
-    (d.rows || []).slice().sort(function (x, y) { return String(x.sem).localeCompare(String(y.sem)) || (x.r - y.r); }).forEach(function (rw) {
+    (d.rows || []).slice().sort(function (x, y) {
+      return String(x.frec || '').localeCompare(String(y.frec || '')) || String(x.sem).localeCompare(String(y.sem)) || (x.r - y.r);
+    }).forEach(function (rw) {
       if (rw.redondeo || !rw.abbr) { sems[rw.sem] = (sems[rw.sem] || 0) + rw.costo; total += rw.costo; rows.push(rw); return; }
-      var qr = Number(rw.q) || 0, cu = Number(rw.costoU) || (qr ? rw.costo / qr : 0);
-      var q = Math.min(qr, debe[rw.abbr] || 0); debe[rw.abbr] = (debe[rw.abbr] || 0) - q;
-      info.unidades += qr - q; info.valor += (qr - q) * cu;
-      if (q > 0) {
-        var c = Math.round(q * cu * 100) / 100;
-        var nr = {}; Object.keys(rw).forEach(function (k) { nr[k] = rw[k]; }); nr.q = q; nr.costo = c; nr.consig = true;
-        rows.push(nr); sems[rw.sem] = (sems[rw.sem] || 0) + c; total += c; info.vendidas += q;
+      var qr = Number(rw.q) || 0, cu = Number(rw.costoU) || (qr ? rw.costo / qr : 0), c = Number(rw.costo) || Math.round(qr * cu * 100) / 100;
+      var sale = Math.min(qr, fuera[rw.abbr] || 0); fuera[rw.abbr] = (fuera[rw.abbr] || 0) - sale;
+      var ven = String(vence[rw.oc] || '') || _consigMasMes_(rw.frec);
+      info.cajas.push({ oc: rw.oc || '', abbr: rw.abbr, prod: rw.prod, q: qr, costo: c, abierta: sale > 0, salieron: sale, vence: ven, frec: rw.frec || '' });
+      if (sale > 0) {
+        var nr = {}; Object.keys(rw).forEach(function (k) { nr[k] = rw[k]; }); nr.consig = true; nr.vence = ven;
+        rows.push(nr); sems[rw.sem] = (sems[rw.sem] || 0) + c; total += c;
+        info.abiertas++; info.debe += c; if (rw.oc && info.ocs.indexOf(rw.oc) < 0) info.ocs.push(rw.oc);
+        if (ven && (!info.vence || ven < info.vence)) info.vence = ven;
+      } else {
+        info.cerradas++; info.unidades += qr; info.valor += c;
+        var k = info.cerr[rw.abbr] || (info.cerr[rw.abbr] = { u: 0, v: 0 }); k.u += qr; k.v += c;
+        if (info.abbrs.indexOf(rw.abbr) < 0) info.abbrs.push(rw.abbr);
       }
     });
-    info.valor = Math.round(info.valor * 100) / 100;
+    info.valor = Math.round(info.valor * 100) / 100; info.debe = Math.round(info.debe * 100) / 100;
     deudas[prov] = { total: total, semanas: sems, rows: rows };
     out[prov] = info;
   });
@@ -663,6 +687,7 @@ function _doGetBusqueda() {
         deudas[prov].rows.push({
           r: r + 1, prod: _renameProd(producto), abbr: abbr, q: qty,
           costoU: _toMoney(row[13]), costo: costoT,
+          oc: ocNum, frec: _consigIso_(_parseFechaCualquiera(row[22])),   /* (962) la consignación vence a la recepción + 1 mes */
           sem: semD, canal: canal, cliente: cliente, nped: nPedido
         });
       }
@@ -1515,6 +1540,7 @@ function _bqmCargar_(d) {
     return [x.id, _bqmFecha_(x.f) || '', x.prov, Number(x.monto) || 0, x.motivo, x.det, x.quien, x.est, '', ''];
   })));
   _PAGOS = d.pagos || []; _CONSIG = Array.isArray(d.consig) ? d.consig : [];
+  _CONSIGV = (d.consigVence && typeof d.consigVence === 'object') ? d.consigVence : {};
   var pg = [['Fecha']]; _PAGOS.forEach(function () { pg.push(['x']); });
   H['Pagos Proveedores'] = new _Hoja('Pagos Proveedores', pg);
   H.Productos = new _Hoja('Productos', [['N°', 'Producto', 'Abreviatura']].concat((d.prod || []).map(function (x, i) {
@@ -1535,7 +1561,7 @@ G.BQ_MOTOR = {
       var o = JSON.parse(_doGetBusqueda().getContent());
       o.base = true;
       return o;
-    } finally { _ahora = null; _HOJAS = {}; _PAGOS = []; _CONSIG = []; }
+    } finally { _ahora = null; _HOJAS = {}; _PAGOS = []; _CONSIG = []; _CONSIGV = {}; }
   }
 };
 

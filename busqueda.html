@@ -577,6 +577,9 @@ select,input[type="number"]{font-size:16px}
 .deuda-historia .btn-link{border:0;background:none;color:#E65100;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;padding:0 4px;min-height:32px}
 .pago-libre-al{background:#FFF3E0;border-left:3px solid #E65100;border-radius:6px;padding:8px 10px;margin-bottom:6px;line-height:1.45;color:#5D2A00}
 .pago-libre-p{margin-top:6px;font-size:11px;line-height:1.45;color:#8A6A6A}
+.deuda-consig-cambiar,.deuda-consig-ok{font:inherit;font-weight:600;color:#7A1F2B;background:none;border:1px solid #E5D3D3;border-radius:6px;padding:2px 8px;margin-left:4px;cursor:pointer}
+.deuda-consig-f{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;margin-left:4px;max-width:100%}
+.deuda-consig-in{font:inherit;font-size:13px;padding:3px 6px;border:1px solid #E5D3D3;border-radius:6px;max-width:100%}
 .sem-card{background:#FAF7EE;border-radius:10px;padding:10px 12px;margin-top:8px;border:1px solid #E8DFC4}
 .sem-card.saldada{opacity:.55}
 .sem-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
@@ -3057,6 +3060,45 @@ function _abaPuedeNoPedir(t) {
   var hayDepPend = ocs.some(function (oc) { return isTadeoStockCli(oc.cliente, oc.canal) && oc.est === 'Pendiente'; });
   return !!(t && t.rep) && !hayCli && !hayDepPend;
 }
+/* (962, 30/11/2026) La línea de consignación de la tarjeta de Pagos: «En consignación · vence el 12/12 · 2 cajas abiertas ·
+   2 cerradas, de ellos ($196.330)». «Cambiar» corrige el vencimiento de las cajas abiertas (`consig_vence_directo`). */
+function _abaConsigFecha(iso) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? (+m[3]) + '/' + (+m[2]) : ''; }
+function _abaConsigHtml(c) {
+  var ab = Math.round(Number(c.abiertas) || 0), ce = Math.round(Number(c.cerradas) || 0), p = [];
+  if (ab > 0 && c.vence) p.push('vence el ' + _abaConsigFecha(c.vence));
+  if (ab > 0) p.push(ab + (ab === 1 ? ' caja abierta' : ' cajas abiertas'));
+  if (ce > 0) p.push((ab > 0 ? ce + (ce === 1 ? ' cerrada' : ' cerradas') : ce + (ce === 1 ? ' caja cerrada' : ' cajas cerradas')) +
+    ', de ellos (' + abaFormatMoney(Number(c.valor) || 0) + ')');
+  var h = '<div class="pago-libre-p deuda-consig"><b>En consignación</b>' + (p.length ? ' · ' + p.join(' · ') : '') +
+    (ab > 0 ? '' : '. Se debe una caja cuando se abre');
+  if (ab > 0 && (c.ocs || []).length) {
+    h += ' <button type="button" class="deuda-consig-cambiar" data-ocs="' + esc((c.ocs || []).join(',')) + '" data-v="' + esc(c.vence || '') +
+      '" onclick="abaConsigVenceAbrir(this)">Cambiar</button>';
+  }
+  return h + '</div>';
+}
+function abaConsigVenceAbrir(b) {
+  var box = b.parentNode; if (!box || box.querySelector('.deuda-consig-f')) return;
+  var f = document.createElement('span'); f.className = 'deuda-consig-f';
+  f.innerHTML = '<input type="date" class="deuda-consig-in" value="' + esc(b.getAttribute('data-v') || '') + '" aria-label="Nuevo vencimiento">' +
+    '<button type="button" class="deuda-consig-ok">Guardar</button>';
+  b.style.display = 'none'; box.appendChild(f);
+  f.querySelector('.deuda-consig-ok').onclick = function () { abaConsigVenceGuardar(b, f); };
+  try { f.querySelector('input').focus(); } catch (eF) {}
+}
+function abaConsigVenceGuardar(b, f) {
+  var v = String((f.querySelector('input') || {}).value || ''), ok = f.querySelector('.deuda-consig-ok');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) { abaShowToast('Elegí la fecha del vencimiento', 3500); return; }
+  var ocs = String(b.getAttribute('data-ocs') || '').split(',').filter(Boolean);
+  ok.disabled = true; ok.textContent = 'Guardando…';
+  _abaHjRpc('consig_vence_directo', { p: { action: 'consigVence', ocs: ocs, vence: v } }).then(function () {
+    abaShowToast('Vence el ' + _abaConsigFecha(v), 3500);
+    abaRefresh(true);
+  }).catch(function (e) {
+    ok.disabled = false; ok.textContent = 'Guardar';
+    abaShowToast('No se pudo guardar: ' + String(e && e.message || e) + '. Reintentá.', 6000);
+  });
+}
 /* Lo que abriste en Pedir sigue abierto cuando la pantalla se repinta sola (llega data nueva). */
 var _abaPcAb = {};
 function _abaPcTog(el) { var k = el && el.getAttribute('data-k'); if (!k) return; if (el.open) _abaPcAb[k] = 1; else delete _abaPcAb[k]; }
@@ -3840,14 +3882,10 @@ function _renderPagosInner() {
               : (_alDia ? '<span class="deuda-aldia">Al día</span>' : '<span class="deuda-total">' + abaFormatMoney(neto) + '</span>'))
             + (_retC.falta > 0.01 ? '<span class="deuda-ret">+ ' + abaFormatMoney(_retC.falta) + ' por retirar</span>' : '') + '</div>';
     html += _sinRecH;
-    /* (959, 30/11/2026) EN CONSIGNACIÓN: se le debe lo vendido; lo que sigue en el depósito es de ellos (no es stock de
-       Maleu ni deuda). Lo arma el motor (`_consigAplicar_`) con la marca de la ficha del proveedor. */
-    if (d.consig) {
-      var _cu = Math.round(Number(d.consig.unidades) || 0), _cv = Math.round(Number(d.consig.vendidas) || 0);
-      html += '<div class="pago-libre-p deuda-consig"><b>En consignación</b> · ' + _cu + (_cu === 1 ? ' unidad' : ' unidades') + ' en el depósito (' +
-              abaFormatMoney(Number(d.consig.valor) || 0) + ', son de ellos). Se le debe lo vendido' +
-              (_cv > 0 ? ': ' + _cv + (_cv === 1 ? ' unidad' : ' unidades') : ': nada todavía') + '.</div>';
-    }
+    /* (959 → 962, 30/11/2026) EN CONSIGNACIÓN POR CAJA ABIERTA: se debe la caja entera desde que sale su primera unidad, y
+       vence a la recepción + 1 mes (editable: «Cambiar»). Las cerradas son de ellos (no son stock de Maleu ni deuda). Lo
+       arma el motor (`_consigAplicar_`) con la marca de la ficha del proveedor. */
+    if (d.consig) html += _abaConsigHtml(d.consig);
 
     /* Arriba queda solo lo que sirve para decidir (9/10/2026): lo que se debe (en
        el encabezado) y lo que hay a favor. «Original $25.007.100 · Pagado
