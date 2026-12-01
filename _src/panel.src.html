@@ -45120,6 +45120,24 @@ function _eqRendSvg(M,met,gr){
 }
 function eqRendTocar(i){ EQ.rend.toc=(EQ.rend.toc===i?null:i); _eqRendRepintar(); }
 
+/* (30/11/2026, 965) La cuenta de un recibo de Red ya pagado, desde `red_liquidacion_detalle`: las propinas aparte de la
+   quincena, el efectivo que se quedó (compensado en el mismo pago), lo transferido de verdad y el redondeo. Sin nada de eso
+   devuelve null y el recibo queda como antes. Lou LQ-0013: $195.110 + $6.000 = $201.110 − $100.000 → $101.100 (y $10 de
+   redondeo). Rufino LQ-0012: $12.650 + $600 pagadas aparte = $13.250. */
+function _eqReciboCuenta(r,s2,id){
+  if(!r||!r.pago)return null;
+  var iP=-1; (r.lineas||[]).forEach(function(l,i){ if(l&&l.k==='propinas')iP=i; });
+  var apar=Number(r.propAparte)||0, red=Number(r.redondeo)||0, rend=r.rend&&Number(r.rend.tot)>0.5?r.rend:null;
+  if(!(rend||apar>0.5||Math.abs(red)>0.004||iP>=0))return null;
+  var base=s2.filter(function(_,i){return i!==iP;}), q2=base.reduce(function(s,l){return s+(Number(l[1])||0);},0);
+  var pdet=iP>=0?(s2[iP][2]||[]):[]; if(apar>0.5)pdet=pdet.concat([{t:'Pagadas aparte, el mismo día',m:apar}]);
+  var pm=(iP>=0?Number(s2[iP][1])||0:0)+apar, corr=q2+pm;
+  var quedo=rend?{m:Number(rend.tot)||0,txt:(rend.peds||[]).map(function(p){return String(p.c||'')+' #'+String(p.n||'');}).join(', ')}:null;
+  var tr=Number(r.pago.transferido)||0, daba=corr-(quedo?quedo.m:0);
+  return {lineas:base,quincena:q2,prop:pm>0.5?{t:'Tus propinas',m:pm,det:pdet}:null,corresponde:corr,quedo:quedo,transf:tr,
+    pagado:'Pagado el '+String(r.pago.f||'')+' por transferencia ('+String(r.pago.cuenta||'')+')'+(id?'  ·  '+id:''),
+    redondeo:Math.abs(red)>0.004?('Redondeo de '+_eqP(Math.abs(red))+(red>0?'':' a tu favor')+': la cuenta daba '+_eqP(daba)):''};
+}
 /* ── Recibo: una imagen prolija con la marca, para compartir (celular) o bajar (compu). Sin teléfonos ni CBU. ── */
 function eqRecibo(tipo,k){
   var p=_eqDe(EQ.abierto); if(!p)return;
@@ -45149,7 +45167,7 @@ function eqRecibo(tipo,k){
   var traer=(x.tipo==='liq'&&lin!==secs)?Promise.resolve(_baseRpc('red_liquidacion_detalle',{p:{id:x.id}})).then(function(r){
       if(!(r&&r.ok&&(r.lineas||[]).length))return;
       var s2=_eqSecciones({lineas:r.lineas}), t2=s2.reduce(function(s,l){return s+(Number(l[1])||0);},0);
-      if(Math.abs(t2-(Number(x.m)||0))<1.5){ datos.lineas=s2; datos.totQ=t2; }
+      if(Math.abs(t2-(Number(x.m)||0))<1.5){ datos.lineas=s2; datos.totQ=t2; datos.comp=_eqReciboCuenta(r,s2,x.id); if(datos.comp){ datos.lineas=datos.comp.lineas; } }
     },function(){}):Promise.resolve();
   traer.then(function(){ return _baseRpc('equipo_recibo_numero_directo',{p:{clave:clave,persona:p.persona}}); }).then(function(r){ datos.numero=Number(r&&r.numero)||0; },function(){ datos.numero=0; })
   .then(function(){ return _eqReciboDibujar(datos); }).then(function(blob){
@@ -45175,8 +45193,16 @@ function _eqReciboDibujar(R){
       function subs(arr,y){
         (arr||[]).forEach(function(it){
           y+=50;
-          T(corta(it.t+(it.s?'  ·  '+it.s:''),'500 25px',W-470),132,y,'500 25px',I3);
-          if(it.m!=null)T(_eqP(it.m),W-100,y,'500 25px',I3,'right');
+          /* (30/11/2026) Si no entra en un renglón, el detalle (`s`) baja al de abajo en vez de cortarse con «…» */
+          var uno=it.t+(it.s?'  ·  '+it.s:''); g.font='500 25px '+F;
+          if(it.s&&g.measureText(uno).width>W-470){
+            T(corta(it.t,'500 25px',W-470),132,y,'500 25px',I3);
+            if(it.m!=null)T(_eqP(it.m),W-100,y,'500 25px',I3,'right');
+            y+=38; T(corta(it.s,'500 23px',W-300),132,y,'500 23px',I3);
+          }else{
+            T(corta(uno,'500 25px',W-470),132,y,'500 25px',I3);
+            if(it.m!=null)T(_eqP(it.m),W-100,y,'500 25px',I3,'right');
+          }
         });
         return y+((arr||[]).length?14:0);
       }
@@ -45198,7 +45224,25 @@ function _eqReciboDibujar(R){
         y=subs(l[2],y);
       });
       y+=56; raya(y);
-      if(!DET){
+      /* (30/11/2026, 965) LA CUENTA ENTERA. Lou: «Me pasaste $101.100, que es más que $95k, ¿por?». Con propinas, efectivo
+         que se quedó (compensado) o un redondeo, la imagen hace la cuenta de punta a punta: tu quincena + tus propinas = te
+         corresponde − el efectivo que te quedaste = te transferimos (y, ya pagada, cuándo, por dónde y el redondeo). */
+      if(R.comp){
+        var C=R.comp;
+        y+=64; T('Tu quincena',100,y,'600 30px',B); T(_eqP(C.quincena),W-100,y,'700 32px',B,'right');
+        if(C.prop&&C.prop.m>0.5){ y+=72; T(C.prop.t,100,y,'500 30px',I2); T(_eqP(C.prop.m),W-100,y,'600 30px',B,'right'); y=subs(C.prop.det,y); }
+        y+=56; raya(y);
+        y+=70; T('Te corresponde',100,y,'700 32px',B); T(_eqP(C.corresponde),W-100,y,'800 40px',B,'right');
+        if(C.quedo&&C.quedo.m>0.5){
+          y+=66; T('Efectivo que te quedaste',100,y,'600 28px',ROJO); T('− '+_eqP(C.quedo.m),W-100,y,'700 30px',ROJO,'right');
+          if(C.quedo.txt){ y+=44; T(corta(C.quedo.txt,'500 25px',W-260),132,y,'500 25px',I3); }
+        }
+        y+=56; raya(y);
+        var neg=C.transf<-0.5;
+        y+=86; T(neg?'Nos tenés que dar':(C.pagado?'Te transferimos':(C.quedo?'Si compensamos, te transferimos':'Te pagamos')),100,y,'700 34px',B); T(_eqP(Math.abs(C.transf)),W-100,y,'800 52px',B,'right');
+        if(C.pagado){ y+=64; T(corta(C.pagado,'500 26px',W-200),100,y,'500 26px',I3); }
+        if(C.redondeo){ y+=50; T(corta(C.redondeo,'500 23px',W-200),100,y,'500 23px',I3); }
+      }else if(!DET){
         if(R.pago!==R.totQ){ y+=64; T('Total de la quincena',100,y,'500 28px',I3); T(_eqP(R.totQ),W-100,y,'500 28px',I3,'right'); }
         y+=86; T('Pagado',100,y,'700 34px',B); T(_eqP(R.pago),W-100,y,'800 52px',B,'right');
         if(R.pendiente>0.5){ y+=64; T('Queda pendiente '+_eqP(R.pendiente)+' de la quincena',100,y,'600 28px',ROJO); }
@@ -45262,6 +45306,18 @@ function eqCompartirDetalle(key){
   var datos={modo:'detalle',persona:_eqNom(p),rol:p.rol,periodo:'Quincena '+(_eqQCorto(q.key)||q.corto||q.lbl||''),lineas:lin,totQ:totQ,pago:pag,falta:falta,
     estado:q.estado,fecha:f,sinRendir:sr>0.5?sr:0,
     sinRendirPeds:sr>0.5?(p.sinRendirPeds||[]).map(function(it){return {t:String(it.c||''),s:String(it.dia||''),m:Number(it.m)||0};}):[]};
+  /* (30/11/2026) Con efectivo en mano, la cuenta entera (como el recibo de la 965): la propina que el cliente le dejó en ese
+     efectivo es suya y se suma; el efectivo se resta si compensamos. Antes la imagen decía «te pagamos $195.110» y, aparte,
+     «para darnos en mano $100.000», sin la propina ni lo que se transfiere. */
+  if(sr>0.5&&q.estado!=='curso'){
+    var props=(p.sinRendirPeds||[]).filter(function(it){return Number(it.prop)>0.5;});
+    var pm=props.reduce(function(s,it){return s+(Number(it.prop)||0);},0);
+    var corr=falta+pm;
+    datos.comp={quincena:falta,corresponde:corr,transf:corr-sr,pagado:'',redondeo:'',
+      prop:pm>0.5?{t:'Tus propinas',m:pm,det:props.map(function(it){ var pq=_propPorQue(it,_eqP); return {t:String(it.c||''),s:['#'+String(it.n||''),String(it.dia||''),pq].filter(Boolean).join('  ·  '),m:Number(it.prop)||0}; })}:null,
+      quedo:{m:sr,txt:(p.sinRendirPeds||[]).map(function(it){return String(it.c||'')+' #'+String(it.n||'');}).join(', ')}};
+    datos.sinRendir=0; datos.sinRendirPeds=[];
+  }
   _eqReciboDibujar(datos).then(function(blob){
     _eqCompartirImg(blob,'detalle-'+_eqArch(p)+'-'+String(q.key||'').toLowerCase()+'.png','Detalle de tu quincena · Maleu','Detalle descargado');
   }).catch(function(e){ toast('No pude armar el detalle: '+((e&&e.message)||'error'),5000); });
