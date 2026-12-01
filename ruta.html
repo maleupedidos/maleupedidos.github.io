@@ -14329,14 +14329,14 @@ function _mvPasos(d) {
   /* 6. Al llegar a lo de Tadeo. */
   var fin = { id: 'fin', tipo: 'fin', t: 'Al llegar a lo de Tadeo', s: 'Depósito Ustariz', filas: [], provs: [], quedan: quedan, mios: mios };
   provs.forEach(function (v) {
-    var porA = {}, todoRec = true;
+    var porA = {}, todoRec = true, pend = 0, sinRec = 0;
     (v.lineas || []).forEach(function (l) {
       var cx = _mvCat(v.prov, l.a, l.nom);
       var f = porA[l.a] = porA[l.a] || { a: l.a, nom: l.nom, cat: cx.cat, n: cx.n, pos: cx.pos, llega: 0, bolsas: 0 };
       f.llega += Number(l.q) || 0; (l.para || []).forEach(function (x) { f.bolsas += Number(x.q) || 0; });
-      if (!l.rec) todoRec = false;
+      if (!l.rec) { todoRec = false; sinRec++; if (l.est === 'Pendiente') pend++; }
     });
-    fin.provs.push({ prov: v.prov, rec: todoRec, filas: Object.keys(porA).map(function (k) { var f = porA[k]; f.deja = Math.max(0, Math.round((f.llega - f.bolsas) * 1000) / 1000); return f; }) });
+    fin.provs.push({ prov: v.prov, rec: todoRec, pend: pend, soloPend: sinRec > 0 && pend === sinRec, filas: Object.keys(porA).map(function (k) { var f = porA[k]; f.deja = Math.max(0, Math.round((f.llega - f.bolsas) * 1000) / 1000); return f; }) });
   });
   /* El cuadre: lo que sale de los freezers + lo retirado = lo que va en bolsas y entregas + lo que dejás en el freezer. */
   var c = { salio: 0, retiro: 0, bolsas: 0, dejas: 0 };
@@ -14448,7 +14448,10 @@ function _mvPasoHTML(d, P, i, tics) {
     return h + '</ul>';
   }
   if (P.tipo === 'prov') {
-    if (P.pend) h += '<div class="mv-aviso">' + P.pend + (P.pend === 1 ? ' producto todavía no se le pidió' : ' productos todavía no se le pidieron') + ' a ' + _mvE(P.prov) + ': confirmalo antes de ir.</div>';
+    /* (1/12/2026) Con el botón: «confirmalo antes de ir» solo no decía dónde. Se marca en Compras › Pedir, y sin eso
+       Recibir no lo muestra (693: la hoja de Recibir trae solo lo «Pedido»). */
+    if (P.pend) h += '<div class="mv-aviso">' + P.pend + (P.pend === 1 ? ' producto todavía no se le pidió' : ' productos todavía no se le pidieron') + ' a ' + _mvE(P.prov) + ': pedíselo y marcalo como pedido antes de ir.'
+      + '<button type="button" class="mv-btn mv-sec mv-full" onclick="mvPedirIr(\'' + _mvE(P.prov).replace(/'/g, "\\'") + '\')">Marcar como pedido</button></div>';
     h += '<div class="mv-pagar"><span>Pagás al retirar' + (P.total ? (P.todoRec ? ' · ' : ' · estimado ') + _mvE(typeof formatMoney === 'function' ? formatMoney(P.total) : '$' + P.total) + (P.todoRec ? ', con lo que llegó' : '') : '') + '</span><button type="button" class="mv-btn mv-sec" onclick="mvPagar(\'' + _mvE(P.prov).replace(/'/g, "\\'") + '\')">Pagar al retirar</button></div>';
     h += '<div class="mv-sub">Retirá todo y separá lo de cada bolsa. Lo que va a stock viaja cerrado: se cuenta al llegar.</div>';
     _mvPorFam(P.filas).forEach(function (g) { h += '<div class="mv-fam">' + _mvE(g.cat) + '</div><ul class="mv-filas">'; g.filas.forEach(function (f) {
@@ -14490,9 +14493,15 @@ function _mvPasoHTML(d, P, i, tics) {
     _mvPorFam(v.filas).forEach(function (g) { h += '<div class="mv-fam">' + _mvE(g.cat) + '</div><ul class="mv-filas">'; g.filas.forEach(function (f) {
       var todo = !(f.deja > 0);
       h += '<li class="mv-f mv-fb' + (todo ? ' mv-cero' : '') + '"><span class="mv-q">' + (todo ? '—' : _mvQ(f.deja)) + '</span><span class="mv-n"><b>' + _mvE(f.n) + '</b><small>'
-        + (todo ? 'todo se fue en las bolsas (llegaron ' + _mvQ(f.llega) + ')' : 'dejás en el freezer · llegaron ' + _mvQ(f.llega) + (f.bolsas > 0 ? ' · ' + _mvQ(f.bolsas) + ' se fueron en las bolsas' : '')) + '</small></span></li>';
+        + (todo ? 'todo se fue en las bolsas (' + (v.rec ? 'llegaron ' : 'llegan ') + _mvQ(f.llega) + ')' : 'dejás en el freezer · ' + (v.rec ? 'llegaron ' : 'llegan ') + _mvQ(f.llega) + (f.bolsas > 0 ? ' · ' + _mvQ(f.bolsas) + ' se fueron en las bolsas' : '')) + '</small></span></li>';
     }); h += '</ul>'; });
-    h += (v.rec ? '' : '<button type="button" class="mv-btn mv-sig mv-full" onclick="mvRecibir(\'' + _mvE(v.prov).replace(/'/g, "\\'") + '\')">Recibir de ' + _mvE(v.prov) + '</button>') + '</div>';
+    /* (1/12/2026) Si nada de este proveedor está «Pedido», Recibir no lo muestra (693): el botón llevaba a una hoja sin
+       el proveedor. Primero se marca como pedido. */
+    var vJs = _mvE(v.prov).replace(/'/g, "\\'");
+    if (!v.rec && v.soloPend) h += '<div class="mv-aviso">A ' + _mvE(v.prov) + ' todavía no se le marcó como pedido: Recibir no lo va a mostrar hasta que lo marques.</div>'
+      + '<button type="button" class="mv-btn mv-sig mv-full" onclick="mvPedirIr(\'' + vJs + '\')">Marcar como pedido a ' + _mvE(v.prov) + '</button></div>';
+    else h += (v.rec ? '' : (v.pend ? '<div class="mv-sub">' + v.pend + (v.pend === 1 ? ' producto sigue sin marcar como pedido: no aparece en Recibir.' : ' productos siguen sin marcar como pedidos: no aparecen en Recibir.') + '</div>' : '')
+      + '<button type="button" class="mv-btn mv-sig mv-full" onclick="mvRecibir(\'' + vJs + '\')">Recibir de ' + _mvE(v.prov) + '</button>') + '</div>';
   });
   if (P.quedan.length) {
     h += '<div class="mv-rec mv-quedan"><div class="mv-rec-h"><b>Quedan en Ustariz para entregar hoy</b></div><div class="mv-sub">No los toques ni los mezcles con el stock: los entrega el reparto de ' + (P.quedan.some(function (p) { return p.h === 'Pilar'; }) ? 'Home y Pilar' : 'Home') + '.</div><ul class="mv-filas">';
@@ -14542,6 +14551,34 @@ function _mvEsperar(nombre, fn, n) {
   if (typeof window[nombre] === 'function') { try { fn(window[nombre]); } catch (e) {} return; }
   if (n > 60) { showToast('No pude abrir Compras: entrá a mano'); return; }
   setTimeout(function () { _mvEsperar(nombre, fn, n + 1); }, 150);
+}
+/* (1/12/2026) Compras › Pedir con la tarjeta de ese proveedor abierta y a la vista (el «Marcar como pedido» está adentro). */
+function mvPedirIr(prov) {
+  if (typeof window.go !== 'function') { showToast('Abrí Compras › Pedir'); return; }
+  window.go('busqueda');
+  _mvEsperar('abaSwitchTab', function (f) {
+    f('proveedores');
+    /* Compras pinta primero su copia y repinta cuando llegan los datos (hasta ~20 s): si la tarjeta se reemplazó, se la
+       vuelve a buscar y a traer a la vista. Si el usuario se fue de Compras, se deja de buscar. */
+    var n = 0, ult = null, t0 = Date.now(), buscar = function () {
+      /* La tab activa se lee del DOM: `window.abaCurrentTab` es una copia vieja (las globales de una sub-app en window). */
+      var ta = document.querySelector('#pg-abast .tab.active[data-tab]');
+      if (n > 5 && !(ta && ta.getAttribute('data-tab') === 'proveedores' && ta.getClientRects().length)) return;
+      if (ult && document.contains(ult)) { if (Date.now() - t0 < 25000) setTimeout(buscar, 700); return; }
+      var el = [].filter.call(document.querySelectorAll('#pg-abast .pc-n[data-prov]'), function (x) { return _mvNorm(x.getAttribute('data-prov')) === _mvNorm(prov) && x.getClientRects().length; })[0];
+      if (el) {
+        try {
+          var fi = el.closest('details.pc-fila'), se = el.closest('details.pc-sec');
+          if (se && !se.open) se.open = true; if (fi && !fi.open) fi.open = true;
+          (el.closest('.prov-card') || fi || el).scrollIntoView({ block: 'start', behavior: ult ? 'auto' : 'smooth' });
+        } catch (e) {}
+        ult = el; setTimeout(buscar, 700); return;
+      }
+      if (ult) { ult = null; setTimeout(buscar, 200); return; }
+      if (++n < 100) setTimeout(buscar, 200); else showToast('Buscá ' + prov + ' en Compras › Pedir');
+    };
+    setTimeout(buscar, 300);
+  });
 }
 function mvRecibir(prov) {
   if (typeof window.go !== 'function') { showToast('Abrí Compras › Recibir'); return; }

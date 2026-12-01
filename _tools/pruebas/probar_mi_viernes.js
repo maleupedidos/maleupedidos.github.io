@@ -35,7 +35,9 @@ function fixture(dia) {
       { k: 'Red|990002', h: 'Red', n: '990002', r: -990002, c: 'PRUEBA Cliente Dos', quien: 'PRUEBA Rep A', red: true, dada: false, ent: false, lote: '', barrio: '', reparte: '',
         items: [it('TJyQ', 'Tarta Jamón y Queso', 1, { ustariz: 1 }), it('SCo', 'Sorrentinos Cordero al Malbec', 1, {}, [{ prov: 'PRUEBA Proveedor', oc: 'OC-PR2', q: 1, cli: true }])], pz: [] },
       { k: 'Red|990003', h: 'Red', n: '990003', r: -990003, c: 'PRUEBA Cliente Tres', quien: 'PRUEBA Rep B', red: true, dada: false, ent: false, lote: '', barrio: '', reparte: '',
-        items: [it('TJyQ', 'Tarta Jamón y Queso', 2, {}, [{ prov: 'PRUEBA Proveedor', oc: 'OC-PR1', q: 2, cli: false }])], pz: [] },
+        items: [it('TJyQ', 'Tarta Jamón y Queso', 2, {}, [{ prov: 'PRUEBA Proveedor', oc: 'OC-PR1', q: 2, cli: false }]),
+                /* (1/12/2026) Igual al Red #2645: la OC del cliente sigue «Pendiente» (nadie se la pidió al proveedor). */
+                it('ECaC', 'Empanadas Carne a Cuchillo x8', 1, {}, [{ prov: 'PRUEBA Sin Pedir', oc: 'OC-PR4', q: 1, cli: true, est: 'Pendiente' }])], pz: [] },
       /* (879) Igual al Red #2590: el representante lo marco entregado SIN la bolsa. Tiene que seguir en la bolsa. */
       { k: 'Red|990005', h: 'Red', n: '990005', r: -990005, c: 'PRUEBA Cliente Cinco', quien: 'PRUEBA Rep B', red: true, dada: false, ent: true, lote: '', barrio: '', reparte: '',
         items: [it('TP', 'Tarta Pollo', 3, { ustariz: 3 }), it('TV', 'Tarta Verdura', 2, { moresco: 2 })], pz: [] },
@@ -46,7 +48,9 @@ function fixture(dia) {
       { oc: 'OC-PR2', a: 'SCo', nom: 'Sorrentinos Cordero al Malbec', q: 1, est: 'Pedido', cli: true, destino: '', llega: null, para: [{ k: 'Red|990002', q: 1 }] }] },
       /* (892) Ya recibido y con más de lo pedido: la OC era de 11 y llegaron 16 ($9.200 c/u). El estimado va con lo que llegó. */
       { prov: 'PRUEBA Recibido', total: 147200, lineas: [
-      { oc: 'OC-PR3', a: 'PPM', nom: 'Pack Muzzarella x2', q: 16, est: 'Recibido', rec: true, total: 147200, cli: false, destino: 'ustariz', llega: dia, para: [] }] }] };
+      { oc: 'OC-PR3', a: 'PPM', nom: 'Pack Muzzarella x2', q: 16, est: 'Recibido', rec: true, total: 147200, cli: false, destino: 'ustariz', llega: dia, para: [] }] },
+      { prov: 'PRUEBA Sin Pedir', total: 14700, lineas: [
+      { oc: 'OC-PR4', a: 'ECaC', nom: 'Empanadas Carne a Cuchillo x8', q: 1, est: 'Pendiente', rec: false, total: 14700, cli: true, destino: '', llega: null, para: [{ k: 'Red|990003', q: 1 }] }] }] };
 }
 
 /* Las tres verificaciones, sobre lo que la pantalla armó (`_mvPasos`) y los datos que trajo. */
@@ -150,13 +154,15 @@ async function sesionRobot() {
     await T(2000);
     const tab = await tocar(pg, '.tab[data-tab="viernes"]');
     chk('la tab VIERNES se toca', tab.ok, tab);
+    /* (977, 1/12/2026) Lucas es socio, no dueño: el viernes tiene que andar entero sin lo que es solo del dueño. */
+    if (MODO === 'real' && USUARIO_R.v !== 'tadeo') chk('entra como ' + USUARIO_R.v + ', socio y no dueño (977)', await pg.evaluate(() => typeof _esDueno === 'function' && !_esDueno()));
     await pg.waitForFunction(() => document.querySelector('#mvBody .mv-paso'), null, { timeout: 60000 }).catch(() => {});
     const n = await pg.evaluate(() => (_mv.d ? _mvPasos(_mv.d).length : 0));
     if (!chk('arma el recorrido (' + n + ' pasos)', n > 1, await pg.evaluate(() => (document.getElementById('mvBody') || {}).textContent))) { await ctx.close(); continue; }
     await verificar(pg, 'al abrir');
     const enviados = [];
     for (let i = 0; i < n; i++) {
-      const P = await pg.evaluate(() => { const ps = _mvPasos(_mv.d), i = _mvPaso(_mv.d.dia, ps.length), P = ps[i]; return { i, tipo: P.tipo, t: P.t, filas: P.filas.length, dada: !!P.dada, rep: P.rep, prov: P.prov, recs: (P.provs || []).filter((v) => !v.rec).map((v) => v.prov) }; });
+      const P = await pg.evaluate(() => { const ps = _mvPasos(_mv.d), i = _mvPaso(_mv.d.dia, ps.length), P = ps[i]; return { i, tipo: P.tipo, t: P.t, filas: P.filas.length, dada: !!P.dada, rep: P.rep, prov: P.prov, recs: (P.provs || []).filter((v) => !v.rec && !v.soloPend).map((v) => v.prov), sinPedir: (P.provs || []).filter((v) => !v.rec && v.soloPend).map((v) => v.prov) }; });
       chk('paso ' + (i + 1) + ' «' + P.t + '» se ve el título grande', await pg.evaluate((t) => (document.querySelector('.mv-donde h2') || {}).textContent === t, P.t));
       if (OUT && (i === 0 || P.tipo === 'bolsa')) await pg.screenshot({ path: path.join(OUT, 'mi_viernes_' + MODO + '_' + ancho + '_paso' + (i + 1) + '.png'), fullPage: false });
       if (P.tipo === 'dep' || P.tipo === 'prov') {
@@ -177,6 +183,19 @@ async function sesionRobot() {
           const monto = pg2.total ? String(pg2.total).replace(/\B(?=(\d{3})+(?!\d))/g, '.') : '';
           if (pg2.total) chk('paso ' + (i + 1) + ': «Pagás al retirar» de ' + P.prov + ' dice $' + monto + (pg2.todo ? ', con lo que llegó' : ' (estimado)'),
             pg2.txt.indexOf(monto) >= 0 && (pg2.todo ? /con lo que lleg/.test(pg2.txt) && !/estimado/.test(pg2.txt) : /estimado/.test(pg2.txt)), pg2);
+          /* (975, 1/12/2026) «Pagar al retirar» lleva a Pagos: el efectivo sale de la caja fuerte o de lo cobrado por cada
+             persona, NUNCA de una billetera de cambio (es para dar vuelto). Una vez por ancho, en el primer proveedor. */
+          if (!pg.__pagos975 && MODO === 'real') {
+            pg.__pagos975 = 1;
+            const rP = await tocar(pg, '.mv-paso .mv-pagar button');
+            const lug = await pg.waitForFunction(() => {
+              const bs = document.querySelectorAll('#pg-abast .aba-pago-lug-b[data-lug]');
+              return bs.length ? [].map.call(bs, (b) => b.getAttribute('data-lug')) : null;
+            }, null, { timeout: 45000 }).then((h) => h.jsonValue()).catch(() => null);
+            const bil = (lug || []).filter((x) => /^bil:/.test(x)), cob = (lug || []).filter((x) => /^cob:/.test(x));
+            chk('paso ' + (i + 1) + ': «Pagar al retirar» lleva a Pagos, y «¿De dónde salió el efectivo?» no ofrece billeteras de cambio (975: ' + cob.length + ' «Cobrado», ' + bil.length + ' billeteras)', rP.ok && lug && cob.length > 0 && !bil.length, { rP, lug });
+            await pg.evaluate(() => { go('ruta'); switchTab('viernes'); }); await T(1500);
+          }
         }
       }
       if (P.tipo === 'bolsa' && !P.dada) {
@@ -218,11 +237,40 @@ async function sesionRobot() {
       if (i === n - 1) {
         await verificar(pg, 'en el paso final');
         const recibir = await pg.locator('.mv-paso button', { hasText: 'Recibir de' }).count();
-        chk('paso final: un «Recibir de …» por proveedor sin recibir (' + recibir + ')', recibir === P.recs.length, P.recs);
+        chk('paso final: un «Recibir de …» por proveedor pedido sin recibir (' + recibir + ')', recibir === P.recs.length, P.recs);
+        /* (1/12/2026) Lo que nadie marcó como pedido no está en Recibir (693): en su lugar, «Marcar como pedido a …», que
+           lleva a Compras › Pedir con la tarjeta de ese proveedor abierta. */
+        const marcar = await pg.locator('.mv-paso button', { hasText: 'Marcar como pedido a' }).count();
+        chk('paso final: un «Marcar como pedido a …» por proveedor sin pedir (' + marcar + ')', marcar === P.sinPedir.length, P.sinPedir);
         if (OUT) await pg.screenshot({ path: path.join(OUT, 'mi_viernes_' + MODO + '_' + ancho + '_final.png'), fullPage: true });
+        const idxDe = (txt) => pg.evaluate((t) => [].findIndex.call(document.querySelectorAll('.mv-paso button.mv-full'), (b) => b.textContent.indexOf(t) === 0), txt);
+        if (marcar) {
+          const prov = P.sinPedir[0];
+          const r = await tocar(pg, '.mv-paso button.mv-full', await idxDe('Marcar como pedido a'));
+          chk('«Marcar como pedido a ' + prov + '» se toca', r.ok, r);
+          /* Las tarjetas se pintan cuando llegan los datos de Compras: se espera la de ese proveedor (en PRUEBA no existe y
+             alcanza con estar en Pedir). */
+          const v = await pg.waitForFunction(([prov, real]) => {
+            const t = document.querySelector('#pg-abast .tab.active[data-tab]');
+            if (!(t && t.getAttribute('data-tab') === 'proveedores' && t.getClientRects().length)) return null;
+            if (!real) return 'en Pedir';
+            /* abierta (en el celular va plegada en un details) y con su nombre a la vista */
+            const c = [].filter.call(document.querySelectorAll('#pg-abast .pc-n[data-prov]'), (x) => x.getAttribute('data-prov') === prov && x.getClientRects().length)[0];
+            if (!c) return null;
+            const fi = c.closest('details.pc-fila'), r = c.getBoundingClientRect();
+            return (!fi || fi.open) && r.top >= 0 && r.bottom <= innerHeight ? 'tarjeta abierta' : null;
+          }, [prov, MODO === 'real'], { timeout: 45000 }).then((h) => h.jsonValue()).catch(() => null);
+          if (MODO === 'real' && v) {   /* y sigue a la vista después del repintado con los datos frescos */
+            await T(20000);
+            const sigue = await pg.evaluate((prov) => { const c = [].filter.call(document.querySelectorAll('#pg-abast .pc-n[data-prov]'), (x) => x.getAttribute('data-prov') === prov && x.getClientRects().length)[0]; if (!c) return 'no está'; const fi = c.closest('details.pc-fila'), r = c.getBoundingClientRect(); return (!fi || fi.open) && r.top >= 0 && r.bottom <= innerHeight ? 'ok' : 'top ' + Math.round(r.top) + (fi && !fi.open ? ' cerrada' : ''); }, prov);
+            chk('a los 20 s (Compras ya repintó) la tarjeta de ' + prov + ' sigue abierta y a la vista (' + sigue + ')', sigue === 'ok', sigue);
+          }
+          chk('lleva a Compras › Pedir' + (MODO === 'real' ? ' con la tarjeta de ' + prov + ' abierta' : '') + ' (' + v + ')', MODO === 'real' ? v === 'tarjeta abierta' : !!v, v);
+          await pg.evaluate(() => { go('ruta'); switchTab('viernes'); }); await T(1500);
+        }
         if (recibir) {
           const prov = await pg.locator('.mv-paso button', { hasText: 'Recibir de' }).first().textContent();
-          const r = await tocar(pg, '.mv-paso button.mv-full', 0);
+          const r = await tocar(pg, '.mv-paso button.mv-full', await idxDe('Recibir de'));
           chk('«' + prov.trim() + '» se toca', r.ok, r);
           const sel = await pg.waitForFunction(() => { const b = document.querySelector('#pg-abast .hj-prov.on, #pg-abast .hj h3, #pg-abast #recibirList'); return b && b.getClientRects().length ? (document.querySelector('#pg-abast .hj-prov.on') || {}).textContent || 'abierta' : null; }, null, { timeout: 30000 }).then((h) => h.jsonValue()).catch(() => null);
           chk('lleva a Compras › Recibir con ese proveedor (' + sel + ')', !!sel && (MODO === 'prueba' || prov.indexOf(String(sel).split(' · ')[0].trim()) >= 0), sel);   /* (27/11, 878) el botón dice «· llega hoy» */
