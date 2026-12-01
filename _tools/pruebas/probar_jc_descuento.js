@@ -46,6 +46,12 @@ const INIT = (ses) => String.raw`try{localStorage.setItem('maleu_panel_session',
       window.__PCP.pagos.push({fecha:'01/12 17:00',monto:Number(p.monto),propina:0,forma:'Transferencia',cuenta:'galicia',cobro:'Tadeo Ustariz',nota:p.notas,descuento:dac});
       if(dac>0)window.__PCP.total-=dac;
       return ok({ok:true,directo:true,aceptada:true,repetida:false,total:window.__PCP.total,restante:0,cerrado:false,descuento:dac}); }
+    /* (988) El descuento suelto, como la base: va a descSueltos a nombre de «para» y baja el total; sacarlo lo devuelve. */
+    if(r&&r[1]==='jnt_descuento_directo'){ var q=b.p||b; window.__posts.push({rpc:r[1],b:q}); var L=window.__PCP.descSueltos||[];
+      if(q.action==='jntDescuento'){ var dm=Math.round(Number(q.monto)||0); window.__PCP.descSueltos=L.concat([{m:dm,para:q.para,op:q.clientOpId,el:''}]); window.__PCP.total-=dm;
+        return ok({ok:true,directo:true,descuento:dm,cerrado:false,op:q.clientOpId}); }
+      if(q.action==='jntDescuentoQuitar'){ var zz=L.filter(function(y){return y.op===q.op;})[0]; window.__PCP.descSueltos=L.filter(function(y){return y.op!==q.op;}); if(zz)window.__PCP.total+=zz.m;
+        return ok({ok:true,directo:true,descuentoQuitado:zz?zz.m:0}); } }
     if(m!=='GET'&&m!=='HEAD'&&!/auth\/v1\/token|storage\/v1\/object\/sign/.test(s)&&(/script\.google\.com/.test(s)||!r||!/_(pantalla|datos|base)$|^permiso_base$|^mi_deposito$|^demanda_por_deposito$|^catalogo_(red|ruta)$|^tienda_(vendedores|cuentas)$/.test(r[1]))){
       window.__posts.push({rpc:r?r[1]:s,b:b}); return ok({ok:false,err:'cortado por la prueba'});}
     return f.apply(this,arguments);};})();`;
@@ -105,6 +111,9 @@ const num = (t) => Number(String(t || '').replace(/[^\d]/g, '')) || 0;
     await pg.waitForFunction(() => [].some.call(document.querySelectorAll('.com-cob[data-com="Home|' + window.__pedK + '"] .com-fila'), (f) => /Ana Prueba/.test(f.textContent) && /Falta \$5\.000/.test(f.textContent)), null, { timeout: 10000 }).catch(() => {});
     F = await filasFicha();
     chk('Ana sigue con «Falta $5.000»', F.some((t) => /Ana Prueba/.test(t) && /Falta \$5\.000/.test(t)), F);
+    // (988) El descuento suelto se ofrece SOLO a quien pagó algo y todavía debe (Ana), con su monto.
+    const dscs = await pg.evaluate((cs) => [].map.call(document.querySelectorAll(cs + ' button.com-dsc'), (x) => ({ n: x.getAttribute('data-n'), t: x.textContent.trim(), h: x.getBoundingClientRect().height })), CS);
+    chk('Cobranza: «Maleu lo pone de descuento ($5.000)» solo en Ana, y a 44 px', dscs.length === 1 && dscs[0].n === 'Ana Prueba' && /Maleu lo pone de descuento \(\$5\.000\)/.test(dscs[0].t) && dscs[0].h >= 44, dscs);
 
     // 3. Maleu lo pone de descuento.
     await pg.evaluate(() => { window.__prompt = '25000'; window.__posts = []; });
@@ -183,6 +192,44 @@ const num = (t) => Number(String(t || '').replace(/[^\d]/g, '')) || 0;
     await pg.waitForTimeout(800);
     const cf = await pg.evaluate(() => window.__confirms.slice(-1)[0] || '');
     chk('deshacer el pago de Fede avisa que el descuento también sale', /\$3\.202 de descuento de Maleu/.test(cf) && /el descuento también se saca/.test(cf), cf);
+    // 6. (988) Lo que quedó «debiendo»: a descuento de un toque, y se puede sacar.
+    await pg.evaluate(() => { window.__posts = []; window.__confirms = []; window.confirm = function (t) { window.__confirms.push(String(t)); return true; }; });
+    await abrirCob();
+    await pg.evaluate((cs) => { const b = document.querySelector(cs + ' button.com-dsc[data-n="Ana Prueba"]'); if (b) b.scrollIntoView({ block: 'center' }); }, CS);
+    await foto(pg, 'jc_dsc_suelto_boton');
+    await tocar(CS + ' button.com-dsc[data-n="Ana Prueba"]');
+    await pg.waitForFunction(() => window.__posts.some((x) => x.rpc === 'jnt_descuento_directo'), null, { timeout: 8000 }).catch(() => {});
+    ps = await pg.evaluate(() => window.__posts);
+    const cfd = await pg.evaluate(() => window.__confirms.slice(-1)[0] || '');
+    chk('pregunta antes: «Ana pagó $20.000 y le faltan $5.000 … Maleu pone esos $5.000 de descuento»', /Ana pagó \$20\.000 y le faltan \$5\.000/.test(cfd) && /Maleu pone esos \$5\.000 de descuento/.test(cfd), cfd);
+    const otros6 = ps.filter((x) => x.rpc !== 'jnt_descuento_directo'); if (otros6.length) console.log('       (otros POST en el medio, cortados por la prueba: ' + otros6.map((x) => x.rpc).join(', ') + ')');
+    ps = ps.filter((x) => x.rpc === 'jnt_descuento_directo');
+    chk('manda jnt_descuento_directo: $5.000 a nombre de Ana, con su id', ps.length === 1 && ps[0].b.action === 'jntDescuento' && Number(ps[0].b.monto) === 5000 && ps[0].b.para === 'Ana Prueba' && /^jds-Home-/.test(ps[0].b.clientOpId), ps);
+    await pg.waitForTimeout(1500); await abrirCob();
+    await pg.waitForFunction(() => [].some.call(document.querySelectorAll('.com-cob[data-com="Home|' + window.__pedK + '"] .com-fila'), (f) => /Ana Prueba/.test(f.textContent) && /Sacar el descuento/.test(f.textContent)), null, { timeout: 10000 }).catch(() => {});
+    F = await filasFicha();
+    const ana = F.find((t) => /Ana Prueba/.test(t)) || '';
+    chk('Ana queda «Pagó», «pagó $20.000 + $5.000 de descuento de Maleu», sin «Falta» y con «Sacar el descuento de $5.000»', /Pagó/.test(ana) && /pagó \$20\.000 \+ \$5\.000 de descuento de Maleu/.test(ana) && !/Falta/.test(ana) && /Sacar el descuento de \$5\.000/.test(ana), ana);
+    chk('ya nadie tiene «Maleu lo pone de descuento»', (await pg.evaluate((cs) => document.querySelectorAll(cs + ' button.com-dsc').length, CS)) === 0);
+    const infoAna = await pg.evaluate((cs) => { const b = document.querySelector(cs + ' button.com-est.ok[data-n="Ana Prueba"]'); return b ? b.getAttribute('data-d') : null; }, CS);
+    chk('el «Pagó» de Ana no se lleva el descuento suelto (deshacer el pago no lo saca)', infoAna === '0', infoAna);
+    await foto(pg, 'jc_dsc_suelto_cobranza');
+    await pg.evaluate((k) => jcAbrir(k[0], k[1]), k);
+    await pg.waitForFunction(() => /persona/.test((document.querySelector('#jcOv .jc-r1') || {}).textContent || ''), null, { timeout: 20000 });
+    await pg.waitForTimeout(800);
+    const J2 = await pg.evaluate(() => ({ r2: [].map.call(document.querySelectorAll('#jcOv .jc-r2'), (x) => x.textContent).join(' | '), ana: ([].filter.call(document.querySelectorAll('#jcOv .jc-f'), (f) => /Ana Prueba/.test(f.textContent))[0] || {}).textContent || '' }));
+    chk('hoja: el total sigue en $103.202 y Ana «al día» con su descuento', /Total \$103\.202/.test(J2.r2) && /al día/.test(J2.ana) && /\+ \$5\.000 de descuento de Maleu/.test(J2.ana) && /Sacar el descuento/.test(J2.ana), J2);
+    await foto(pg, 'jc_dsc_suelto_hoja');
+    await pg.evaluate(() => { window.__posts = []; });
+    await tocar('#jcOv button.com-dscx[data-n="Ana Prueba"]');
+    await pg.waitForFunction(() => window.__posts.length >= 1, null, { timeout: 8000 }).catch(() => {});
+    ps = await pg.evaluate(() => window.__posts);
+    ps = ps.filter((x) => x.rpc === 'jnt_descuento_directo');
+    chk('«Sacar el descuento» manda jntDescuentoQuitar con el id de ese descuento', ps.length === 1 && ps[0].b.action === 'jntDescuentoQuitar' && /^jds-Home-/.test(ps[0].b.op), ps);
+    await pg.waitForTimeout(1500);
+    const ana2 = await pg.evaluate(() => ([].filter.call(document.querySelectorAll('#jcOv .jc-f'), (f) => /Ana Prueba/.test(f.textContent))[0] || {}).textContent || '');
+    chk('hoja: Ana vuelve a deber $5.000 y vuelve el botón del descuento', /\$5\.000/.test(ana2) && /Maleu lo pone de descuento \(\$5\.000\)/.test(ana2) && !/Sacar el descuento/.test(ana2), ana2.replace(/\s+/g, ' '));
+    await pg.evaluate(() => jcCerrar());
     chk('sin scroll de costado', await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     chk('sin errores en la página', errs.length === 0, errs);
   } catch (e) { mal++; console.log('  MAL  se cortó: ' + e.message); }
