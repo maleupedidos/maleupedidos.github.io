@@ -8,7 +8,7 @@
    después se deshace). Lo demás es la base real.
    · lou (representante, 390): la tarjeta «Clientes que conseguiste» con los dos montos y el corte, «Lo entrego yo»
      (con un toque: tiene que salir el POST red_que_lo_entregue_directo, y la guarda lo corta) y «cliente de X» en Hoy.
-   · tadeo (admin, 1440 o 390): la ficha de un pedido con «Lo eligió el cliente» y «Cambiar quién lo consiguió» (abre el
+   · tadeo (admin, 1440 o 390): la ficha de un pedido con «Lo eligió el cliente» y «Quién lo consiguió» (abre el
      selector), y Tendencia › «Casas nuevas por origen» (con filas y vacía). */
 'use strict';
 const fs = require('fs'), path = require('path');
@@ -99,10 +99,10 @@ const pausa = ms => new Promise(r => setTimeout(r, ms));
         await pausa(400); await foto('ficha');
         await ev(`(function(){var b=document.querySelector('#ordConocio button');if(b)b.click();return 1;})()`);
         await pausa(800);
-        out.cambiar = await ev(`(function(){var o=document.getElementById('consOv');if(!o)return 'no abrió';var s=document.getElementById('consSel');
+        out.cambiar = await ev(`(function(){var o=document.getElementById('quienOv');if(!o)return 'no abrió';var s=document.getElementById('quienSel');
           return {abrio:true, opciones:s?[].map.call(s.options,function(x){return x.text;}):[], elegido:s?s.value:''};})()`);
         await foto('cambiar');
-        await ev(`(function(){var o=document.getElementById('consOv');if(o)o.remove();return 1;})()`);
+        await ev(`(function(){var o=document.getElementById('quienOv');if(o)o.remove();return 1;})()`);
       }
       // Tendencia › Casas nuevas por origen
       await ev(`(function(){try{go('ventas');}catch(e){}return 1;})()`); await pausa(2500);

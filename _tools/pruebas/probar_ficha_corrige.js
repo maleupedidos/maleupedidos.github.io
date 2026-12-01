@@ -52,8 +52,8 @@ const foto = async (pg, nom) => {
         return { botones: [].map.call(document.querySelectorAll('#ordDrawer .ord-btn'), (x) => x.textContent.trim()), costo: /Costo\s*\$|Margen bruto/.test(t), mg: !!document.querySelector('#ordDrawer .ofx-mg') }; });
       chk('«Más opciones» con «Cambiar fecha y hora del cobro» y «Deshacer el cobro» (' + clave[3] + ', Home #' + clave[1] + ')', f.botones.indexOf('Cambiar fecha y hora del cobro') >= 0 && f.botones.indexOf('Deshacer el cobro') >= 0, f.botones);
       chk('«Editar productos» en la ficha, y ningún «Editar en Pedidos»', f.botones.indexOf('Editar productos') >= 0 && f.botones.indexOf('Editar en Pedidos') < 0, f.botones);
-      if (rol === 'admin') chk('el admin ve costo y margen, y «Lo consiguió…»', f.mg && f.botones.indexOf('Lo consiguió…') >= 0, f);
-      else chk('el equipo NO ve costo ni margen, ni «Lo consiguió…»', !f.costo && !f.mg && f.botones.indexOf('Lo consiguió…') < 0, f);
+      if (rol === 'admin') chk('el admin ve costo y margen, y «Quién lo consiguió»', f.mg && f.botones.indexOf('Quién lo consiguió') >= 0, f);
+      else chk('el equipo NO ve costo ni margen, ni «Quién lo consiguió»', !f.costo && !f.mg && f.botones.indexOf('Quién lo consiguió') < 0, f);
       await foto(pg, 'ficha_mas_' + rol + '_390');
       // Deshacer: el nombre y el motivo
       await pg.evaluate(() => { [].find.call(document.querySelectorAll('#ordDrawer .ord-btn'), (x) => x.textContent.trim() === 'Deshacer el cobro').click(); });
