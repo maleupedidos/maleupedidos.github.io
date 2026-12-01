@@ -62,12 +62,13 @@ const num = (t) => Number(String(t || '').replace(/[^\d]/g, '')) || 0;
   const tocar = async (sel) => { const l = pg.locator(sel + ' >> visible=true').first(); await l.scrollIntoViewIfNeeded(); if (W < 800) await l.tap(); else await l.click(); await pg.waitForTimeout(500); };
   const CS = '.com-cob[data-com="Home|' + PN + '"]';
   const abrirCob = async () => { await pg.evaluate((cs) => { [].forEach.call(document.querySelectorAll(cs), (c) => { let e = c.parentElement; while (e && e !== document.body) { if (e.tagName === 'DETAILS' && !e.open) e.open = true; e = e.parentElement; } }); [].forEach.call(document.querySelectorAll(cs + ' details.com-desp'), (d) => { if (!d.open) { d.open = true; try { _COM.desp[d.getAttribute('data-id')] = 1; } catch (e) {} } }); const c = [].filter.call(document.querySelectorAll(cs), (x) => x.offsetParent)[0]; if (c) c.scrollIntoView({ block: 'start' }); window.__nCob = document.querySelectorAll(cs).length; }, CS); await pg.waitForTimeout(400); };
-  const filasFicha = () => pg.evaluate((cs) => [].map.call(document.querySelectorAll(cs + ' .com-fila'), (f) => f.textContent.replace(/\s+/g, ' ').trim()), CS);
+  const filasFicha = () => pg.evaluate((cs) => [].map.call(document.querySelectorAll(cs + ' .com-fila'), (f) => f.textContent.replace(/\s+/g, ' ').trim()).filter((t) => /le toca/.test(t)), CS);   /* solo las personas (no «Cobros a cuenta») */
   try {
     await pg.goto(BASE, { waitUntil: 'domcontentloaded' });
     await pg.waitForFunction(() => typeof window.jcAbrir === 'function' && window.D && Array.isArray(D.pedidos) && D.pedidos.length > 50, null, { timeout: 120000 });
     await pg.waitForTimeout(2500);
-    const k = await pg.evaluate((pn) => { const p = _comPed('Home', pn); if (!p) return null; window.__pedK = String(p.n); delete _FCB[_comK(p)]; return [p.h, String(p.n), Number(p.r) || 0]; }, PN);
+    const k = await pg.evaluate((pn) => { const p = _comPed('Home', pn); if (!p) return null; p.$ = 103202; p.vn = true; p.pef = 0; p.ptr = 0; window._recargarPedidos = function () {};   /* SOLO en la página: el caso no depende de lo que tenga hoy el pedido real (ni de que una recarga lo traiga de vuelta) */
+      window.__pedK = String(p.n); delete _FCB[_comK(p)]; return [p.h, String(p.n), Number(p.r) || 0]; }, PN);
     if (!k) throw new Error('no está el pedido Home #' + PN);
     await pg.evaluate(() => { go('ruta'); });
     await pg.waitForFunction(() => typeof switchTab === 'function', null, { timeout: 30000 });
@@ -148,12 +149,17 @@ const num = (t) => Number(String(t || '').replace(/[^\d]/g, '')) || 0;
     await pg.evaluate((k) => jcAbrir(k[0], k[1]), k);
     await pg.waitForFunction(() => document.querySelectorAll('#jcOv button.jc-pago').length >= 3, null, { timeout: 20000 }).catch(() => {});
     await pg.evaluate(() => { window.__posts = []; window.__prompts = []; window.__prompt = null; const f = window.prompt; window.prompt = function (t, v) { window.__prompts.push({ t: String(t), v: String(v) }); return window.__promptRta; }; });
+    // (v1431, Tadeo 18:30: «toqué rápido y puse que pagué») El campo arranca vacío: aceptar sin escribir no anota nada.
+    await pg.evaluate(() => { window.__promptRta = ''; });
+    await tocar('#jcOv button.jc-pago[data-n="Bea Prueba"]');
+    await pg.waitForTimeout(1200);
+    let pr = await pg.evaluate(() => window.__prompts.slice(-1)[0] || null);
+    chk('hoja: «Pagó» de Bea pregunta cuánto, con el campo VACÍO y «Le toca $25.000» como ayuda', !!pr && /Cuánto le pagó Bea/.test(pr.t) && /Le toca \$25\.000/.test(pr.t) && pr.v === '', pr);
+    chk('hoja: aceptar sin escribir no anota nada', (await pg.evaluate(() => window.__posts.length)) === 0, await pg.evaluate(() => window.__posts));
     await pg.evaluate(() => { window.__promptRta = '25000'; });
     await tocar('#jcOv button.jc-pago[data-n="Bea Prueba"]');
     await pg.waitForFunction(() => window.__posts.length >= 1, null, { timeout: 8000 }).catch(() => {});
-    let pr = await pg.evaluate(() => window.__prompts.slice(-1)[0] || null);
     ps = await pg.evaluate(() => window.__posts);
-    chk('hoja: «Pagó» de Bea pregunta cuánto, con $25.000 precargado', !!pr && /Cuánto le pagó Bea/.test(pr.t) && pr.v === '25000', pr);
     chk('hoja: pagó justo → cobro de $25.000 a nombre de Bea, sin hoja de opciones y sin la marca', ps.length === 1 && ps[0].rpc === 'cobrar_parcial_directo' && Number(ps[0].b.monto) === 25000 && ps[0].b.pagador === 'Bea Prueba' && !('descuentoAceptado' in ps[0].b) && !(await pg.$('#comDescOv')), ps);
     await pg.waitForTimeout(1200);
     await pg.evaluate(() => { window.__posts = []; window.__promptRta = '20000'; });
