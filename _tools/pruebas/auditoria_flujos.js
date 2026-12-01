@@ -186,6 +186,10 @@ async function cargarPedido(medio, yaPago, opt) {
    arreglo estaba solo en `guardar()` y «Ya me pagó» toca GUARDAR por su cuenta, así que siguió sin alta (5 medios × 2 motores). */
 /* `npConocio` vive adentro de la sub-app: la de window es una copia. Se mide el DOM. El rpc tarda: hasta 4 s. */
 async function contestarConocio() {
+  /* (1/12/2026, alertas #995 y #1002 del robot) El catálogo de la base llega cuando llega y _npCatAplicar reemplaza NP_CAT
+     en el lugar, sin PRUEBA: el total cambia y GUARDAR corta. Antes de cada GUARDAR se vuelve a agregar si hace falta. */
+  await pg.evaluate((pid) => { pid = Number(pid); if (!(pid > 0) || NP_CAT_FLAT.some((x) => x.id === pid)) return;
+    const it = { id: pid, abbr: 'PRUEBA', n: 'PRUEBA' }; NP_CAT.push({ cat: 'PRUEBA', items: [it] }); NP_CAT_FLAT.push(it); try { npUpdateTotal(); } catch (e) {} }, E && E.producto_id).catch(() => {});
   const pregunta = await esperar(() => { const w = document.getElementById('npConocioWrap'); return !!(w && w.style.display !== 'none'); }, null, 4000);
   if (!pregunta) return;
   await tocar('#npConocio .np-chip', 'Otro');

@@ -537,7 +537,13 @@ const rpc = (fn, p) => ev(`(async function(){ var sb=await _sbPermiso(true); if(
          el robot en SU navegador. npCart no se lee de window (npReset lo reasigna): se mira el contador de cada tarjeta. */
       var pid=Number(${JSON.stringify(E.producto_id == null ? null : E.producto_id)}), uso='';
       if(!(pid>0))return {err:'falta el id de tienda de PRUEBA: no uso un producto real'};
-      if(!NP_CAT_FLAT.some(function(x){return x.id===pid;})){ var itP={id:pid,abbr:'PRUEBA',n:'PRUEBA'}; NP_CAT.push({cat:'PRUEBA',items:[itP]}); NP_CAT_FLAT.push(itP); }
+      /* (1/12/2026, alertas #995 y #1002) El catálogo de la base llega cuando llega y _npCatAplicar reemplaza NP_CAT EN EL
+         LUGAR, sin PRUEBA: el carrito se quedaba sin precio (#995) o el total cambiaba después de cobrar y GUARDAR cortaba
+         con un aviso, callado para el robot (#1002, 90 s). NP_CAT y NP_CAT_FLAT son los mismos arreglos que usa la sub-app:
+         PRUEBA se vuelve a agregar antes de cada momento que importa, y se cuenta cuántas veces hizo falta. */
+      window.__robPruebaRe=0;
+      window.__robPrueba=function(){ if(NP_CAT_FLAT.some(function(x){return x.id===pid;}))return 0; var itP={id:pid,abbr:'PRUEBA',n:'PRUEBA'}; NP_CAT.push({cat:'PRUEBA',items:[itP]}); NP_CAT_FLAT.push(itP); window.__robPruebaRe++; return 1; };
+      window.__robPrueba(); window.__robPruebaRe=0;
       if(!(npLineUnit('PRUEBA','')>0)){ try{ window.NP_PRECIOS.PRUEBA={p:1000,c:500,pc:1000}; }catch(e){} }
       var otros=function(){ return [].filter.call(document.querySelectorAll('[id^="npQty_"]'),function(x){return x.id!=='npQty_'+pid&&Number(x.textContent)>0;}).map(function(x){return x.id;}); };
       if(otros().length||((npDiscountInfo()||{}).total||0)!==0)return {err:'el carrito ya traía productos reales: '+otros().join()};
@@ -555,8 +561,9 @@ const rpc = (fn, p) => ev(`(async function(){ var sb=await _sbPermiso(true); if(
       if(typeof npDepElegido!=='function'||npDepElegido()!==${JSON.stringify(DEP)})return {err:'el selector «Sale de» no tiene el depósito prueba: no guardo (saldría de un freezer real) · ve: '+[].map.call(document.querySelectorAll('.np-dep-op'),function(b){return b.getAttribute('data-dep');}).join()+' · rol '+((typeof SESSION!=='undefined'&&SESSION&&SESSION.rol)||'?')};
       var og=document.getElementById('npOrigen'); og.value='Pendiente'; og.dispatchEvent(new Event('change',{bubbles:true}));
       npSetPago(${JSON.stringify(medio)});
+      if(window.__robPrueba()){ try{ npUpdateTotal(); }catch(e){} if(((npDiscountInfo()||{}).total||0)>0)uso=String(pid); }
       var yc=document.getElementById('npYaCobrado'); yc.checked=true; try{ npToggleYaCobrado(); }catch(e){}
-      var tot=(npDiscountInfo()||{}).total||0; if(!uso||!(tot>0))return {err:'no encontré un producto con precio para el carrito'};
+      var tot=(npDiscountInfo()||{}).total||0; if(!uso||!(tot>0))return {err:'no encontré un producto con precio para el carrito (PRUEBA vuelto a agregar '+window.__robPruebaRe+' veces · en el catálogo: '+NP_CAT_FLAT.some(function(x){return x.id===pid;})+' · precio '+npLineUnit('PRUEBA','')+')'};
       /* (27/11/2026, B.6) El tilde abre el cuadro YA, antes de guardar: se cobra primero y GUARDAR va después. */
       window.__npCobroPreEnviado=null; return {prod:uso,total:tot}; })()`, 30000);
     if (!r0 || r0.err) return { ok: false, detalle: (r0 && r0.err) || 'no pude cargar el formulario' };
@@ -591,7 +598,29 @@ const rpc = (fn, p) => ev(`(async function(){ var sb=await _sbPermiso(true); if(
     if (!cerro) { await ev(`window.confirm=window.__cfRobot||window.confirm; 1`).catch(() => 0); return { ok: false, detalle: hechos.join(' → ') + ' · el cuadro siguió abierto después de «Confirmar cobro»' }; }
     /* Como Tadeo: GUARDAR y apenas guarda toca «Listo →» (se va de + PEDIDO antes de que vuelva el alta). El cobro anotado
        sale solo cuando el alta vuelve con número. */
-    await ev(`(function(){ window.__npCobroPreEnviado=null; npGuardar(); setTimeout(function(){ try{ npListo(); }catch(e){} },150); return 1; })()`);
+    /* (1/12/2026, #1002) Si el catálogo llegó mientras se cobraba, PRUEBA se vuelve a agregar ANTES de guardar. Y si GUARDAR
+       no sale (corta con un aviso), se dice cuál en 6 s, en vez de esperar 90 s sin saber por qué. */
+    /* ROBOT_CATALOGO_TARDE=1 (solo para probar el robot, como ROBOT_FALLA_SIMULADA): el catálogo de la base llega JUSTO
+       antes de GUARDAR, como en la #1002. «=sin-arreglo» además no vuelve a agregar PRUEBA (la vuelta atrás). */
+    if (process.env.ROBOT_CATALOGO_TARDE) {
+      const tarde = await ev(`(async function(){ var d=await _baseRpc('catalogo_ruta',{}); var g=_npCatDeLista(d&&d.productos); var ap=g?_npCatAplicar(g):false;
+        ${process.env.ROBOT_CATALOGO_TARDE === 'sin-arreglo' ? 'window.__robPrueba=function(){return 0;};' : ''}
+        return {aplico:ap, prueba:NP_CAT_FLAT.some(function(x){return x.abbr==='PRUEBA';})}; })()`, 30000).catch((e) => ({ err: e.message }));
+      hechos.push('(simulado) llegó el catálogo: ' + JSON.stringify(tarde));
+    }
+    const g0 = await ev(`(function(){ var re=window.__robPrueba?window.__robPrueba():0; try{ if(re)npUpdateTotal(); }catch(e){}
+      var vig=typeof _npCobroPreVigente==='function'?_npCobroPreVigente():null; window.__npCobroPreEnviado=null; window.__altaDe=null;
+      /* La señal de que GUARDAR salió: un alta nueva en la cola local (npSaving no se usa) o la respuesta del alta. */
+      window.__robCola0=(typeof _npColaLeer==='function'?_npColaLeer():[]).map(function(x){return x.coid;});
+      npGuardar(); setTimeout(function(){ try{ npListo(); }catch(e){} },150); return {re:re,vig:vig,vecesRe:window.__robPruebaRe||0}; })()`);
+    if (g0 && g0.vecesRe) hechos.push('el catálogo llegó tarde: PRUEBA se volvió a agregar ' + g0.vecesRe + ' vez/veces');
+    const sale = await esperar(`(function(){ if(window.__npCobroPreEnviado||window.__altaDe)return 1;
+      var c=(typeof _npColaLeer==='function'?_npColaLeer():[]).some(function(x){return (window.__robCola0||[]).indexOf(x.coid)<0;}); return c?1:null; })()`, 6000);
+    if (!sale) {
+      const av = await ev(`(function(){ var t=document.getElementById('rutToast')||document.querySelector('.toast'); return t?t.textContent.trim().slice(0,160):''; })()`).catch(() => '');
+      await ev(`window.confirm=window.__cfRobot||window.confirm; 1`).catch(() => 0);
+      return { ok: false, detalle: hechos.join(' → ') + ' · GUARDAR no salió en 6 s · aviso: «' + av + '» · cobro vigente: ' + (g0 && g0.vig) };
+    }
     const env = await esperar(`(function(){ var e=window.__npCobroPreEnviado; return e&&e.n?{n:String(e.n)}:null; })()`, 90000);
     await ev(`window.confirm=window.__cfRobot||window.confirm; 1`).catch(() => 0);
     if (!env) return { ok: false, detalle: hechos.join(' → ') + ' · GUARDAR: el alta no volvió con el cobro en 90 s (puede haber quedado No Cobrado)' };
