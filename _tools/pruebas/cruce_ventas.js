@@ -27,6 +27,13 @@ const EXPR = `(async function(){
   /* Los pedidos livianos llegan primero y el volcado completo unos segundos después: se espera al completo. */
   for(var i2=0;i2<60&&!(typeof _pedidosCompletos==='function'?_pedidosCompletos():(D.pedidos.length>VD.length*0.9));i2++)await pausa(500);
   if(!(typeof VD!=='undefined'&&VD&&VD.length))return {ok:false,difs:['no llegaron las ventas (VD)']};
+  /* (30/11/2026, alertas #992 y #996) LA MISMA FOTO PARA TODOS. Resultados se pide fresco a la base (_libTraer) y la
+     referencia sale de D.pedidos y VD, bajados cuando abrió la página. Al usuario robot no le llega el en vivo, así que
+     el pedido Home PRUEBA de $2.900 que el mismo robot acaba de entregar (paso «d838») estaba en el libro y no en Inicio:
+     «Inicio 19306904 / Resultados 19309804», y al reintento, 4 s después, ya coincidía. Los PRUEBA solo los ve el robot
+     (_veo_prueba): para Tadeo y Lucas no había diferencia. Se traen las ventas y los pedidos de la base ANTES de comparar. */
+  try{ var _sbF=await _sbPermiso(true); if(_sbF&&typeof _ventasBase==='function'){ var _rv=await _ventasBase(_sbF); if(_rv&&_rv.d&&Array.isArray(_rv.d.v)){ VD=_rv.d.v; if(Array.isArray(_rv.d.reg))VREG=_rv.d.reg; } } }catch(eF){}
+  try{ if(typeof _pedVivoTodo==='function')await _pedVivoTodo(); }catch(eP){}
   try{ if(typeof vClearAll==='function')vClearAll(true); }catch(e){}
   var h=new Date(); h=new Date(h.getFullYear(),h.getMonth(),h.getDate());
   var lun=new Date(h.getFullYear(),h.getMonth(),h.getDate()-((h.getDay()+6)%7));
