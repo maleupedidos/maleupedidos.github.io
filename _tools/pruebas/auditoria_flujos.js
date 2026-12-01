@@ -368,6 +368,16 @@ const cuentaDom = (cont) => pg.evaluate((cont) => { const c = document.querySele
   const est = per.map((f) => ((f.querySelector('.com-est') || {}).textContent || '').trim());
   return { cada: Number(((c.querySelector('.com-cuenta b') || {}).textContent || '').replace(/\D/g, '')), n: per.length,
     falta: est.filter((t) => /^Falta/.test(t)).map((t) => Number(t.replace(/\D/g, ''))).sort((a, b) => a - b), pago: est.filter((t) => /^Pagó/.test(t)).length }; }, cont);
+/* (30/11/2026) Desde la v1393 (juntada simple) la ficha no tiene el bloque .com: la cuenta vive en la hoja aparte «La cuenta
+   de la juntada» (#jcOv), que se abre con su botón. De ahí se leen «N personas · $X cada uno». */
+async function cuentaHoja(cont) {
+  const b = await tocar(cont + ' .com-cuenta-b', 'La cuenta de la juntada'); if (!b) return null;
+  await esperar(() => !!document.querySelector('#jcOv .jc-r1'), null, 10000);
+  const r = await pg.evaluate(() => { const t = ((document.querySelector('#jcOv .jc-r1') || {}).textContent || '').trim(), m = /^(\d+) personas? · \$([\d.]+) cada uno/.exec(t);
+    return m ? { n: Number(m[1]), cada: Number(m[2].replace(/\./g, '')), hoja: t } : { hoja: t }; });
+  await pg.evaluate(() => { try { jcCerrar(); } catch (e) {} }); await T(300);
+  return r;
+}
 async function mandarCuenta(cont, nombre, totalEsperado) {
   const s0 = await pg.evaluate(() => window.__shares.length);
   /* La juntada se repinta cuando llegan sus datos (y la ficha, su cobro): se toca cuando el botón quedó quieto 1,5 s. */
@@ -386,10 +396,10 @@ async function mandarCuenta(cont, nombre, totalEsperado) {
   fs.writeFileSync(path.join(OUT, 'au_' + (COMPU ? '1440' : '393') + '_cuenta_' + nombre.replace(/\W+/g, '_') + '.png'), Buffer.from(r.url.split(',')[1], 'base64'));
   console.log('       texto:\n         ' + r.txt.replace(/\n/g, '\n         '));
   chk(nombre + ': la imagen es angosta (720 px = 360 a 2×, se lee a 393 sin zoom) · ' + (r.dim && r.dim.w + '×' + r.dim.h), r.dim && r.dim.w === 720 && r.dim.h > 300 && r.dim.h < 720 * 4, r.dim);
-  const C = leerCuenta(r.txt), D0 = await cuentaDom(cont), M = C.bl.find((x) => /Maleu/.test(x.t));
+  const C = leerCuenta(r.txt), D0 = (await cuentaDom(cont)) || (await cuentaHoja(cont)), M = C.bl.find((x) => /Maleu/.test(x.t));
   chk(nombre + ': «Son ' + C.n + ' · cada uno $' + C.cada + '» = la pantalla (' + (D0 && D0.n) + ', $' + (D0 && D0.cada) + ')', D0 && C.n === D0.n && C.cada === D0.cada, { C, D0 });
   chk(nombre + ': total $' + C.total + (totalEsperado ? ' = $' + totalEsperado : '') + ' y los renglones suman el total', C.total > 0 && (!totalEsperado || C.total === totalEsperado) && C.lineas.reduce((a, x) => a + x, 0) === C.total, C);
-  if (M) chk(nombre + ': «Le pasan a Maleu (alias ' + M.al + ')»: lo que falta = los «Falta» de la pantalla, y ' + M.f.filter((x) => x.ya).length + ' tachados = los «Pagó»',
+  if (M && D0 && D0.falta) chk(nombre + ': «Le pasan a Maleu (alias ' + M.al + ')»: lo que falta = los «Falta» de la pantalla, y ' + M.f.filter((x) => x.ya).length + ' tachados = los «Pagó»',
     M.al === 'maleu26' && JSON.stringify(M.f.filter((x) => !x.ya).map((x) => x.m).sort((a, b) => a - b)) === JSON.stringify(D0.falta) && M.f.filter((x) => x.ya).length === D0.pago, { M, D0 });
   chk(nombre + ': sin número de pedido ni «Home» (es para el cliente)', !/#\d|\bHome\b|PRUEBA Robot.*pidió/.test(r.txt), r.txt);
   return C;
@@ -521,7 +531,7 @@ async function flujoJuntada() {
   const VERD = 3000, rg = await rpc('juntada_gasto_directo', { p: { grp: 'Pedido Home ' + n, quien: 'PRUEBA Beto', que: 'Verduras', monto: VERD } });
   if (chk('cuenta: gasto de afuera de Beto (Verduras $' + VERD + ')', rg && rg.ok !== false && rg.http === 200, rg)) {
     await pg.evaluate((n) => { go('pedidos'); const p = (D.pedidos || []).find((x) => x.h === 'Home' && String(x.n) === String(n)); if (p) { openOrdDetail(p.h, String(p.n), Number(p.r) || 0); _comDatos(p, true).then(() => _comPintar(p.h, String(p.n))); } }, n);
-    await esperar(() => /Verduras/.test((document.querySelector('#ordBody .com') || {}).textContent || ''), null, 20000);
+    await esperar(() => !!document.querySelector('#ordBody .com-mandar-ficha .com-mandar') || /Verduras/.test((document.querySelector('#ordBody .com') || {}).textContent || ''), null, 20000);
     const M3 = await mandarCuenta('#ordBody', 'cuenta cobrada con verduras', tot + VERD);
     if (M3) {
       const M = M3.bl.find((x) => /Maleu/.test(x.t)), Bt = M3.bl.find((x) => /Le pasan a PRUEBA B/.test(x.t));
@@ -1002,7 +1012,20 @@ async function flujoNegativo() {
 }
 async function irCobranza(opt) {
   opt = opt || {};
-  if (!COMPU && !(await pg.evaluate(() => document.body.classList.contains('sb-open')))) await tocar('.hdr-burger', '', '', { callado: true, espera: 600 });
+  if (!COMPU) {
+    /* (30/11/2026) El cajón entra deslizándose (.24 s). Si el toque a la hamburguesa no lo abrió (algo encima un instante, o
+       la pantalla se repintó), el botón quedaba afuera (x −99) y el robot lo tocaba igual. Se espera a que esté a la vista y
+       se reintenta; si no abre, se dice qué tapaba la hamburguesa (eso sí sería del ERP). */
+    const enVista = () => pg.evaluate(() => { const b = document.querySelector('.snav .bn[data-p="cobranza"]'); if (!b) return false; const r = b.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth; });
+    let abierto = await enVista(), quien = '';
+    for (let k = 0; k < 3 && !abierto; k++) {
+      if (!(await pg.evaluate(() => document.body.classList.contains('sb-open')))) await tocar('.hdr-burger', '', '', { callado: true, espera: 600 });
+      for (let j = 0; j < 10 && !abierto; j++) { abierto = await enVista(); if (!abierto) await T(200); }
+      if (!abierto) quien = await pg.evaluate(() => { const b = document.querySelector('.hdr-burger'); if (!b) return 'sin hamburguesa'; const r = b.getBoundingClientRect(), h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return (document.body.classList.contains('sb-open') ? 'sb-open · ' : '') + (h ? (h.id ? '#' + h.id : h.tagName.toLowerCase() + '.' + String(h.className || '').split(' ').slice(0, 2).join('.')) : 'nada'); });
+    }
+    if (!abierto) chk('el menú de abajo se abre con la hamburguesa (para ir a Cobranza)', false, { quien });
+  }
   const t = await tocar('.snav .bn[data-p="cobranza"]', '', '', { callado: !!opt.callado, espera: opt.espera || 1500 });
   if (!t) chk('el menú tiene «Cobranza»', false);
   if (!COMPU) await pg.evaluate(() => { if (document.body.classList.contains('sb-open') && typeof sbToggle === 'function' && innerWidth < 1024) sbToggle(); });
