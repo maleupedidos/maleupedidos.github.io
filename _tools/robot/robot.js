@@ -27,6 +27,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), os = require('os');
 const cdp = require('../pruebas/cdp.js');
+const carga = require('./carga.js');
 /* ROBOT_LOCAL=1 (deploy.sh, 4/11/2026): levanta su propio servidor con el app.html recién armado y prueba ESO, lo que se
    va a publicar. El backend y la base siguen siendo los de producción. */
 let URL_APP = process.env.BASE_URL || 'https://app.maleu.com.ar/app.html', SERVIDOR = null;
@@ -95,16 +96,27 @@ async function paso(nombre, fn, opt) {
   };
   let v1 = await vuelta(), r = v1.r, ms = v1.ms, apps = v1.apps;
   if (!r.ok && !apps.length && !opt.esperado && !opt.sinReintento) {
-    console.log('  ..   ' + nombre + '  falló en ' + ms + ' ms (' + String(r.detalle || '').slice(0, 160) + '): un reintento');
+    /* (30/11/2026, encargo 4) DE QUIÉN ES LA LENTITUD, en el momento: el pulso de la API, el hilo de la página, node y la
+       CPU de la máquina (carga.js). Si la API está saturada, el reintento espera a que se calme (hasta 90 s): reintentar
+       con la base ahogada repetía el mismo rojo (Cobranza 2.451 y 2.458 ms a las 12:32 y 12:37, con la base trabada). */
+    const d1 = await carga.medir(ev).catch(() => null), q1 = carga.veredicto(d1);
+    let calma = null;
+    if (/la base|la máquina/.test(q1)) calma = await carga.esperarCalma(ev).catch(() => null);
+    console.log('  ..   ' + nombre + '  falló en ' + ms + ' ms (' + String(r.detalle || '').slice(0, 160) + '): un reintento · de quién: ' + q1 + ' · ' + carga.texto(d1) + (calma ? ' · esperé ' + Math.round(calma.espero / 1000) + ' s a que la API se calme (' + carga.texto(calma.m) + ')' : ''));
     PREFIJO = PREFIJO_BASE + 'r2-';   /* (30/11/2026) clientOpId nuevos: si no, el reintento repite el 1er intento */
     const v2 = await vuelta();
     PREFIJO = PREFIJO_BASE;
+    const _quien = ' · 1er intento: ' + q1 + ' (' + carga.texto(d1) + ')' + (calma ? ' · esperó ' + Math.round(calma.espero / 1000) + ' s la calma' : '');
+    (METRICAS.lentitud || (METRICAS.lentitud = [])).push({ paso: nombre, ms1: ms, ms2: v2.ms, ok2: !!v2.r.ok, quien: q1, med: d1, calma: calma && calma.espero });
     if (v2.r.ok && !v2.apps.length) {
-      const _int = '«' + nombre + '» falló en ' + ms + ' ms (' + String(r.detalle || 'falló').slice(0, 200) + ') y pasó al reintento en ' + v2.ms + ' ms';
+      const _int = '«' + nombre + '» falló en ' + ms + ' ms (' + String(r.detalle || 'falló').slice(0, 200) + ') y pasó al reintento en ' + v2.ms + ' ms' + _quien;
       hallazgos.push('intermitente: ' + _int); intermitentes.push(_int);
-      r = Object.assign({}, v2.r, { detalle: 'INTERMITENTE (pasó al reintento en ' + v2.ms + ' ms; la 1ª falló en ' + ms + ' ms) · ' + (v2.r.detalle || '') });
+      r = Object.assign({}, v2.r, { detalle: 'INTERMITENTE (pasó al reintento en ' + v2.ms + ' ms; la 1ª falló en ' + ms + ' ms' + _quien + ') · ' + (v2.r.detalle || '') });
       ms = v2.ms; apps = v2.apps;
-    } else { r = v2.r; apps = v2.apps; r.detalle = 'falló dos veces · ' + (r.detalle || ''); ms = v2.ms; }
+    } else {
+      const d2 = await carga.medir(ev).catch(() => null);
+      r = v2.r; apps = v2.apps; r.detalle = 'falló dos veces (1ª ' + ms + ' ms, 2ª ' + v2.ms + ' ms)' + _quien + ' · 2º intento: ' + carga.veredicto(d2) + ' (' + carga.texto(d2) + ') · ' + (r.detalle || ''); ms = v2.ms;
+    }
   }
   if (apps.length) { r.ok = false; hallazgos.push(nombre + ': intentó ir a Apps Script (' + [...new Set(apps)].join(', ') + ')'); }
   /* (5/11/2026, Organizador) ROJO ESPERADO: un paso armado antes de que la base tenga lo suyo (opt.esperado = la migración).
@@ -172,6 +184,9 @@ const rpc = (fn, p) => ev(`(async function(){ var sb=await _sbPermiso(true); if(
     return { ok: !!ok, detalle: 'login ' + JSON.stringify(de) };
   }, { topeMs: 15000 });
   if (!pasos[0].ok) return terminar();
+  /* (30/11/2026, encargo 4) El pulso al arrancar: la línea de base de esta corrida (carga.js). */
+  METRICAS.pulso_inicio = await carga.medir(ev).catch(() => null);
+  console.log('  pulso al arrancar: ' + carga.texto(METRICAS.pulso_inicio) + ' → ' + carga.veredicto(METRICAS.pulso_inicio));
 
   /* ¿Están las entidades PRUEBA? Sin ellas, los pasos que escriben no corren. */
   /* EL EFECTIVO REAL NO SE MUEVE (4/11/2026, Organizador; Supa 441). Se mide la caja como la ve Tadeo (sin lo PRUEBA) al
@@ -1190,6 +1205,7 @@ async function terminar() {
      código 0 y deploy.sh lo tomaba por bueno. Sin pasos, o si reventó antes de terminar, sale con 3 y dice «NO CORRIÓ».
      (El 2 sigue siendo «sin credenciales», que deploy.sh saltea a propósito.) */
   const noCorrio = !pasos.length || hallazgos.some((h) => /^el robot reventó/.test(h));
+  if (cli && pasos.length) { METRICAS.pulso_fin = await carga.medir(ev).catch(() => null); console.log('pulso al terminar: ' + carga.texto(METRICAS.pulso_fin) + ' → ' + carga.veredicto(METRICAS.pulso_fin)); }
   if (Object.keys(METRICAS).length) console.log('métricas: ' + JSON.stringify(METRICAS));
   console.log('\n' + (pasos.length - mal) + ' de ' + pasos.length + ' pasos bien' + (hallazgos.length ? ' · hallazgos:\n  - ' + hallazgos.join('\n  - ') : ''));
   if (!process.env.ROBOT_SIN_REPORTE && cli) {
