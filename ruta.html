@@ -16270,6 +16270,25 @@ function npPzDisp(abbr){
   l.sort(function(a,b){ return (a.res?1:0)-(b.res?1:0)||Number(a.kg)-Number(b.kg); });
   return l;
 }
+/* (1/12/2026) ¿El producto es carne por kilo con piezas cargadas? Sin la lista de piezas todavía (NP_PIEZAS null) no
+   se sabe: no se frena (lo controla la base al reservar). */
+function _npProd(id){ var r=null; NP_CAT_FLAT.forEach(function(p){ if(p.id===id)r=p; }); return r; }
+function _npNombreDe(id){ var p=_npProd(id); return p?(p.n||p.abbr):String(id); }
+function _npEsCarneConPiezas(id){
+  var p=_npProd(id); if(!p||npUni(p.abbr)!=='kg'||NP_PIEZAS===null||!NP_PIEZAS)return false;
+  return ((NP_PIEZAS[p.abbr]||[]).length>0)||((npPzSel[id]||[]).length>0);
+}
+/* De una lista de piezas guardada, las que siguen libres, con su peso de hoy. Sin la lista de piezas, todas como vinieron. */
+function _npPzQueSiguen(l){
+  var out=[];
+  (l||[]).forEach(function(x){
+    var id=String(x&&x.id||''); if(!id)return;
+    if(!NP_PIEZAS){ if(Number(x.kg)>0)out.push({id:id,kg:Number(x.kg)}); return; }
+    var hit=null; Object.keys(NP_PIEZAS).forEach(function(a){ npPzDisp(a).forEach(function(y){ if(String(y.id)===id)hit=y; }); });
+    if(hit)out.push({id:id,kg:Number(hit.kg)||0});
+  });
+  return out;
+}
 function npPzKgTxt(kg){
   return (Math.round((Number(kg)||0)*1000)/1000).toLocaleString('es-AR',{minimumFractionDigits:3,maximumFractionDigits:3});
 }
@@ -17013,6 +17032,11 @@ function npGuardar(){
       showToast('Un d\u00eda que ya pas\u00f3 va con Estado: Entregado');return}
   }
 
+  /* (1/12/2026) La carne por kilo va POR PIEZA: si el corte tiene piezas en el freezer y no se eligió ninguna, no se
+     guarda. Los kilos sueltos no reservan nada y la pieza sigue libre (en la tienda también): Pilar #2644. */
+  var _faltaPz=Object.keys(npCart).filter(function(id){ var n=Number(id); return npCart[id]&&npZona!=='Clubes'&&_npEsCarneConPiezas(n)&&!((npPzSel[n]||[]).length); }).map(function(id){ return _npNombreDe(Number(id)); });
+  if(_faltaPz.length){ npCampoError('npProductos','Elegí las piezas de '+_faltaPz.join(', ')+': la carne va por pieza'); return; }
+
   var tipo=npGetTipo();
   // Construir items (para Clubes mapear a ID string que espera Apps Script)
   var items=[];
@@ -17550,7 +17574,10 @@ function _npBorradorEstado(){
   var v=function(id){ var el=document.getElementById(id); return el?String(el.value||''):''; };
   return { t:Date.now(), canal:npZona, nombre:v('npNombre').trim(), telefono:v('npTel'), subBarrio:v('npSubBarrio'), lote:v('npLote'),
     barrio:v('npPilarBarrio'), lotePilar:v('npPilarLote'), club:v('npClub'), deporte:v('npDeporte'), grupo:v('npGrupo'),
-    pago:npPago, fechaEntrega:npFechaSel, cart:JSON.parse(JSON.stringify(npCart||{})) };
+    pago:npPago, fechaEntrega:npFechaSel, cart:JSON.parse(JSON.stringify(npCart||{})),
+    /* (1/12/2026) Las piezas elegidas también: sin ellas, el borrador devolvía los kilos de la carne sin pieza y el alta
+       salía sin reservar nada (Pilar #2644: 4,506 kg de Colita «reservados» y las 4 piezas libres en la tienda). */
+    pz:JSON.parse(JSON.stringify(npPzSel||{})) };
 }
 function _npBorradorGuardar(){
   try{
@@ -17596,8 +17623,18 @@ function npBorradorRecuperar(){
   else if(e.canal==='Clubes'){ put('npClub',e.club); put('npDeporte',e.deporte); put('npGrupo',e.grupo); }
   if(e.pago)npSetPago(e.pago);
   if(e.fechaEntrega)npSetFecha(e.fechaEntrega);
-  Object.keys(e.cart||{}).forEach(function(k){ var q=e.cart[k]; if(q)npCart[k]=q; });
+  var _sinPz=[];
+  Object.keys(e.cart||{}).forEach(function(k){ var q=e.cart[k]; if(!q)return;
+    /* (1/12/2026) La carne vuelve con sus piezas; si no las trae, no vuelve: hay que elegirlas de nuevo. */
+    var _tienePz=e.pz&&Array.isArray(e.pz[k])&&e.pz[k].length>0;
+    if(_tienePz||_npEsCarneConPiezas(Number(k))){
+      var pz=_tienePz?_npPzQueSiguen(e.pz[k]):[];
+      if(!pz.length){ _sinPz.push(_npNombreDe(Number(k))); return; }
+      npPzSel[k]=pz; var t=0; pz.forEach(function(x){t+=Number(x.kg)||0;}); npCart[k]=Math.round(t*1000)/1000; return;
+    }
+    npCart[k]=q; });
   npRenderCatalogo(); npUpdateTotal();
+  if(_sinPz.length){ showToast('Elegí de nuevo las piezas de '+_sinPz.join(', '),6000); }
   try{ npWaPintar(); npCaptPintar(); npBenefChequear(); }catch(_eW){}   /* (17/11) el teléfono vino por código */
   _npBorradorGuardar();
   var b=document.getElementById('npBorrador'); if(b)b.hidden=true;
@@ -17622,7 +17659,14 @@ function npColaRecargar(coid){
   (d.items||[]).forEach(function(x){
     var id=Number(x.id);
     if(d.canal==='Clubes'){ Object.keys(NP_CLUBES_WEB_ID).forEach(function(k){ if(NP_CLUBES_WEB_ID[k]===x.id)id=Number(k); }); }
-    if(id&&x.qty)npCart[id]=x.qty;
+    if(!id||!x.qty)return;
+    /* (1/12/2026) La carne vuelve con las piezas que todavía están libres; sin ninguna, no vuelve (se eligen de nuevo). */
+    if((x.piezas||[]).length||_npEsCarneConPiezas(id)){
+      var pz=_npPzQueSiguen((x.piezas||[]).map(function(p){return {id:p};}));
+      if(!pz.length)return;
+      npPzSel[id]=pz; var t=0; pz.forEach(function(y){t+=Number(y.kg)||0;}); npCart[id]=Math.round(t*1000)/1000; return;
+    }
+    npCart[id]=x.qty;
   });
   npRenderCatalogo(); npUpdateTotal();
   try{ npWaPintar(); npCaptPintar(); npBenefChequear(); }catch(_eW){}   /* (17/11) el teléfono vino por código */
