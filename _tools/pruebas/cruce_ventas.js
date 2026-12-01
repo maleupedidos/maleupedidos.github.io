@@ -78,10 +78,18 @@ const EXPR = `(async function(){
         var vtA=vTab; if(vTab!=='ventas'&&typeof vSwitchTab==='function')vSwitchTab('ventas');
         _vPerPoner(p.tipo==='sem'?'sem':'mes',false); if(p.off)vPerMover(p.off); else rVentas();
         var Rv=vRango||{};
-        if(Rv.d!==p.d||Rv.h!==p.h)difs.push(p.nom+' · Ventas (pantalla): el control puso '+Rv.d+' a '+Rv.h+' y el período es '+p.d+' a '+p.h);
+        /* (1/12/2026) La semana de Ventas es la del CALENDARIO DE MALEU (6/10/2026): la del mes, cortada en las puntas. El
+           martes 1/12 la semana en curso es 1/12 a 1/12 y la pasada 30/11 a 30/11. P (lunes a domingo) sirve para Tendencia;
+           la pantalla se compara contra la semana del calendario y su propia referencia. Antes solo mordía en un cambio de mes. */
+        var pe={d:p.d,h:p.h}, refPe=ref, gPe=g;
+        if(p.tipo==='sem'&&typeof calSemanaDe==='function'){
+          var S=calSemanaDe(h); if(p.off)S=calMover(S,p.off);
+          if(S){ pe={d:iso(S.desde),h:iso(S.hasta>h?h:S.hasta)}; gPe=_rtSumar(pe.d,pe.h); refPe={ent:gPe.tot.ent}; }
+        }
+        if(Rv.d!==pe.d||Rv.h!==pe.h)difs.push(p.nom+' · Ventas (pantalla): el control puso '+Rv.d+' a '+Rv.h+' y la semana del calendario es '+pe.d+' a '+pe.h);
         var lv=_vCalcular().lista, catN=lv.filter(function(v){return v.canal==='Catering';}).length;
         var kv=document.querySelectorAll('#vSum .vs-top .v-kpi')[1], kn=kv?Number(String(kv.querySelector('.v-kpi-v').textContent).replace(/\\D/g,'')):-1;
-        cmp(p.nom,'Ventas (pantalla)','tarjeta Ventas (entregas de Inicio + '+catN+' de Catering)',ref.ent+catN,kn,0);
+        cmp(p.nom,'Ventas (pantalla)','tarjeta Ventas (entregas de Inicio + '+catN+' de Catering)',refPe.ent+catN,kn,0);
         vfAbrirFiltros();
         var okb=document.querySelector('#vfHoja .vf-h-ok'), bn=okb?Number(String(okb.textContent).replace(/\\D/g,'')):-1;
         var conN=[].slice.call(document.querySelectorAll('#vfHoja .vf-op')).filter(function(b){return /\\d/.test(b.textContent)&&b.closest('[data-dim]')&&b.closest('[data-dim]').getAttribute('data-dim')!=='barrio';});

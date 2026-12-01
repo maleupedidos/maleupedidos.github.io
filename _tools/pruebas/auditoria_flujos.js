@@ -236,7 +236,13 @@ async function cobrarEnCuadro(medio, tot) {
     const q = await pg.evaluate(() => { const qs = [].slice.call(document.querySelectorAll('#cobroQuien .cobro-pill')).filter((b) => b.offsetParent); return { hay: qs.length, on: qs.filter((b) => b.classList.contains('on')).map((b) => b.textContent.trim()) }; });
     if (q.hay && !q.on.length) await tocar('#cobroQuien .cobro-pill', '');
   }
-  const b = await pg.evaluate(() => { const b = document.getElementById('btnCobroRutaOk'); const er = document.getElementById('cobroRutaErr'); return { txt: b ? b.textContent.trim() : '', dis: !!(b && b.disabled), err: er ? er.innerText.replace(/\s+/g, ' ').trim().slice(0, 160) : '' }; });
+  /* (1/12/2026) Con transferencia el botón espera a las cuentas («Trayendo las cuentas…», para saber a dónde entró): una
+     persona espera ese segundo. Se le dan hasta 10 s y se anota cuánto tardó; más que eso sí es un MAL. */
+  const leerBoton = () => pg.evaluate(() => { const b = document.getElementById('btnCobroRutaOk'); const er = document.getElementById('cobroRutaErr'); return { txt: b ? b.textContent.trim() : '', dis: !!(b && b.disabled), err: er ? er.innerText.replace(/\s+/g, ' ').trim().slice(0, 160) : '' }; });
+  let b = await leerBoton(); const tCtas = Date.now();
+  while (b.dis && /Trayendo las cuentas/.test(b.txt) && Date.now() - tCtas < 10000) { await T(250); b = await leerBoton(); }
+  if (Date.now() - tCtas > 300) b.esperoCuentasMs = Date.now() - tCtas;
+  if (b.esperoCuentasMs) console.log('       las cuentas tardaron ' + b.esperoCuentasMs + ' ms en llegar');
   if (!chk(medio + ': «Confirmar cobro» habilitado', !b.dis, b)) { await foto('cuadro_trabado_' + medio); return { ef, tr, ok: false }; }
   await foto('cuadro_' + medio);
   /* La cuenta que va a mandar la pantalla, leída justo antes de confirmar (después Cobranza recarga las cuentas). */
