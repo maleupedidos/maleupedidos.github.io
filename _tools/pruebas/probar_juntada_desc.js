@@ -76,8 +76,9 @@ const GRP = 'PRUEBA Juntada robot';
   await inp.fill('cumple de Simón, en el club');
   await pg.locator('#__jprueba .com-nota-si').tap();
   let C1 = null;
-  for (let i = 0; i < 20 && !C1; i++) { await T(500); C1 = await pg.evaluate(() => { const d = document.querySelector('#__jprueba .cobz-jnt-desc'), t = document.querySelector('#__jprueba .com-nota-t'); return t ? { desc: d.textContent, nota: t.textContent } : null; }); }
-  chk('C · guardada: la línea de arriba la muestra primero', !!C1 && /^cumple de Simón, en el club · /.test(C1.desc) && C1.nota === 'cumple de Simón, en el club', C1);
+  for (let i = 0; i < 20 && !C1; i++) { await T(500); C1 = await pg.evaluate(() => { const ls = [].map.call(document.querySelectorAll('#__jprueba .cobz-jnt-descw .cobz-jnt-desc'), (x) => x.textContent), t = document.querySelector('#__jprueba .com-nota-t'); return t ? { lineas: ls, nota: t.textContent } : null; }); }
+  /* (1/12/2026) La nota va en su propio renglón y los productos en el de abajo. */
+  chk('C · guardada: la nota en su renglón, arriba de los productos', !!C1 && C1.lineas.length === 2 && C1.lineas[0] === 'cumple de Simón, en el club' && C1.nota === 'cumple de Simón, en el club', C1);
   const enBase = await pg.evaluate(async (GRP) => { const sb = await _sbPermiso(true); const r = await fetch(sb.url + '/rest/v1/rpc/juntada_pantalla', { method: 'POST', headers: { apikey: sb.key, Authorization: 'Bearer ' + sb.token, 'Content-Type': 'application/json' }, body: JSON.stringify({ p: { grp: GRP } }) }); return (await r.json()).nota; }, GRP);
   chk('C · la base la tiene (la ve Lucas igual)', enBase === 'cumple de Simón, en el club', enBase);
   await pg.locator('#__jprueba .com-nota-b', { hasText: 'Editar la nota' }).tap(); await T(400);
