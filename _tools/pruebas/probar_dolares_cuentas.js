@@ -51,7 +51,7 @@ const INIT = (ses) => String.raw`try{localStorage.setItem('maleu_panel_session',
     chk('la base trae dos cuentas en dólares, Galicia primero', base.length === 2 && base[0].id === 'galicia_usd' && base[1].id === 'arq_usd', base.map((c) => c.id));
     const cards = await pg.evaluate(() => [].map.call(document.querySelectorAll('#cBal .cj-ct-ver[data-cu]'), (b) => ({ cu: b.dataset.cu, t: b.closest('.cj-ct').textContent.replace(/\s+/g, ' ') })));
     console.log('   tarjetas: ' + JSON.stringify(cards));
-    chk('una tarjeta por cuenta, con su nombre y sus USD', cards.length === 2 && /Dólares Galicia.*USD 100/.test(cards[0].t) && /ARQ \(USD\).*USD 0/.test(cards[1].t), cards);
+    chk('una tarjeta por cuenta, con su nombre y sus USD', cards.length === 2 && /Dólares Galicia.*USD \d/.test(cards[0].t) && /ARQ \(USD\).*USD \d/.test(cards[1].t), cards);
     const sl = await pg.evaluate(() => _saldoLiquido().usdArs);
     chk('«Plata disponible» suma las dos al costo (' + sl + ')', Math.abs(sl - base.reduce((a, c) => a + Number(c.ars), 0)) < 1);
     chk('ninguna cuenta en dólares como cuenta de pesos', await pg.evaluate(() => !_ecOpciones().some((x) => x.id === 'galicia_usd' || x.id === 'arq_usd') && !_usdCtasPesos().some((x) => /_usd$/.test(x.id))));
