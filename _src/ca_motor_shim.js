@@ -81,9 +81,10 @@ function _camCargar_(d) {
       x[6], x[7], '', x[8], x[9], '', Number(x[10]) || '', x[11] || '']);
   });
   H['Pagos Red Liq'] = new _Hoja('Pagos Red Liq', [['Timestamp', 'Fecha', 'Vendedor', 'Año', 'Semana', 'Efectivo', 'Transferencia', 'Total',
-    'A Pagar Esperado', 'Diferencia', 'Pedidos', '# Pedidos', 'Origen', 'Cuenta', 'Recibió']]);
+    'A Pagar Esperado', 'Diferencia', 'Pedidos', '# Pedidos', 'Origen', 'Cuenta', 'Recibió', 'Rendición']]);
+  /* (963) col P «Rendición»: lo en mano que entró con esa fila ({tot, lq, peds}); la hoja de verdad no la tiene. */
   (d.liq || []).forEach(function (x) {
-    _motPoner_(H['Pagos Red Liq'].f, x[0], [_motFecha_(x[1]) || '', '', x[2], '', '', Number(x[3]) || 0, Number(x[4]) || 0, '', '', '', '', '', '', x[5], x[6]]);
+    _motPoner_(H['Pagos Red Liq'].f, x[0], [_motFecha_(x[1]) || '', '', x[2], '', '', Number(x[3]) || 0, Number(x[4]) || 0, '', '', '', '', '', '', x[5], x[6], x[7] || '']);
   });
   ['Ingresos', 'Egresos'].forEach(function (n) { H[n] = new _Hoja(n, [['Fecha', 'Semana', 'Mes', 'Categoría', 'Concepto', 'Método', 'Monto', 'Notas', 'Lugar']]); });
   (d.mov || []).forEach(function (x) {

@@ -4089,6 +4089,9 @@ function _vendedoresRedArr_() {
         ef: efLA,
         mp: mpLA,
         tot: totLA,
+        /* (963) la cuenta real (col N) y la rendición entera que entró con esta fila (col P, solo la da la base). */
+        cta: String(dLA[rLA][13] || '').trim(),
+        rend: (dLA[rLA][15] && typeof dLA[rLA][15] === 'object') ? dLA[rLA][15] : null,
         reciente: tsMsLA > 0 && (ahoraMs - tsMsLA) < (48 * 3600 * 1000)
       });
     }
@@ -4310,9 +4313,10 @@ function _camCargar_(d) {
       x[6], x[7], '', x[8], x[9], '', Number(x[10]) || '', x[11] || '']);
   });
   H['Pagos Red Liq'] = new _Hoja('Pagos Red Liq', [['Timestamp', 'Fecha', 'Vendedor', 'Año', 'Semana', 'Efectivo', 'Transferencia', 'Total',
-    'A Pagar Esperado', 'Diferencia', 'Pedidos', '# Pedidos', 'Origen', 'Cuenta', 'Recibió']]);
+    'A Pagar Esperado', 'Diferencia', 'Pedidos', '# Pedidos', 'Origen', 'Cuenta', 'Recibió', 'Rendición']]);
+  /* (963) col P «Rendición»: lo en mano que entró con esa fila ({tot, lq, peds}); la hoja de verdad no la tiene. */
   (d.liq || []).forEach(function (x) {
-    _motPoner_(H['Pagos Red Liq'].f, x[0], [_motFecha_(x[1]) || '', '', x[2], '', '', Number(x[3]) || 0, Number(x[4]) || 0, '', '', '', '', '', '', x[5], x[6]]);
+    _motPoner_(H['Pagos Red Liq'].f, x[0], [_motFecha_(x[1]) || '', '', x[2], '', '', Number(x[3]) || 0, Number(x[4]) || 0, '', '', '', '', '', '', x[5], x[6], x[7] || '']);
   });
   ['Ingresos', 'Egresos'].forEach(function (n) { H[n] = new _Hoja(n, [['Fecha', 'Semana', 'Mes', 'Categoría', 'Concepto', 'Método', 'Monto', 'Notas', 'Lugar']]); });
   (d.mov || []).forEach(function (x) {
