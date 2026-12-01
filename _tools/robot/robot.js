@@ -407,6 +407,16 @@ const rpc = (fn, p) => ev(`(async function(){ var sb=await _sbPermiso(true); if(
     return { ok: !!(r && r.ok) && casos.length === 4, detalle: (r && r.ok ? casos.length + ' de 4 casos (' + r.corte + ', ' + (r.kg || []).join(' ↔ ') + ' kg) · se deshizo' : (r && (r.err || r.error)) || JSON.stringify(r).slice(0, 200)) + (malos.length ? ' · MAL: ' + malos.join(' | ') : '') };
   }, { escribe: true, topeMs: 20000 });
 
+  /* (1/12/2026, 986) EL «SIN PIEZA» DE PRODUCTOS (976), en seco: un pedido PRUEBA con kilos de carne sin pieza dice «sin
+     pieza»; con su pieza separada no; con medio kilo de más dice «0,5 kg sin pieza». Lo que lee la grilla (stock_tab_base). */
+  await paso('Productos marca lo reservado sin pieza (en seco)', async () => {
+    const r = await rpc('robot_sin_pieza_probar', {});
+    if (r && r.salteado) return { ok: true, salteado: true, detalle: r.detalle };
+    const casos = (r && r.casos) || [];
+    const malos = casos.filter((c) => !c.ok).map((c) => c.caso + ': ' + JSON.stringify(c.r || {}).slice(0, 160));
+    return { ok: !!(r && r.ok) && casos.length === 3, detalle: r && r.ok ? casos.length + ' de 3 casos (' + r.corte + ', pieza de ' + r.kg + ' kg) · se deshizo' : ((r && (r.err || r.error)) || '') + ' ' + malos.join(' · ') };
+  }, { escribe: true, topeMs: 20000 });
+
   await paso('armar, entregar, cobrar, deshacer cobro', async () => {
     if (!PED) return { ok: false, detalle: 'sin el pedido del alta' };
     const base = { hoja: PED.h, id: String(PED.n), row: PED.r }, hechos = [];
@@ -889,6 +899,16 @@ const rpc = (fn, p) => ev(`(async function(){ var sb=await _sbPermiso(true); if(
     const c = r.casos || [];
     return { ok: !!r.ok, detalle: c.length ? c.length + ' barrios de representantes de baja · ' + c.map((x) => x.barrio + ' → ' + x.va_a).join(', ').slice(0, 300) + (r.malos ? ' · ' + r.malos + ' todavía van al de baja' : '') : 'no hay representantes de baja' };
   }, { topeMs: 10000 });
+
+  /* (1/12/2026, 984) LA ESCALA POR MES ENTERO (974), en seco y en enero de 2099: la 1ª quincena con el nivel del 15, el que
+     cruza el millón el 20 cobra Intermedio, la 2ª trae la diferencia de la 1ª ya liquidada, y si el mes baja nada baja. */
+  await paso('la escala de la Red vale para todo el mes (en seco)', async () => {
+    const r = await rpc('robot_escala_mes_probar', { p: { rep: REP } });
+    if (r && r.salteado) return { ok: true, salteado: true, detalle: r.detalle };
+    const casos = (r && r.casos) || [];
+    const malos = casos.filter((c) => !c.ok).map((c) => c.caso + ': ' + JSON.stringify(c.r || {}).slice(0, 160));
+    return { ok: !!(r && r.ok) && casos.length === 6, detalle: r && r.ok ? casos.length + ' de 6 casos (' + r.producto + ' ' + (r.escala || []).join(' → ') + ') · se deshizo' : ((r && (r.err || r.error)) || '') + ' ' + malos.join(' · ') };
+  }, { escribe: true, topeMs: 20000 });
 
   await paso('liquidación de PRUEBA', async () => {
     const liq = await rpc('red_liquidacion_pantalla', {});
