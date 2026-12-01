@@ -144,6 +144,32 @@ const num = (t) => Number(String(t || '').replace(/[^\d]/g, '')) || 0;
     console.log('       texto:\n         ' + txt.replace(/\n/g, '\n         '));
     chk('«Mandar la cuenta»: total $103.202 y Fede tachado con su descuento', /\*Total: \$103\.202\*/.test(txt) && /~Fede \(\+ \$3\.202 de descuento\) \$25\.000~/.test(txt), txt);
 
+    // 5. (v1430, Tadeo 17:32) El «Pagó» de la HOJA también es un cobro: pregunta cuánto, y si es menos, las dos opciones.
+    await pg.evaluate((k) => jcAbrir(k[0], k[1]), k);
+    await pg.waitForFunction(() => document.querySelectorAll('#jcOv button.jc-pago').length >= 3, null, { timeout: 20000 }).catch(() => {});
+    await pg.evaluate(() => { window.__posts = []; window.__prompts = []; window.__prompt = null; const f = window.prompt; window.prompt = function (t, v) { window.__prompts.push({ t: String(t), v: String(v) }); return window.__promptRta; }; });
+    await pg.evaluate(() => { window.__promptRta = '25000'; });
+    await tocar('#jcOv button.jc-pago[data-n="Bea Prueba"]');
+    await pg.waitForFunction(() => window.__posts.length >= 1, null, { timeout: 8000 }).catch(() => {});
+    let pr = await pg.evaluate(() => window.__prompts.slice(-1)[0] || null);
+    ps = await pg.evaluate(() => window.__posts);
+    chk('hoja: «Pagó» de Bea pregunta cuánto, con $25.000 precargado', !!pr && /Cuánto le pagó Bea/.test(pr.t) && pr.v === '25000', pr);
+    chk('hoja: pagó justo → cobro de $25.000 a nombre de Bea, sin hoja de opciones y sin la marca', ps.length === 1 && ps[0].rpc === 'cobrar_parcial_directo' && Number(ps[0].b.monto) === 25000 && ps[0].b.pagador === 'Bea Prueba' && !('descuentoAceptado' in ps[0].b) && !(await pg.$('#comDescOv')), ps);
+    await pg.waitForTimeout(1200);
+    await pg.evaluate(() => { window.__posts = []; window.__promptRta = '20000'; });
+    await tocar('#jcOv button.jc-pago[data-n="Tadeo Ustariz"]');
+    const hoja2 = await pg.waitForSelector('#comDescOv .cd-op', { timeout: 5000 }).then(() => true).catch(() => false);
+    chk('hoja: Tadeo pagó $20.000 de $25.000 → abre las dos opciones', hoja2 && /Le faltan \$5\.000/.test(await pg.evaluate(() => (document.getElementById('comDescOv') || {}).textContent || '')));
+    await foto(pg, 'jc_desc_desde_hoja');
+    if (hoja2) await tocar('#comDescOv [data-v="desc"]');
+    await pg.waitForFunction(() => window.__posts.length >= 1, null, { timeout: 8000 }).catch(() => {});
+    ps = await pg.evaluate(() => window.__posts);
+    chk('hoja: «Maleu lo pone de descuento» → cobro de $20.000 con $5.000 de descuento; ninguna marca', ps.length === 1 && ps[0].rpc === 'cobrar_parcial_directo' && Number(ps[0].b.monto) === 20000 && Number(ps[0].b.descuentoAceptado) === 5000, ps);
+    await pg.waitForTimeout(1500);
+    const filasH = await pg.evaluate(() => [].map.call(document.querySelectorAll('#jcOv .jc-f'), (f) => f.textContent.replace(/\s+/g, ' ').trim()));
+    chk('hoja: Bea y Tadeo quedan «al día»', ['Bea Prueba', 'Tadeo Ustariz'].every((n) => filasH.some((t) => t.indexOf(n) === 0 && /al día/.test(t))), filasH);
+    await pg.evaluate(() => jcCerrar());
+
     // 4. Deshacer: el aviso lo dice.
     await abrirCob();
     await pg.evaluate(() => { window.__confirms = []; });
