@@ -224,6 +224,14 @@ async function sesionRobot() {
         }, antes);
         const env = des.q.filter((x) => x.action === 'marcarEntregadoAVendedor');
         chk('paso ' + (i + 1) + ': la bolsa de ' + P.rep + ' sale (marcarEntregadoAVendedor, sin «Faltan productos de OC»)', env.length === 1 && !des.alertas.some((m) => /Faltan/.test(m)), des);
+        /* (2/12/2026, arreglo 5) El cartel «Entregado a … — guardando…» no puede caerle encima al pie (Anterior / Siguiente). */
+        const tp = await pg.evaluate(() => {
+          const t = document.getElementById('rutToast'), pie = document.querySelector('#mvBody .mv-pie');
+          if (!t || !t.classList.contains('show') || !pie) return { ok: true, sin: !t || !t.classList.contains('show') ? 'sin cartel' : 'sin pie' };
+          const a = t.getBoundingClientRect(), b = pie.getBoundingClientRect();
+          return { ok: a.bottom <= b.top + 1 || a.top >= b.bottom - 1, cartel: [Math.round(a.top), Math.round(a.bottom)], pie: [Math.round(b.top), Math.round(b.bottom)], txt: t.textContent.slice(0, 50) };
+        });
+        chk('paso ' + (i + 1) + ': el cartel de la bolsa no tapa los botones de abajo', tp.ok, tp);
         if (env.length) enviados.push({ rep: P.rep, rows: env[0].rows });
         /* (879) Lo que el representante ya marco entregado sin la bolsa va igual, y se avisa. */
         const yaEnt = await pg.evaluate((rep) => (_mv.d.pedidos || []).filter((p) => p.red && p.quien === rep && p.ent && !p.dada).map((p) => p.r), P.rep);
