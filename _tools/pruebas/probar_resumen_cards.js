@@ -81,7 +81,7 @@ const ARMAR = `(function(){
     chk('la card de Costo ya no esta (repetia lo que dice el Margen)', !por('Costo'), cards && cards.map(c => c.t));
 
     // ── 2) La cuenta cierra ──────────────────────────────────────────────
-    const F = por('Facturado'), E = por('Entregas Retail'), T = por('Ticket promedio'), M = por('Margen');
+    const F = por('Facturado'), E = por('Entregas Retail'), T = por('Ticket promedio'), M = por('Margen de lo vendido');   /* (2/12/2026) la etiqueta nueva */
     /* 2 casas de 48k + 1 club de 20k = $116.000 en 3 entregas → ticket $38.667 */
     chk('facturado de la semana 38: $116.000', F && num(F.v) === 116000, F);
     chk('entregas: 3 (dos casas y un club)', E && num(E.v) === 3, E);
