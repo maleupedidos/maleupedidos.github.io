@@ -22416,7 +22416,9 @@ function _cajaCampos(d){
   if(Array.isArray(d.ingresos))D.ingresos=d.ingresos;
   if(Array.isArray(d.gastosHist))D.gastosHist=d.gastosHist;
   if(Array.isArray(d.redondeosProv))D.redondeosProv=d.redondeosProv;   /* 14/10/2026: van a Mercaderia */
-  if(Array.isArray(d.movimientos))D.movimientos=d.movimientos;
+  if(Array.isArray(d.movimientos)){D.movimientos=d.movimientos;
+    /* (2/12/2026) Pagos › «Pagado por mes» sale de acá: si se pintó antes de que llegaran, se rehace. */
+    try{setTimeout(function(){try{window.dispatchEvent(new Event('maleu:caja-lista'));}catch(e){}},0);}catch(eC){}}
   if(Array.isArray(d.sobres))D.sobres=d.sobres;
   if(Array.isArray(d.efMano))D.efMano=d.efMano;
   if(Array.isArray(d.efHuerfanos))D.efHuerfanos=d.efHuerfanos;
@@ -34156,7 +34158,9 @@ function rMovimientos(){
         l2.push(''+_egrEsc(_cN||(m.cta?_ctaNomTodas(m.cta):'')||m.met||''));   /* (989) la cuenta dada de baja, con su nombre */
       }
     }
-    if(m.not)l2.push(_egrEsc(m.not));
+    /* (2/12/2026) La nota es texto libre de quien cargó: va marcada para que los chequeos de pantalla (claves de cuenta
+       crudas, `undefined`…) no la lean como etiqueta del ERP. */
+    if(m.not)l2.push('<span class="nota-libre">'+_egrEsc(m.not)+'</span>');
     if(m._guardando)l2.unshift('<span class="cj-guardando">Guardando…</span>');   /* (31/10/2026) pintado al toque */
     /* La ✕ solo en lo que se carga a mano; un cobro se deshace desde el pedido
        y un pago a proveedor desde Abastecimiento. El corrige el día de un
@@ -51459,7 +51463,8 @@ function _vPintarKpis(r){
     if(trV > 0){
       var c = _vCtaDe(v);
       /* Sin cuenta: Red (lo rinde el vendedor) o las hojas manuales (B2B, Catering). */
-      var nom = c ? _ctaCorto(c) : (v.canal === 'Red' ? 'Red' : (v.canal || 'Otras'));
+      /* (2/12/2026) Una transferencia de Home/Pilar/Clubes sin cuenta (todavía sin cobrar) es «Sin cuenta», no el canal. */
+      var nom = c ? _ctaCorto(c) : (v.canal === 'Red' ? 'Red' : (/^(B2B|Catering)$/.test(v.canal || '') ? v.canal : 'Sin cuenta'));
       trPor[nom] = (trPor[nom] || 0) + trV;
     }
   });
@@ -51798,7 +51803,8 @@ function _vPagoHtml(v){
   var totEf = ef + Math.max(0, pEf), totTr = tr + Math.max(0, pTr), ajuste = Math.min(0, pEf) + Math.min(0, pTr);
   var parts = [];
   if(totEf > 0) parts.push('<b>Ef</b> $' + f$(totEf));
-  if(totTr > 0){ var cv = _vCtaDe(v); parts.push('<b>' + (cv ? _vtEsc(_ctaCorto(cv)) : 'Transf.') + '</b> $' + f$(totTr)); }
+  /* (2/12/2026, 1000) Sin cuenta no se le asigna ninguna: antes la base completaba con «mp» (Pilar #2646 decía «MP $29.000»). */
+  if(totTr > 0){ var cv = _vCtaDe(v); parts.push('<b>' + (cv ? _vtEsc(_ctaCorto(cv)) : 'Transferencia · sin cuenta') + '</b> $' + f$(totTr)); }
   if(mx > 0) parts.push('<b>Mixto</b> $' + f$(mx));
   if(ajuste < 0) parts.push('<b>Ajuste</b> -$' + f$(Math.abs(ajuste)));
   return parts.length ? '<span class="vt-pago">' + parts.join(' · ') + '</span>' : '';
@@ -62167,7 +62173,8 @@ if('serviceWorker' in navigator){
   function filterOcs(){
     var ocs = (DATA.ocs||[]).filter(function(o){return o.proveedor === fProv;});
     if (fEstado === 'rec') {
-      ocs = ocs.filter(function(o){return o.estado === 'Recibido';});
+      /* (2/12/2026) 109 OC dicen «Recibida» (en femenino): con === 'Recibido' quedaban afuera de «solo recibidas». */
+      ocs = ocs.filter(function(o){return /^recibid[oa]$/i.test(String(o.estado||'').trim());});
     }
     if (fProd === '__all__') return ocs;
     if (fProd.indexOf('cat::') === 0) {
@@ -62217,7 +62224,7 @@ if('serviceWorker' in navigator){
      un año tiene 52 o 53 semanas, ni cuantos dias tiene cada mes. */
   function pvCompletarHuecos(ocs, bucket){
     var keys = Object.keys(bucket);
-    if (keys.length < 2) return keys.sort();
+    if (!keys.length) return keys;   /* (2/12/2026) con UNA semana también se llega hasta hoy */
     function aFecha(f){
       var m = String(f||'').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
       return m ? new Date(Number(m[3]), Number(m[2])-1, Number(m[1])) : null;
@@ -62229,6 +62236,10 @@ if('serviceWorker' in navigator){
       if (!max || d > max) max = d;
     });
     if (!min || !max) return keys.sort();
+    /* (2/12/2026) El eje llega HASTA HOY, no hasta la última compra: un proveedor al que no se le compra hace semanas
+       muestra esas semanas en cero en vez de terminar donde se dejó de comprar (y parecer que el gráfico se corta). */
+    var _hoy = new Date(); _hoy = new Date(_hoy.getFullYear(), _hoy.getMonth(), _hoy.getDate());
+    if (_hoy > max) max = _hoy;
     var paso = fGran === 'week' ? 7 : (fGran === 'month' ? 0 : 1);
     var out = [], visto = {}, tope = 0;
     var d = new Date(min.getFullYear(), min.getMonth(), min.getDate());
@@ -62661,11 +62672,13 @@ if('serviceWorker' in navigator){
     $('pvTotalQty').textContent = pvCant(totalQ);
     $('pvTotalCosto').textContent = fmt$(totalC);
 
-    // Crecimiento: último vs penúltimo bucket
-    var deltaHtml = '—';
-    if (keys.length >= 2) {
-      var ult = values[values.length-1];
-      var prev = values[values.length-2];
+    /* Crecimiento: el último período COMPLETO contra el anterior. (2/12/2026) Comparaba el último cubo, que es el período
+       en curso: Sevuchitas, miércoles 2/12, «↘97%» = 3 u de la Sem 49 (dos días) contra 95 de la Sem 48 entera. */
+    var deltaHtml = '—', _iu = keys.length - 1;
+    if (_iu >= 0 && keys[_iu] === pvClaveDeFecha(new Date())) _iu--;
+    if (_iu >= 1) {
+      var ult = values[_iu];
+      var prev = values[_iu-1];
       if (prev > 0) {
         var pct = Math.round((ult - prev) / prev * 100);
         var color = pct >= 0 ? '#16a34a' : '#dc2626';
@@ -62720,6 +62733,9 @@ if('serviceWorker' in navigator){
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        /* (2/12/2026) Sin animación: la línea se dibujaba de izquierda a derecha y una captura a mitad de camino la
+           mostraba «terminando en la Sem 28» (auditoría del Organizador). */
+        animation: false,
         plugins: {
           legend: {display: false},
           tooltip: {

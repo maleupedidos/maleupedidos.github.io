@@ -29,7 +29,7 @@ const LEER = () => {
   const partes = [];
   (function rec(n) {
     if (n.nodeType === 3) { const s = String(n.nodeValue || '').trim(); if (s) partes.push(s); return; }
-    if (n.nodeType !== 1) return; const cs = getComputedStyle(n); if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.05) return;
+    if (n.nodeType !== 1) return; if (n.classList && n.classList.contains('nota-libre')) return; const cs = getComputedStyle(n); if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.05) return;
     for (let i = 0; i < n.childNodes.length; i++) rec(n.childNodes[i]);
   })(pg);
   return { txt: partes.join(' '), n: pg.querySelectorAll('*').length };

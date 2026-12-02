@@ -31,7 +31,7 @@ const NAV = 'estSwitch|ajGo|setCrmProdPeriodo|switchTab|stSwitchTab|vSwitchTab|a
     for (let i = 0; i < 60; i++) {
       m = await ev(`(function(){var pg=document.querySelector('.pg.on'); if(!pg)return {n:0,carg:true};
         var partes=[]; (function rec(n){ if(n.nodeType===3){ var s=String(n.nodeValue||'').trim(); if(s)partes.push(s); return; }
-          if(n.nodeType!==1)return; var cs=getComputedStyle(n); if(cs.display==='none'||cs.visibility==='hidden'||Number(cs.opacity)<0.05)return;
+          if(n.nodeType!==1)return; if(n.classList&&n.classList.contains('nota-libre'))return; var cs=getComputedStyle(n); if(cs.display==='none'||cs.visibility==='hidden'||Number(cs.opacity)<0.05)return;
           for(var i=0;i<n.childNodes.length;i++)rec(n.childNodes[i]); })(pg);
         var txt=partes.join(' '); var carg=/Cargando|Buscando…|Trayendo/.test(txt.slice(0,400))&&txt.length<600;
         var feo=(txt.match(/undefined|NaN|\\[object Object\\]|null null|Invalid Date/g)||[]);
@@ -39,7 +39,9 @@ const NAV = 'estSwitch|ajGo|setCrmProdPeriodo|switchTab|stSwitchTab|vSwitchTab|a
         var sim=(txt.match(/[\\u25BE\\u25B4\\u2190\\u25B8\\u25C2\\u21C4\\u2713\\u2715\\u2605\\u26A0\\u21BB\\u270E\\u25C0\\u25B6\\u25B2\\u25BC\\u2248\\u25A6\\u2716\\u2714]|[\\uD83C-\\uDBFF][\\uDC00-\\uDFFF]/g)||[]);
         if(sim.length)feo=feo.concat(['símbolos: '+sim.slice(0,6).join(' ')]);
         /* (1/12/2026, 989) La clave cruda de una cuenta a la vista («mp», «brubank», «galicia»…): tiene que ser su nombre. */
-        var cla=(txt.match(/(^|[\\s·(,:])(mp|brubank|galicia|tarjeta_mp|galicia_usd|arq_usd)(?=$|[\\s·),:.])/g)||[]);
+        /* (2/12/2026) Lo citado entre «» y las notas libres (.nota-libre, salteadas arriba) son palabras de alguien, no
+           etiquetas: «mercado pago tadeo y brubank lucas dejan de existir» en Caja daba «FEO: clave de cuenta: brubank». */
+        var cla=(txt.replace(/«[^»]*»/g,' ').match(/(^|[\\s·(,:])(mp|brubank|galicia|tarjeta_mp|galicia_usd|arq_usd)(?=$|[\\s·),:.])/g)||[]);
         if(cla.length)feo=feo.concat(['clave de cuenta: '+cla.slice(0,6).map(function(s){return s.trim();}).join(' ')]);
         return {n:pg.querySelectorAll('*').length, carg:carg, feo:feo.slice(0,4), desb:Math.max(0,document.documentElement.scrollWidth-document.documentElement.clientWidth)};})()`);
       if (m && !m.carg && m.n > 30) break;
@@ -78,7 +80,7 @@ const NAV = 'estSwitch|ajGo|setCrmProdPeriodo|switchTab|stSwitchTab|vSwitchTab|a
     try {
       const v = await ev(`(function(){var pg=document.querySelector('.pg.on'); if(!pg)return null;
         var partes=[]; (function rec(n){ if(n.nodeType===3){ var s=String(n.nodeValue||'').trim(); if(s)partes.push(s); return; }
-          if(n.nodeType!==1)return; var cs=getComputedStyle(n); if(cs.display==='none'||cs.visibility==='hidden'||Number(cs.opacity)<0.05)return;
+          if(n.nodeType!==1)return; if(n.classList&&n.classList.contains('nota-libre'))return; var cs=getComputedStyle(n); if(cs.display==='none'||cs.visibility==='hidden'||Number(cs.opacity)<0.05)return;
           for(var i=0;i<n.childNodes.length;i++)rec(n.childNodes[i]); })(pg);
         var vis=function(e){return !!(e.offsetWidth||e.offsetHeight);};
         var bots=[].slice.call(pg.querySelectorAll('button,[onclick]')).filter(vis).map(function(e){var oc=(e.getAttribute('onclick')||'').match(/^[\\s]*(?:event[^;]*;)?\\s*([A-Za-z_$][\\w$]*)/);return ((e.innerText||e.getAttribute('aria-label')||'').replace(/\\s+/g,' ').trim().slice(0,40))+' ['+(oc?oc[1]:'-')+']';});
@@ -104,7 +106,7 @@ const NAV = 'estSwitch|ajGo|setCrmProdPeriodo|switchTab|stSwitchTab|vSwitchTab|a
       if (!ok) continue;
       await pausa(1500);
       const feo = await ev(`(function(){var partes=[]; (function rec(n){ if(n.nodeType===3){ var s=String(n.nodeValue||'').trim(); if(s)partes.push(s); return; }
-          if(n.nodeType!==1)return; var cs=getComputedStyle(n); if(cs.display==='none'||cs.visibility==='hidden'||Number(cs.opacity)<0.05)return;
+          if(n.nodeType!==1)return; if(n.classList&&n.classList.contains('nota-libre'))return; var cs=getComputedStyle(n); if(cs.display==='none'||cs.visibility==='hidden'||Number(cs.opacity)<0.05)return;
           for(var i=0;i<n.childNodes.length;i++)rec(n.childNodes[i]); })(document.body);
         var out=[]; partes.forEach(function(p,i){ if(/\\bundefined\\b|\\bNaN\\b|\\[object Object\\]|Invalid Date/.test(p))out.push((partes[i-1]||'').slice(-30)+' | '+p.slice(0,60)); }); return out.slice(0,4);})()`);
       const nuevos = feo.filter(f => !feosVistos[f]); nuevos.forEach(f => feosVistos[f] = 1);

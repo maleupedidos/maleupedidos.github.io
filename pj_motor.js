@@ -216,9 +216,11 @@ function _pjUbicacion_(c, m) {
   }
   return { barrio: barrio, sub: sub, lote: lote, visita: !!(m && m.visitante) };
 }
-/* "Sorrentinos Jamón y Queso" → los · sorrentinos de jamón y queso. */
+/* "Sorrentinos Jamón y Queso" → los · sorrentinos de jamón y queso.
+   (2/12/2026) Un «(…)» al final del nombre no llega al cliente: «Wrap Bondiola x2 (Sevuchitas)» salía «los wraps de
+   bondiola x2 (sevuchitas)», con el proveedor. Se saca el paréntesis y, después, la «x2». */
 function _pjProdTxt_(nombre) {
-  var s = String(nombre || '').replace(/\s+x\d+\s*$/i, '').replace(/\s+/g, ' ').trim();
+  var s = String(nombre || '').replace(/\s*\([^()]*\)\s*$/, '').replace(/\s+x\d+\s*$/i, '').replace(/\s+/g, ' ').trim();
   var m = s.match(/^(\S+)\s*(.*)$/);
   if (!m) return { art: '', txt: '' };
   var tipo = m[1].toLowerCase(), resto = m[2].toLowerCase(), de = resto ? ' de ' + resto : '';
