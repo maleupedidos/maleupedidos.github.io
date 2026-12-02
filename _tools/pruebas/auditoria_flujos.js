@@ -30,8 +30,11 @@ const chk = (t, c, d) => { if (c) { ok++; console.log('  ok   ' + t); } else { m
 const INIT = `try{localStorage.setItem('maleu_ensayo','1');localStorage.removeItem('maleu_np_borrador');localStorage.removeItem('maleu_np_cola');}catch(e){}
   window.__confirms=[]; window.__confirmResp=true; window.confirm=function(m){window.__confirms.push(String(m).slice(0,200));return window.__confirmResp;};
   window.alert=function(m){window.__confirms.push('ALERT '+String(m).slice(0,200));};
-  /* (24/11/2026) «Marcar pagó» pregunta cuánto pagó (831): contesta lo que diga __promptResp, o lo que propone la pantalla. */
-  window.__promptResp=null; window.prompt=function(m,d){window.__confirms.push('PROMPT '+String(m).slice(0,200));return window.__promptResp!=null?String(window.__promptResp):(d==null?'':String(d));};
+  /* (24/11/2026) «Marcar pagó» pregunta cuánto pagó (831): contesta lo que diga __promptResp, o lo que propone la pantalla.
+     (2/12/2026, #1003) Desde la v1431 el campo arranca VACÍO y «Le toca $X» va en el texto: aceptar vacío no anota nada, a
+     propósito. Con el campo vacío el robot tipea lo que le toca, como Tadeo; sin «Le toca» en el texto, contesta vacío. */
+  window.__promptResp=null; window.prompt=function(m,d){window.__confirms.push('PROMPT '+String(m).slice(0,200));if(window.__promptResp!=null)return String(window.__promptResp);
+    if(d!=null&&d!=='')return String(d);var t=/Le toca [$] ?([0-9.]+)/i.exec(String(m));return t?t[1].replace(/[.]/g,''):'';};
   window.__posts=[]; (function(){var f=window.fetch;window.fetch=function(u,x){var s=String(u&&u.url||u),m=String((x&&x.method)||'GET').toUpperCase();
     if(m!=='POST'||/auth\\/v1\\//.test(s)||/ui_medicion/.test(s))return f.apply(this,arguments);
     var it={u:s.replace(/^.*\\/rpc\\//,'rpc/').slice(0,70),b:String((x&&x.body)||'').slice(0,900),t:Date.now()}; window.__posts.push(it);
@@ -374,7 +377,7 @@ const leerCuenta = (txt) => { const L = txt.split('\n'), num = (s) => Number(Str
   return { cada: num((/cada uno \$([\d.]+)/.exec(txt) || [])[1]), total: num((/^\*Total: \$([\d.]+)\*$/m.exec(txt) || [])[1]), n: Number((/^Son (\d+) ·/m.exec(txt) || [])[1]),
     lineas: L.slice(0, Math.max(0, iT)).map((l) => num((/: \$([\d.]+)$/.exec(l) || [])[1])).filter((x) => x > 0), bl }; };
 const cuentaDom = (cont) => pg.evaluate((cont) => { const c = document.querySelector(cont + ' .com'); if (!c) return null;
-  const per = [].filter.call(c.querySelectorAll('.com-fila'), (f) => /Le toca/.test((f.querySelector('.com-sub') || {}).textContent || ''));
+  const per = [].filter.call(c.querySelectorAll('.com-fila'), (f) => /le toca/i.test((f.querySelector('.com-sub') || {}).textContent || ''));
   const est = per.map((f) => ((f.querySelector('.com-est') || {}).textContent || '').trim());
   return { cada: Number(((c.querySelector('.com-cuenta b') || {}).textContent || '').replace(/\D/g, '')), n: per.length,
     falta: est.filter((t) => /^Falta/.test(t)).map((t) => Number(t.replace(/\D/g, ''))).sort((a, b) => a - b), pago: est.filter((t) => /^Pagó/.test(t)).length }; }, cont);
