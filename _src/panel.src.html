@@ -46471,7 +46471,9 @@ function _fcFacs(body,d){
     var h='<div class="fc-f"><div style="min-width:0"><div class="fc-f-t">'+tit+'</div><div class="fc-f-s">'+sub+'</div></div>';
     h+='<div class="fc-f-v'+(nc?' nc':'')+'">'+(nc?'−':'')+_fcP(f.importe)+'</div>';
     h+='<div class="fc-f-a"><span class="fc-chip '+e[1]+'">'+_fcE(e[0])+'</span>'+(f.env!=='prod'?'<span class="fc-chip esp">PRUEBA (homologación)</span>':'');
-    if(f.estado==='emitida')h+='<span class="fc-f-s">CAE '+_fcE(f.cae)+'</span><button type="button" class="fc-btn" onclick="fcPdf(\''+_fcE(f.id)+'\')">Descargar PDF</button>';
+    /* (1004) La que se hizo por fuera no tiene CAE en la base ni PDF del ERP: se dice quién la hizo. */
+    if(f.estado==='emitida'&&f.origen==='externa')h+='<span class="fc-f-s">Hecha por fuera · '+_fcE(f.emitida_por||f.monotributo)+'</span>';
+    else if(f.estado==='emitida')h+='<span class="fc-f-s">CAE '+_fcE(f.cae)+'</span><button type="button" class="fc-btn" onclick="fcPdf(\''+_fcE(f.id)+'\')">Descargar PDF</button>';
     else if(f.error)h+='<span class="fc-f-s" style="white-space:normal">'+_fcE(f.error)+(f.estado==='error'?' · intento '+_fcE(f.intentos)+', se reintenta solo':'')+'</span>';
     return h+'</div></div>';
   }).join('')+'</div>';
@@ -53012,29 +53014,45 @@ if('serviceWorker' in navigator){
   /* (26/11/2026, 881) La factura de la ficha lee la BASE (`facturas_de_pedido`), ya no la hoja Facturas de Apps Script.
      Un pedido que dejó de estar cobrado igual muestra sus comprobantes: ahí vive la nota de crédito que lo anuló.
      No hay botón de reintentar: los errores vuelven solos a la cola (cada 10 min, con espera creciente). */
-  var _ordFcCache={};
+  var _ordFcCache={}, _ordFcUltP={};
   function _ordFcPintar(p){
     var el=document.getElementById('ordFactura');
     if(!el||!p||!p.h||!p.n)return;
     var key=p.h+'|'+p.n,c=_ordFcCache[key];
+    _ordFcUltP[key]=p;
     var pinta=function(d){
       var el2=document.getElementById('ordFactura');
       if(!el2||!d||window.__ordKey&&String(window.__ordKey).indexOf(String(p.n))<0)return;
       var fs=d.facturas||[],cobradoTr=p.ep==='Cobrado'&&Number(p.tr)>0;
+      /* (2/12/2026, 1003) PRECIO ACORDADO: lo que un admin cargó con otro precio que la lista, con la lista al lado. */
+      var pas=d.precio_acordado||[], paH='';
+      if(pas.length){
+        paH='<div class="ord-money" style="margin-top:10px"><div class="ord-money-row"><span>Precio acordado</span><b style="color:#7A4A00">'+pas.length+(pas.length===1?' producto':' productos')+'</b></div>';
+        pas.forEach(function(a){ paH+='<div class="ord-money-row" style="font-size:12px"><span>'+_ordFcEsc(a.nombre||a.sku)+'</span><b>'+_fcP(a.precio)+(a.lista?' <span style="font-weight:400;color:var(--bl)">· lista '+_fcP(a.lista)+'</span>':'')+'</b></div>'; });
+        paH+='</div>';
+      }
+      /* (2/12/2026, 1004) FACTURA HECHA POR FUERA: un admin la asocia al pedido y el facturador no hace otra. */
+      var hayExt=fs.some(function(f){return f.origen==='externa';});
+      var extBtn=(d.puede_externa&&!fs.length)?'<button type="button" class="ord-btn" style="margin-top:8px;width:100%" onclick="ordFcExtAbrir(\''+_ordFcEsc(key)+'\')">Ya la facturé por fuera</button><div id="ordFcExt"></div>':'';
       /* (1/12/2026, 970) «en camino» solo si el facturador lo va a facturar de verdad (`entra`: cobrado por transferencia desde
          FACTURADOR_DESDE y a una cuenta facturable). Un cobro del 05/11 decía «en camino» y nunca se iba a facturar. */
-      if(!fs.length&&(!d.prendido||!cobradoTr||d.entra===false)){el2.innerHTML='';return;}
+      if(!fs.length&&(!d.prendido||!cobradoTr||d.entra===false)){el2.innerHTML=paH+(extBtn?'<div class="ord-money" style="margin-top:10px">'+extBtn+'</div>':'');return;}
       var prueba=d.muestra!=='prod'?' <span class="fc-chip esp">PRUEBA ARCA</span>':'';
       if(!fs.length){
-        el2.innerHTML='<div class="ord-money" style="margin-top:10px"><div class="ord-money-row"><span>Factura C'+prueba+'</span><b style="color:var(--bl)">en camino</b></div><div style="font-size:12px;color:var(--bl)">El cobro por transferencia entra a la cola en menos de 10 minutos.</div></div>';
+        el2.innerHTML=paH+'<div class="ord-money" style="margin-top:10px"><div class="ord-money-row"><span>Factura C'+prueba+'</span><b style="color:var(--bl)">en camino</b></div><div style="font-size:12px;color:var(--bl)">El cobro por transferencia entra a la cola en menos de 10 minutos.</div>'+extBtn+'</div>';
         return;
       }
-      var h='<div class="ord-money" style="margin-top:10px">',neto=0;
+      var h=paH+'<div class="ord-money" style="margin-top:10px">',neto=0;
       fs.forEach(function(f,k){
         var nc=f.tipo==='nota_credito',imp=Number(f.importe)||0;
         if(f.estado==='emitida')neto+=(nc?-1:1)*imp;
         h+='<div class="ord-money-row"'+(k?' style="margin-top:8px;border-top:1px dashed var(--bd,#ddd);padding-top:6px"':'')+'><span>'+(nc?'Nota de crédito C':'Factura C')+(k?'':prueba)+'</span>';
-        if(f.estado==='emitida'){
+        if(f.estado==='emitida'&&f.origen==='externa'){
+          h+='<b style="color:var(--gd)">'+_ordFcEsc(_fcNro(f))+'</b></div>';
+          h+='<div class="ord-money-row" style="font-size:12px;color:var(--bl)"><span>Hecha por fuera · '+_ordFcEsc(f.emitida_por||f.monotributo)+' · '+_fcDmy(f.fecha)+(f.receptor?' · a '+_ordFcEsc(f.receptor):'')+'</span><b>'+_fcP(imp)+'</b></div>';
+          h+='<div style="font-size:12px;color:var(--bl)">El ERP no va a hacer otra factura de este pedido.</div>';
+          if(d.puede_externa)h+='<button type="button" class="ord-btn" style="margin-top:6px;width:100%" onclick="ordFcExtQuitar(\''+_ordFcEsc(key)+'\',\''+_ordFcEsc(f.id)+'\')">La cargué mal: sacarla</button>';
+        }else if(f.estado==='emitida'){
           h+='<b style="color:'+(nc?'var(--r)':'var(--gd)')+'">'+_ordFcEsc(_fcNro(f))+'</b></div>';
           h+='<div class="ord-money-row" style="font-size:12px;color:var(--bl)"><span>CAE '+_ordFcEsc(f.cae)+' · vence '+_fcDmy(f.cae_vto)+'</span><b>'+(nc?'−':'')+_fcP(imp)+'</b></div>';
           h+='<button type="button" class="ord-btn" style="margin-top:6px;width:100%" onclick="ordFcPdfBase(\''+_ordFcEsc(key)+'\',\''+_ordFcEsc(f.id)+'\')">Descargar PDF</button>';
@@ -53055,6 +53073,44 @@ if('serviceWorker' in navigator){
   window.ordFcPdfBase=function(key,id){
     var c=_ordFcCache[key];if(!c||!c.d)return;
     ordFcPdf(id,_fcDatosPdf(c.d.facturas||[],c.d.emisores||{}));
+  };
+  /* (2/12/2026, 1004) La factura que alguien hizo a mano (ARCA, Factura en línea) se asocia al pedido: con eso el
+     facturador no saca otra cuando se marque el cobro por transferencia. Solo admin (lo dice la base: puede_externa). */
+  function _ordFcRefrescar(key){ delete _ordFcCache[key]; var p=_ordFcUltP[key]; if(p)_ordFcPintar(p); }
+  window.ordFcExtAbrir=function(key){
+    var box=document.getElementById('ordFcExt');if(!box)return;
+    var c=_ordFcCache[key], em=(c&&c.d&&c.d.emisores)||{}, hoy=new Date(), iso=hoy.getFullYear()+'-'+String(hoy.getMonth()+1).padStart(2,'0')+'-'+String(hoy.getDate()).padStart(2,'0');
+    var op=Object.keys(em).map(function(k){return '<option value="'+_ordFcEsc(k)+'">'+_ordFcEsc((em[k]&&em[k].nombre)||k)+'</option>';}).join('');
+    var inp=function(id,lab,ph,tipo,val){return '<label style="display:block;font-size:12px;color:var(--bl);margin-top:8px">'+lab
+      +'<input id="'+id+'" type="'+(tipo||'text')+'"'+(tipo==='date'?'':' inputmode="'+(ph==='numero'?'numeric':'text')+'"')+' value="'+_ordFcEsc(val||'')+'"'
+      +' style="display:block;width:100%;min-height:44px;font-size:16px;box-sizing:border-box;border:1.5px solid var(--bd,#ddd);border-radius:10px;padding:0 10px;margin-top:4px"></label>';};
+    box.innerHTML='<div style="margin-top:8px">'
+      +'<label style="display:block;font-size:12px;color:var(--bl)">De qué monotributo es<select id="ordFcExtMono" style="display:block;width:100%;min-height:44px;font-size:16px;border:1.5px solid var(--bd,#ddd);border-radius:10px;margin-top:4px"><option value="">Elegí</option>'+op+'</select></label>'
+      +inp('ordFcExtPv','Punto de venta','numero')+inp('ordFcExtNro','Número','numero')+inp('ordFcExtFecha','Fecha','','date',iso)
+      +inp('ordFcExtImp','Importe (vacío = el total del pedido)','numero')+inp('ordFcExtRec','A nombre de (opcional)')+inp('ordFcExtCuit','CUIT (opcional)','numero')
+      +'<button type="button" class="ord-btn" style="margin-top:10px;width:100%;min-height:44px" onclick="ordFcExtGuardar(\''+_ordFcEsc(key)+'\')">Guardar la factura</button>'
+      +'<div id="ordFcExtErr" style="font-size:12px;color:#B42318;margin-top:6px"></div></div>';
+  };
+  window.ordFcExtGuardar=function(key){
+    var v=function(id){var e=document.getElementById(id);return e?String(e.value||'').trim():'';};
+    var parts=String(key).split('|'), err=document.getElementById('ordFcExtErr');
+    var q={h:parts[0],n:parts[1],monotributo:v('ordFcExtMono'),pto_vta:v('ordFcExtPv'),nro:v('ordFcExtNro'),fecha:v('ordFcExtFecha'),
+           importe:v('ordFcExtImp')?_ordFcNum(v('ordFcExtImp')):0,receptor:v('ordFcExtRec'),cuit:v('ordFcExtCuit'),
+           emitida_por:(SESSION&&(SESSION.nombre||SESSION.usuario))||''};
+    if(!q.monotributo||!q.pto_vta||!q.nro){ if(err)err.textContent='Falta el monotributo, el punto de venta o el número.'; return; }
+    if(err)err.textContent='Guardando…';
+    _baseRpc('factura_externa_directo',{p:q}).then(function(r){
+      if(!r||!r.ok){ if(err)err.textContent=(r&&r.err)||'No se pudo guardar.'; return; }
+      if(typeof showToast==='function')showToast('Factura C '+_fcNro(r.factura)+' asociada al pedido');
+      _ordFcRefrescar(key);
+    },function(e){ if(err)err.textContent=(e&&e.message)||'No se pudo guardar: sin conexión'; });
+  };
+  window.ordFcExtQuitar=function(key,id){
+    if(!confirm('¿Sacar esta factura del pedido? Si el pedido se cobra por transferencia, el ERP va a hacer la suya.'))return;
+    _baseRpc('factura_externa_quitar',{p:{id:id}}).then(function(r){
+      if(!r||!r.ok){ if(typeof showToast==='function')showToast((r&&r.err)||'No se pudo sacar'); return; }
+      _ordFcRefrescar(key);
+    },function(e){ if(typeof showToast==='function')showToast((e&&e.message)||'No se pudo sacar: sin conexión'); });
   };
   function _ordFcQrLib(cb){
     if(window.qrcode)return cb();

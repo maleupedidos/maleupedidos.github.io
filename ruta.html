@@ -1264,6 +1264,14 @@ select.np-input{background:var(--white) url("data:image/svg+xml;utf8,<svg xmlns=
 .np-prod-info{flex:1;min-width:0}
 .np-prod-name{font-size:14px;font-weight:700;color:var(--brown);line-height:1.2;white-space:normal;overflow-wrap:anywhere}   /* (13/11) enteros, en dos renglones si hace falta */
 .np-prod-price{font-size:11px;font-weight:700;color:var(--muted);margin-top:2px}
+/* (1003) Precio acordado: solo admin, en un producto que está en el pedido. Botones a 44 px (el dedo). */
+.np-pa-chip{display:inline-block;font-size:11px;font-weight:700;color:#7A4A00;background:#FFF1D6;border-radius:6px;padding:1px 6px;margin-left:2px}
+.np-pa-acc{display:flex;flex-wrap:wrap;gap:4px 12px}
+.np-pa-link{min-height:44px;padding:0;background:none;border:0;color:var(--orange,#E8763A);font-size:13px;font-weight:700;text-decoration:underline;cursor:pointer}
+.np-pa-ed{display:flex;gap:6px;align-items:center;margin-top:4px;flex-wrap:wrap}
+.np-pa-in{width:110px;min-height:44px;font-size:16px;padding:0 10px;border:1.5px solid var(--orange,#E8763A);border-radius:10px;box-sizing:border-box}
+.np-pa-btn{min-height:44px;min-width:44px;padding:0 12px;border-radius:10px;border:0;background:var(--orange,#E8763A);color:#fff;font-weight:700;font-size:14px;cursor:pointer}
+.np-pa-btn.np-pa-sec{background:transparent;color:var(--muted);border:1.5px solid var(--bd,#ddd)}
 /* Cuanto queda de cada producto en la tab "+". Antes no se veia nada: un pedido
    cargado a mano no pasaba por ningun control de stock, al reves que la tienda. */
 .np-stk{font-size:11px;font-weight:700;margin-top:2px;color:#2E7D32}
@@ -15324,7 +15332,7 @@ function _npCardProd(p,esEncargo){
   if(_rep)stkHtml+='<div class="np-dep-rep">'+_rep+'</div>';
   return '<div class="np-prod'+(qty>0?' has-qty':'')+(_conPz?' np-prod-pz':'')+((cap!==null&&qty>cap)?' sobrepasa':'')+'" id="npProd_'+p.id+'">'
     +'<div class="np-prod-info"><div class="np-prod-name">'+p.n+'</div>'
-    +'<div class="np-prod-price">'+npMoney(precio)+(uni==='kg'?' <span class="np-por">/kg</span>':'')+'</div>'+stkHtml+'</div>'
+    +_npPrecioHtml(p,uni)+stkHtml+'</div>'
     + ctrl + (_conPz?npPzHtml(p,_pzs,_sel):'') + '</div>';
 }
 
@@ -15479,6 +15487,8 @@ function npQty(id,delta){
   // no puede pasar sin que nadie se entere. Solo al cruzar el limite, no en cada
   // toque, para que no se vuelva ruido.
   var _p=null; NP_CAT_FLAT.forEach(function(x){ if(x.id===id)_p=x; });
+  /* (1003) «Cambiar precio» aparece cuando el producto entra al pedido (y se va cuando sale): la card se repinta. */
+  if(_p&&npPuedePrecio()&&((v>0)!==((v-delta)>0)))_npRepintarCard(_p);
   if(_p&&delta>0){
     var cap=npCap(_p.abbr);
     if(cap!==null&&v>cap&&(v-delta)<=cap){
@@ -15628,7 +15638,7 @@ function npSubtotal(){
     var qty=npCart[id];if(!qty)return;
     var p=NP_CAT_FLAT.find(function(x){return x.id==id});if(!p)return;
     var pr=NP_PRECIOS[p.abbr];if(!pr)return;
-    var precio=tipo==='club'?(pr.pc||pr.p):(tipo==='costo'?pr.c:pr.p);
+    var precio=npLineUnit(p.abbr,tipo);   /* (1003) con el precio acordado, si hay */
     s+=precio*qty;
   });
   return s;
@@ -15746,10 +15756,61 @@ function npCatForId(id){
   return '';
 }
 // Precio unitario de una línea según el tipo de pedido (retail / costo / club)
-function npLineUnit(abbr,tipo){
+function npPrecioLista(abbr,tipo){
   var pr=NP_PRECIOS[abbr];if(!pr)return 0;
   return tipo==='club'?(pr.pc||pr.p):(tipo==='costo'?pr.c:pr.p);
 }
+/* ── PRECIO ACORDADO (2/12/2026, migración 1003) ──────────────────────────────────────────────────────────────
+   Tadeo cerró por WhatsApp una venta a Deportiva Francesa a $13.200 el pack y + PEDIDO › Clubes le fijaba $13.000.
+   Un admin toca «Cambiar precio» en un producto del pedido (cualquier canal) y pone el que acordó. Viaja en
+   items[].precioAcordado con la lista al lado (precioLista); la base lo acepta solo de un admin y lo anota: la ficha
+   y Telegram dicen «precio acordado». Todo precio del pedido pasa por acá (subtotal, card, resumen de WhatsApp). */
+var npPrecioAc={}, _npPrecioEd=null;
+function npPuedePrecio(){ return _RUTA_ROL==='admin'; }
+function npLineUnit(abbr,tipo){
+  var a=Number(npPrecioAc[abbr]);
+  if(a>0&&tipo!=='costo')return a;
+  return npPrecioLista(abbr,tipo);
+}
+function _npProdDe(id){ var r=null; NP_CAT_FLAT.forEach(function(x){ if(x.id==id)r=x; }); return r; }
+function _npPrecioHtml(p,uni){
+  var tipo=npGetTipo(), lista=npPrecioLista(p.abbr,tipo), ac=Number(npPrecioAc[p.abbr])>0&&tipo!=='costo';
+  var por=uni==='kg'?' <span class="np-por">/kg</span>':'';
+  if(_npPrecioEd===p.id){
+    return '<div class="np-pa-ed"><input type="text" inputmode="numeric" class="np-pa-in" id="npPaIn_'+p.id+'" aria-label="Precio acordado"'
+      +' value="'+Math.round(ac?npPrecioAc[p.abbr]:lista)+'" onkeydown="if(event.key===\'Enter\'){event.preventDefault();npPrecioOk('+p.id+');}else if(event.key===\'Escape\'){npPrecioCancelar('+p.id+');}">'
+      +'<button type="button" class="np-pa-btn" onclick="npPrecioOk('+p.id+')">OK</button>'
+      +'<button type="button" class="np-pa-btn np-pa-sec" onclick="npPrecioCancelar('+p.id+')">Cancelar</button></div>';
+  }
+  var h='<div class="np-prod-price">'+npMoney(ac?npPrecioAc[p.abbr]:lista)+por
+    +(ac?' <span class="np-pa-chip">acordado · lista '+npMoney(lista)+'</span>':'')+'</div>';
+  if(npPuedePrecio()&&tipo!=='costo'&&(npCart[p.id]||0)>0){
+    h+='<div class="np-pa-acc"><button type="button" class="np-pa-link" onclick="npPrecioEditar('+p.id+')">'+(ac?'Cambiar el acordado':'Cambiar precio')+'</button>'
+      +(ac?'<button type="button" class="np-pa-link" onclick="npPrecioLimpiar('+p.id+')">Volver a lista</button>':'')+'</div>';
+  }
+  return h;
+}
+function npPrecioEditar(id){
+  _npPrecioEd=id; var p=_npProdDe(id); if(p)_npRepintarCard(p);
+  setTimeout(function(){ var i=document.getElementById('npPaIn_'+id); if(i){ try{ i.focus(); i.select(); }catch(e){} } },30);
+}
+function npPrecioCancelar(id){ _npPrecioEd=null; var p=_npProdDe(id); if(p)_npRepintarCard(p); }
+function npPrecioOk(id){
+  var p=_npProdDe(id); if(!p)return;
+  var i=document.getElementById('npPaIn_'+id), v=Math.round(numAR(i&&i.value)||0), lista=npPrecioLista(p.abbr,npGetTipo());
+  if(!(v>0)){ showToast('Poné un precio mayor a $0'); return; }
+  if(v===Math.round(lista))delete npPrecioAc[p.abbr]; else npPrecioAc[p.abbr]=v;
+  _npPrecioEd=null; _npRepintarCard(p); npUpdateTotal();
+  if(npPrecioAc[p.abbr])showToast(p.n+': precio acordado '+npMoney(v)+' (lista '+npMoney(lista)+')');
+}
+function npPrecioLimpiar(id){ var p=_npProdDe(id); if(!p)return; delete npPrecioAc[p.abbr]; _npPrecioEd=null; _npRepintarCard(p); npUpdateTotal(); }
+/* El renglón que va a la base: con el acordado y la lista al lado, si hay. */
+function _npItAc(o,abbr,tipo){
+  var a=Number(npPrecioAc[abbr]);
+  if(a>0&&tipo!=='costo'){ o.precioAcordado=a; o.precioLista=npPrecioLista(abbr,tipo); }
+  return o;
+}
+function _npHayAcordado(d){ return !!(d&&Array.isArray(d.items)&&d.items.some(function(x){ return x&&Number(x.precioAcordado)>0; })); }
 // Calcula TODO el desglose de descuentos del pedido actual. Fuente única de verdad
 // para el total mostrado y para lo que se manda al Sheets.
 //  · catDiscP   = suma de descuentos por categoría (en pesos)
@@ -16080,7 +16141,7 @@ function npResumenTextoWA(){
     cat.items.forEach(function(item){
       var q=npCart[item.id];if(!q)return;
       var pr=NP_PRECIOS[item.abbr];if(!pr)return;
-      var precio=tipo==='club'?(pr.pc||pr.p):(tipo==='costo'?pr.c:pr.p);
+      var precio=npLineUnit(item.abbr,tipo);   /* (1003) con el precio acordado, si hay */
       var lineaTotal=precio*q;
       sub+=lineaTotal;
       /* El % de la categoria va solo sobre lo que se paga, no sobre lo regalado. */
@@ -17080,15 +17141,16 @@ function npGuardar(){
   var items=[];
   Object.keys(npCart).forEach(function(id){
     var n=Number(id),q=npCart[id];if(!q)return;
+    var _pAc=_npProdDe(n);   /* (1003) el precio acordado y la lista viajan en el renglón */
     if(npZona==='Clubes'){
       if(NP_CLUBES_IDS.indexOf(n)<0)return;
-      items.push({id:NP_CLUBES_WEB_ID[n],qty:q});
+      items.push(_pAc?_npItAc({id:NP_CLUBES_WEB_ID[n],qty:q},_pAc.abbr,tipo):{id:NP_CLUBES_WEB_ID[n],qty:q});
     } else {
       /* Las piezas elegidas viajan igual que desde la tienda: el backend las
          reserva para este pedido y dejan de ofrecerse. */
       var _it={id:n,qty:q}, _sp=npPzSel[n];
       if(_sp&&_sp.length)_it.piezas=_sp.map(function(x){return x.id;});
-      items.push(_it);
+      items.push(_pAc?_npItAc(_it,_pAc.abbr,tipo):_it);
     }
   });
   if(items.length===0){showToast('Los productos no aplican al canal');return}
@@ -17315,6 +17377,9 @@ function _npColaProcesar(){
   _rutAltaDirecta(it.d,ctl)
     .then(function(d){
       if(d){ try{window.__altaDe='base';}catch(e){} return d; }
+      /* (1003) Con precio acordado no se va por Apps Script: ahí la base no sabe que lo puso un admin y lo volvería a la
+         lista. Se reintenta por la base (como un corte de red). */
+      if(_npHayAcordado(it.d))throw new Error('la base no contestó: el pedido con precio acordado espera y se reintenta');
       try{window.__altaDe='apps';}catch(e){}
       var o={method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(it.d),redirect:'follow'};
       if(ctl)o.signal=ctl.signal;
@@ -17940,6 +18005,7 @@ function npReset(){
   _npBorradorBorrar();   /* (8/11/2026) el pedido se guardo o se empieza de cero */
   npCart={};
   npPzSel={};
+  npPrecioAc={}; _npPrecioEd=null;   /* (1003) */
   npGlobalPct=0;npCatDisc={};npRegalo={};
   npNoDisc=false;
   npBenefActivo=false; npBenefSacado=false; var _bfR=document.getElementById('npBenef'); if(_bfR){_bfR.hidden=true;_bfR.innerHTML='';}   /* (724) */
