@@ -13286,14 +13286,57 @@ var MOD_META={
   /* Faltaba: el encabezado mostraba el id crudo «proveedores» (visto el 11/11/2026). */
   proveedores:{t:'Proveedores',bc:'Compras, costos y saldo de cada proveedor.'}
 };
-// Marca una liquidación Red como "ya verificada por Tadeo" → oculta el cartel verde de Inicio.
-// Persistencia local (no se sincroniza entre dispositivos por ahora; la lógica de "reciente" del
-// backend caduca a las 48hs igual, así que aunque cambies de device no vas a verlo eternamente).
-function verifyLiqClick(liqKey, cardId){
-  var s={};try{s=JSON.parse(localStorage.getItem('maleu_red_liq_verif')||'{}');}catch(_){s={};}
-  s[liqKey]=Date.now();
-  try{localStorage.setItem('maleu_red_liq_verif',JSON.stringify(s));}catch(_){}
-  var el=document.getElementById(cardId);if(el)el.remove();
+/* EL AVISO DE LAS LIQUIDACIONES DE RED (2/12/2026, 990). Lee `red_liq_avisos_pantalla` (las LQ pagadas de las últimas 48 h
+   sin verificar) y pinta en #liqAvisos de Inicio. La copia de la última lectura va en `mc_liqav` para pintar al instante.
+   Si la base no contesta, no se muestra nada y queda en la consola: un aviso viejo de otro navegador mentiría. */
+var _liqAvD=null,_liqAvT=0,_liqAvP=null,_liqAvOcultas={};
+function _liqAvisosPintar(){
+  var box=document.getElementById('liqAvisos'); if(!box)return;
+  if(!_liqAvD){ try{ var o=JSON.parse(localStorage.getItem('mc_liqav')||'null'); if(o&&Array.isArray(o.a))_liqAvD=o.a; }catch(e){} }
+  box.innerHTML=_liqAvisosHTML(_liqAvD||[]);
+  if(_liqAvP||Date.now()-_liqAvT<60000||typeof _jntRpc!=='function')return;
+  _liqAvP=_jntRpc('red_liq_avisos_pantalla',{}).then(function(r){
+    _liqAvP=null; _liqAvT=Date.now();
+    if(!r||!r.ok||!Array.isArray(r.avisos)){ console.warn('[liq] red_liq_avisos_pantalla no trajo avisos',r); return; }
+    var antes=JSON.stringify(_liqAvD||[]); _liqAvD=r.avisos;
+    try{ localStorage.setItem('mc_liqav',JSON.stringify({a:r.avisos,t:Date.now()})); }catch(e){}
+    var b=document.getElementById('liqAvisos'); if(b&&JSON.stringify(r.avisos)!==antes)b.innerHTML=_liqAvisosHTML(r.avisos);
+  },function(e){ _liqAvP=null; _liqAvT=Date.now(); _liqAvD=[]; var b=document.getElementById('liqAvisos'); if(b)b.innerHTML='';
+    console.warn('[liq] red_liq_avisos_pantalla falló: no se muestra el aviso',String(e&&e.message||e)); });
+}
+/* Un renglón por liquidación: «LQ-0013 · 30/11 18:20 · $201.110» y abajo cómo se pagó: «$100.000 compensado con el
+   efectivo de Jaime #2593 + $101.100 por Galicia ($10 de redondeo)». */
+function _liqAvisosHTML(av){
+  return (av||[]).map(function(v){
+    var ls=(v.liqs||[]).filter(function(l){ return l&&!_liqAvOcultas[l.id]; }); if(!ls.length)return '';
+    var tot=ls.reduce(function(a,l){ return a+(Number(l.total)||0); },0), ids=ls.map(function(l){ return l.id; });
+    var h='<div class="card liq-av" style="margin:10px 0;padding:12px;border:2px solid #2d8a4f">';
+    h+='<div style="font-size:10px;font-weight:800;letter-spacing:.5px;color:#2d8a4f;margin-bottom:4px">RED · '+_rtEsc(String(v.vendedor||'').toUpperCase())+'</div>';
+    h+='<div style="font-size:14px;font-weight:800;color:#2d8a4f">Le pagamos $'+f$(tot)+(ls.length>1?' en '+ls.length+' liquidaciones':'')+'</div>';
+    ls.forEach(function(l){
+      var cta=l.cta?_comCtaNom(l.cta):'transferencia', partes=[];
+      if(Number(l.comp)>0){ var ps=(l.peds||[]).map(function(x){ return (x.medio==='efectivo'?'el efectivo':'la transferencia')+' de '+String(x.c||'').trim().split(/\s+/)[0]+' #'+x.n; });
+        partes.push('$'+f$(l.comp)+' compensado'+(ps.length?' con '+ps.join(' y '):'')); }
+      if(Number(l.transf)>0)partes.push('$'+f$(l.transf)+' por '+cta);
+      var pie=partes.join(' + ')+(Number(l.red)>0?' ($'+f$(l.red)+' de redondeo)':'')+(l.ajuste?' · '+l.ajuste:'');
+      h+='<div style="margin-top:8px"><div style="font-size:12.5px;font-weight:800;color:var(--ink)">'+_rtEsc(l.id)+' · '+_rtEsc(l.f)+' · $'+f$(l.total)+'</div>'
+        +'<div style="font-size:12px;color:var(--ink2);margin-top:1px;line-height:1.35">'+_rtEsc(pie)+'</div></div>';
+    });
+    h+='<button type="button" class="liq-av-ok" data-ids="'+_rtEsc(ids.join(','))+'" onclick="verifyLiqClick(this)" style="width:100%;min-height:40px;margin-top:12px;padding:8px 10px;background:#2d8a4f;color:#fff;border:none;border-radius:6px;font-weight:800;font-family:inherit;cursor:pointer;font-size:13px">Ya verifiqué</button>';
+    return h+'</div>';
+  }).join('');
+}
+/* «Ya verifiqué»: en la base, para todos (Tadeo y Lucas, compu y celular). Se saca al instante; si la base no lo guarda,
+   vuelve y lo dice. */
+function verifyLiqClick(btn){
+  var ids=String((btn&&btn.getAttribute('data-ids'))||'').split(',').filter(Boolean); if(!ids.length)return;
+  ids.forEach(function(id){ _liqAvOcultas[id]=1; }); _liqAvisosPintar();
+  _jntRpc('red_liq_verificar_directo',{ids:ids}).then(function(r){
+    if(!r||!r.ok)throw new Error((r&&r.err)||'no se guardó');
+    _liqAvD=(_liqAvD||[]).map(function(v){ return Object.assign({},v,{liqs:(v.liqs||[]).filter(function(l){ return ids.indexOf(l.id)<0; })}); });
+    try{ localStorage.setItem('mc_liqav',JSON.stringify({a:_liqAvD,t:Date.now()})); }catch(e){}
+  }).catch(function(e){ ids.forEach(function(id){ delete _liqAvOcultas[id]; }); _liqAvisosPintar();
+    if(typeof toast==='function')toast('No se guardó «Ya verifiqué»: '+String(e&&e.message||e).slice(0,80)); });
 }
 /* Abrir una tab sin depender de que el motor ya haya cargado.
 
@@ -28063,7 +28106,8 @@ function _ctaNomsBase(){
         /* La primera vez en un celular (sin copia) algo se pudo pintar con la clave antes de que llegaran: se repinta. */
         if(Object.keys(_ctaNomsAvisadas).some(function(k){ return !!r.nombres[k]; })){ _ctaNomsAvisadas={};
           try{ if(cur==='caja'&&typeof rCaja==='function')rCaja(); }catch(e){}
-          try{ if((cur==='cobranza'||cur==='ruta')&&typeof _cobRepintar==='function')_cobRepintar(); }catch(e){} } }
+          try{ if((cur==='cobranza'||cur==='ruta')&&typeof _cobRepintar==='function')_cobRepintar(); }catch(e){}
+          try{ if(document.getElementById('liqAvisos')&&typeof _liqAvisosPintar==='function')_liqAvisosPintar(); }catch(e){} } }   /* (990) el aviso de Inicio */
       else console.warn('[cuentas] cuentas_nombres_pantalla no trajo nombres: las cuentas dadas de baja se ven con su clave',r);
     },function(e){ _ctaNomsVa=null; console.warn('[cuentas] cuentas_nombres_pantalla falló: las cuentas dadas de baja se ven con su clave',String(e&&e.message||e)); });
   }
@@ -32093,42 +32137,14 @@ function rInicio(){
     ac.innerHTML+=_scHtml;
   }
 
-  // ── TARJETA RED: SOLO mostrar liquidación reciente ("Te liquidó", verde, 48h) ──
-  // El "pendiente de liquidar" se muestra en Ruta → Cobros (card de Vendedor Red).
-  // Tadeo puede tildar "Ya verifiqué" → se guarda en localStorage y desaparece el cartel.
-  ((D&&D.vendedores)||[]).forEach(function(v){
-    if(!v||!v.nombre)return;
-    var liqRec=(v.liquidaciones||[]).filter(function(l){return l&&l.reciente;})[0];
-    if(!liqRec)return;
-    var _liqKey=v.nombre+'::'+(liqRec.ts||liqRec.f||'');
-    var _verSet={};try{_verSet=JSON.parse(localStorage.getItem('maleu_red_liq_verif')||'{}');}catch(_){_verSet={};}
-    if(_verSet[_liqKey])return; // ya verificada → no mostrar
-    var _cardId='liqCard_'+(liqRec.ts||Math.random().toString(36).slice(2,8));
-    var card='<div class="card" id="'+_cardId+'" style="margin:10px 0;padding:12px;border:2px solid #2d8a4f">';
-    card+='<div style="font-size:10px;font-weight:800;letter-spacing:.5px;color:#2d8a4f;margin-bottom:4px">RED · '+_rtEsc(String(v.nombre).toUpperCase())+'</div>';
-    /* (963, 30/11/2026) Si con la fila entró una rendición (lo en mano del pedido, p. ej. la compensación de Lou), se dice
-       entera: «Lourdes rindió $100.000 (efectivo de Jaime #2593, compensado con su quincena) · Galicia». Antes decía
-       «Te liquidó $6.000 · MP $6.000»: solo la propina, y «MP» aunque la cuenta fuera Galicia. La cuenta es la real (col N). */
-    var _lrCta=liqRec.cta?_comCtaNom(liqRec.cta):'';
-    var _lrR=liqRec.rend&&Number(liqRec.rend.tot)>0?liqRec.rend:null;
-    if(_lrR){
-      var _lrPs=(_lrR.peds||[]).map(function(x){return (x.medio==='efectivo'?'efectivo':'transferencia')+' de '+String(x.c||'').trim().split(/\s+/)[0]+' #'+x.n;});
-      card+='<div style="font-size:14px;font-weight:800;color:#2d8a4f">'+_rtEsc(String(v.nombre).trim().split(/\s+/)[0])+' rindió $'+f$(_lrR.tot)+'</div>';
-      card+='<div style="font-size:11px;color:var(--bl);margin-top:2px">'+_rtEsc(_lrPs.join(', ')+(_lrR.lq?', compensado con su quincena':''))+(_lrCta?' · '+_rtEsc(_lrCta):'')+'</div>';
-      card+='<div style="font-size:11px;color:var(--bl);margin-top:2px">'+_rtEsc(liqRec.f)+'</div>';
-    }else{
-      card+='<div style="font-size:14px;font-weight:800;color:#2d8a4f">Te liquidó $'+f$(liqRec.tot)+'</div>';
-      card+='<div style="font-size:11px;color:var(--bl);margin-top:2px">'+_rtEsc(liqRec.f)+'</div>';
-      var det='';
-      if(liqRec.ef>0)det+='Ef $'+f$(liqRec.ef);
-      if(liqRec.mp>0)det+=(det?' · ':'')+(_lrCta||'MP')+' $'+f$(liqRec.mp);
-      if(det)card+='<div style="font-size:11px;color:var(--bl);margin-top:2px">'+det+'</div>';
-    }
-    card+='<div style="height:10px"></div>';   /* (14/11/2026, poda) el botón ya dice qué hacer */
-    card+='<button type="button" onclick="verifyLiqClick(\''+_rtEsc(_liqKey.replace(/\\/g,'\\\\').replace(/\'/g,"\\\'"))+'\',\''+_cardId+'\')" style="width:100%;padding:8px 10px;background:#2d8a4f;color:#fff;border:none;border-radius:6px;font-weight:800;font-family:inherit;cursor:pointer;font-size:13px">Ya verifiqué, sacar este aviso</button>';
-    card+='</div>';
-    ac.innerHTML+=card;
-  });
+  /* ── TARJETA RED: las liquidaciones de las últimas 48 h (2/12/2026, 990 — Tadeo 7:50: «¿este no es un aviso erróneo?»).
+     Antes salía de la RENDICIÓN (D.vendedores[].liquidaciones): «Lourdes rindió $100.000 · efectivo de Jaime #2593,
+     compensado con su quincena · Galicia» pegaba lo compensado con Galicia (a Galicia fue la transferencia de $101.100) y
+     no mostraba la LQ-0014. Ahora: una tarjeta por representante y un renglón por liquidación, desde la base
+     (`red_liq_avisos_pantalla`), y «Ya verifiqué» queda en la base para todos (`red_liq_verificar_directo`), no en el
+     localStorage de un navegador. Se pinta en su lugar cuando llega (con la copia de la última vez, al instante). */
+  ac.innerHTML+='<div id="liqAvisos"></div>';
+  _liqAvisosPintar();
 
   /* "Semana actual" (Ventas/Facturacion/CMV/Margen) y "Por canal" salieron el
      14/9/2026: los reemplaza el bloque Ventas retail de arriba (`rRetail`). */
