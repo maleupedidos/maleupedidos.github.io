@@ -59,7 +59,7 @@ const num = (s) => Number(String(s || '').replace(/[^\d,-]/g, '').replace(',', '
     var lv=(_vCalcular({d:d,h:h}).lista||[]), vSum=lv.reduce(function(a,v){return a+(+v.$||0);},0);
     var redV=lv.filter(function(v){return v.canal==='Red';});
     return {titulo:(box&&box.querySelector('.mt-t')?box.querySelector('.mt-t').innerText:''),sub:(box?box.innerText.split('\\n').slice(0,4).join(' | '):''),
-      tarjeta:(k?k.innerText:''),rt:g.tot.f+g.cat.f,rtCom:g.com,redF:g.red.f,
+      tarjeta:(k?k.innerText:''),kvs:(box?[].map.call(box.querySelectorAll('.mt-kv'),function(x){return x.innerText;}):[]),libMb:Number(R.mb)||0,libCmv:Number(R.cmv)||0,libDif:Number(R.dif)||0,difTxt:(box&&box.querySelector('.mt-k:nth-child(3) .mt-pend')?box.querySelector('.mt-k:nth-child(3) .mt-pend').innerText:''),rol:(window.SESSION&&SESSION.rol)||'',rt:g.tot.f+g.cat.f,rtCom:g.com,redF:g.red.f,
       libVentas:Number(R.ventas)||0,libNeto:Number(R.neto)||0,libCom:com,ventasLista:vSum,
       redFilas:redV.length,redSinNeto:redV.filter(function(v){return v.neto==null;}).length,
       err:(window.__err||[]).slice(0,3),bloq:(window.__bloqueados||[]).length,bloqQue:(window.__bloqueados||[]).slice(0,3).map(function(x){return String(x).slice(0,140);})};
@@ -70,6 +70,11 @@ const num = (s) => Number(String(s || '').replace(/[^\d,-]/g, '').replace(',', '
   if (EN !== null) chk(Math.abs(r.libNeto - EN) < 0.01, 'el resultado del libro de ' + MES + ' es ' + EN, r.libNeto);
   chk(Math.abs(r.rt - r.libVentas) <= 1, 'Total Maleu (_rtSumar, con catering) = el libro', { inicio: r.rt, libro: r.libVentas });
   chk(Math.abs(num(r.tarjeta) - Math.round(r.libVentas)) <= 1, 'la TARJETA de Total Maleu dice lo del libro', { tarjeta: r.tarjeta, libro: Math.round(r.libVentas) });
+  /* (2/12/2026) El costo y el margen bruto de la tarjeta = los del libro (Resultados resta las diferencias de inventario). */
+  const kv = (i) => num(String((r.kvs || [])[i] || '').split(' ')[0]);
+  chk(Math.abs(kv(1) - Math.round(-r.libCmv)) <= 1, 'la TARJETA: Costo = el costo de la mercadería del libro', { tarjeta: r.kvs && r.kvs[1], libro: Math.round(-r.libCmv) });
+  chk(Math.abs(kv(2) - Math.round(r.libMb)) <= 1, 'la TARJETA: Margen bruto = el del libro', { tarjeta: r.kvs && r.kvs[2], libro: Math.round(r.libMb) });
+  if (Math.round(r.libDif) !== 0) chk(/diferencias de inventario/.test(r.difTxt) && num(r.difTxt) === Math.abs(Math.round(r.libDif)), 'la TARJETA dice cuánto de diferencias de inventario incluye el margen', { txt: r.difTxt, dif: r.libDif });
   chk(Math.abs(r.ventasLista - r.libVentas) <= 1, 'Ventas › la lista del mes = el libro', { ventas: r.ventasLista, libro: r.libVentas });
   chk(Math.abs(r.rtCom + r.libCom) <= 1, 'la comisión de Red de Inicio = la del libro', { inicio: r.rtCom, libro: r.libCom });
   chk(r.redFilas > 0 && r.redSinNeto === 0, 'cada venta de Red de VD trae su neto (la 992 llegó)', { filas: r.redFilas, sinNeto: r.redSinNeto });
