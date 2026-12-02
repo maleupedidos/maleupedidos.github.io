@@ -152,6 +152,50 @@ if (require.main === module) (async () => {
     ver('Representantes / Mi Portal', r.portal);
     if (/^Red\|/.test(r.k) && r.fichaLab !== undefined) chk('Ficha · ' + r.k + ': dice «paga el cliente»', /paga el cliente/.test(r.fichaLab || ''), r);
   }
+  /* 3. (2/12/2026, 17:10) LOS TOTALES POR GRUPO. Inicio › Total Maleu › «Por entregar este mes» decía $469.605 y Cobranza ›
+     «A futuro» $478.605 por los mismos 5 pedidos: Inicio sumaba la venta (sin los $9.000 de envío de Red). Los dos dicen lo
+     que paga el cliente. Se compara: Inicio contra la base pedido por pedido (total_amount de sus pedidos) y, si los dos
+     grupos tienen la misma cantidad de pedidos, Inicio contra Cobranza. */
+  /* Lo que calculó Inicio para esa tarjeta (no una cuenta de la prueba): se envuelve `_rtComprometido`, se guardan las llamadas
+     que no son de un día suelto y se usa la que tiene la misma cantidad de pedidos que la tarjeta. */
+  await pg.evaluate(() => { const o = window._rtComprometido; window.__cps = [];
+    window._rtComprometido = function (P, h) { const r = o(P, h); if (P && P.k !== 'dia') window.__cps.push(r); return r; }; go('inicio'); });
+  await pg.waitForFunction(() => document.querySelector('.mt-pend') && window.__cps.length, null, { timeout: 60000 }).catch(() => {});
+  await pg.waitForTimeout(1500);
+  const I = await pg.evaluate(async () => {
+    const el = document.querySelector('.mt-pend'); if (!el) return { sin: true };
+    const txt0 = el.textContent, n0 = Number((txt0.match(/\((\d+) pedidos?\)/) || [])[1]);
+    const cp = window.__cps.slice().reverse().find((r) => r && r.ped === n0 && r.paga !== undefined) || window.__cps.slice().reverse().find((r) => r && r.ped === n0);
+    const ks = ((cp && cp.quien) || []).map((x) => x.k).filter(Boolean);
+    let base = null;
+    if (ks.length) {
+      const sb = await _sbPermiso(true);
+      const l = await fetch(sb.url + '/rest/v1/sales_order_real?select=order_key,total_amount&order_key=in.(' + ks.map((k) => '"' + k + '"').join(',') + ')', { headers: { apikey: sb.key, Authorization: 'Bearer ' + sb.token } }).then((r) => r.json());
+      base = Array.isArray(l) ? { n: l.length, t: Math.round(l.reduce((s, x) => s + Number(x.total_amount || 0), 0)) } : null;
+    }
+    return { txt: el.textContent.replace(/\s+/g, ' ').trim(), ks, base };
+  });
+  await pg.evaluate(() => go('cobranza'));
+  await pg.waitForFunction(() => { const s = document.querySelector('.cob-sec.fut .cob-desp-r'); return s && /\$/.test(s.textContent); }, null, { timeout: 60000 }).catch(() => {});
+  /* «A futuro» se arma con dos partes que llegan por separado (Equipo Maleu y los representantes): se lee cuando el texto
+     quedó quieto 6 s (hasta 60 s). Leerlo al primer «$» dio 1 pedido con una sesión y 4 con otra. */
+  const Cb = await pg.evaluate(async () => {
+    const leer = () => { const s = document.querySelector('.cob-sec.fut .cob-desp-r'); return s ? s.textContent.replace(/\s+/g, ' ').trim() : null; };
+    let ult = leer(), desde = Date.now(); const t0 = Date.now();
+    while (Date.now() - t0 < 60000 && Date.now() - desde < 6000) { await new Promise((z) => setTimeout(z, 500)); const v = leer(); if (v !== ult) { ult = v; desde = Date.now(); } }
+    return ult;
+  });
+  if (I.sin) console.log('       (Inicio no tiene «Por entregar este mes»: no hay pendientes del mes)');
+  else {
+    const iT = pesos(I.txt), iN = Number((I.txt.match(/\((\d+) pedidos?\)/) || [])[1]);
+    console.log('       Inicio: «' + I.txt + '» · Cobranza › A futuro: «' + (Cb || '—') + '»');
+    chk('Inicio › Por entregar este mes = lo que pagan sus ' + (I.base ? I.base.n : '?') + ' pedidos en la base ($' + (I.base && I.base.t) + ')', !!I.base && iT === I.base.t && I.base.n === iN, I);
+    if (Cb) {
+      const cT = pesos(Cb), cN = Number((Cb.match(/(\d+) pedidos?/) || [])[1]);
+      if (cN === iN) chk('Inicio ($' + iT + ', ' + iN + ') = Cobranza › A futuro ($' + cT + ', ' + cN + ')', iT === cT, { I, Cb });
+      else console.log('       (Cobranza › A futuro tiene ' + cN + ' pedidos e Inicio ' + iN + ': son grupos distintos, no se comparan los totales)');
+    }
+  }
   chk('sin errores de página', !errs.length, errs);
   await br.close();
   console.log('\n' + ok + ' ok · ' + mal + ' MAL');
