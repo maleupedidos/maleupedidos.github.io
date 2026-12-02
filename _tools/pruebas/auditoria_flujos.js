@@ -395,9 +395,18 @@ async function mandarCuenta(cont, nombre, totalEsperado) {
   const s0 = await pg.evaluate(() => window.__shares.length);
   /* La juntada se repinta cuando llegan sus datos (y la ficha, su cobro): se toca cuando el botón quedó quieto 1,5 s. */
   /* (24/11/2026) En COBRANZA la juntada va plegada y «Mandar la cuenta» queda AFUERA de la tarjeta, a la vista (.cobz-jnt). */
-  const fuera = await pg.evaluate((cont) => { const c = document.querySelector(cont), j = c && c.closest('.cobz-jnt'); if (!j) return false; document.querySelectorAll('[data-aumandar]').forEach((x) => x.removeAttribute('data-aumandar')); j.setAttribute('data-aumandar', '1'); return true; }, cont);
+  /* (2/12/2026, robot 46876800740) La marca `data-aumandar` se pone en CADA vuelta: si Cobranza se repinta, la tarjeta
+     nueva nace sin ella y el selector no encontraba nada (y sin botón el bucle se agotaba sin esperar). En la 2ª pasada
+     dio «no encontré … Mandar la cuenta» con el botón en pantalla. */
+  const marcar = (cont) => pg.evaluate((cont) => { const c = document.querySelector(cont), j = c && c.closest('.cobz-jnt'); if (!j) return false; document.querySelectorAll('[data-aumandar]').forEach((x) => { if (x !== j) x.removeAttribute('data-aumandar'); }); j.setAttribute('data-aumandar', '1'); return true; }, cont);
+  const fuera = await marcar(cont);
   const sel = fuera ? '.cobz-jnt[data-aumandar="1"] > .com-mandar-ficha .com-mandar' : cont + ' .com-mandar';
-  for (let k = 0; k < 20; k++) { const quieto = await pg.evaluate(async (sel) => { const a = document.querySelector(sel); if (!a) return false; await new Promise((r) => setTimeout(r, 1500)); return document.querySelector(sel) === a; }, sel); if (quieto) break; }
+  for (let k = 0; k < 20; k++) {
+    if (fuera) await marcar(cont);
+    const quieto = await pg.evaluate(async (sel) => { const a = document.querySelector(sel); await new Promise((r) => setTimeout(r, a ? 1500 : 500)); return !!a && document.querySelector(sel) === a; }, sel);
+    if (quieto) break;
+  }
+  if (fuera) await marcar(cont);
   const b = await tocar(sel, 'Mandar la cuenta');
   if (!chk(nombre + ': «Mandar la cuenta» a la vista y sin nada encima', !!b)) { await foto('mandar_' + nombre.replace(/\W+/g, '_')); return null; }
   await esperar((s0) => window.__shares.length > s0, s0, 5000);

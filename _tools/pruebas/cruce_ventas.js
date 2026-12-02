@@ -102,17 +102,19 @@ const EXPR = `(async function(){
     if(p.tipo==='mes'){
       /* RESULTADOS: las ventas del mes (con Catering) y las entregas. */
       /* (30/11/2026, 946) Resultados es el LIBRO de la base (_libTraer): su venta de Red es bruta y la comisión va en
-         variables (var_comision_red); la referencia cuenta Red neta, así que se compara la venta menos la comisión. */
+         variables (var_comision_red). (2/12/2026, encargo 10) Inicio también cuenta Red bruta: la venta se compara tal cual
+         y la comisión de Inicio (g.com) contra la del libro. */
       try{
         var ymR=p.anio+'-'+String(p.mn).padStart(2,'0'), LB=await _libTraer(ymR,true), LL=(LB&&LB.L)||{}, LR=LL.R||{}, com=0;
         (LL.cuentas||[]).forEach(function(c){ if(c&&c.c==='var_comision_red')com+=Number(c.v)||0; });
-        cmp(p.nom,'Resultados','ventas (con Catering, Red sin la comisión)',ref.f+ref.catF,Math.round((Number(LR.ventas)||0)+com),1);
+        cmp(p.nom,'Resultados','ventas (con Catering)',ref.f+ref.catF,Math.round(Number(LR.ventas)||0),1);
+        cmp(p.nom,'Resultados','comisión de Red',Math.round(g.com||0),Math.round(-com),1);
         cmp(p.nom,'Resultados','entregas',ref.ent,(LL.ent&&LL.ent.tot)||0,0);
       }catch(e){ difs.push(p.nom+' · Resultados: '+e.message); }
       /* RED: lo que le quedó a Maleu y las ventas. */
       try{
         RED_PER='mes'; RED_OFF=p.off; var rd=_redDatos();
-        cmp(p.nom,'Red','le quedó a Maleu',Math.round(g.red.f),Math.round(rd.total.mal),1);
+        cmp(p.nom,'Red','le quedó a Maleu (Inicio sin la comisión)',Math.round(g.red.f-(g.com||0)),Math.round(rd.total.mal),1);
         cmp(p.nom,'Red','ventas',g.red.ent,rd.ventas,0);
         /* MI PORTAL: lo que ve cada representante (bruto, «lo que vendiste») = lo que RED dice de él. */
         if(typeof _dvMotorArmarAca==='function'&&typeof _baseRpc==='function'){
