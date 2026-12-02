@@ -38,6 +38,9 @@ const NAV = 'estSwitch|ajGo|setCrmProdPeriodo|switchTab|stSwitchTab|vSwitchTab|a
         /* (12/11/2026) Símbolos tipográficos a la vista (el ERP no los lleva: íconos de trazo). La «→» de «de A → B» se deja. */
         var sim=(txt.match(/[\\u25BE\\u25B4\\u2190\\u25B8\\u25C2\\u21C4\\u2713\\u2715\\u2605\\u26A0\\u21BB\\u270E\\u25C0\\u25B6\\u25B2\\u25BC\\u2248\\u25A6\\u2716\\u2714]|[\\uD83C-\\uDBFF][\\uDC00-\\uDFFF]/g)||[]);
         if(sim.length)feo=feo.concat(['símbolos: '+sim.slice(0,6).join(' ')]);
+        /* (1/12/2026, 989) La clave cruda de una cuenta a la vista («mp», «brubank», «galicia»…): tiene que ser su nombre. */
+        var cla=(txt.match(/(^|[\\s·(,:])(mp|brubank|galicia|tarjeta_mp|galicia_usd|arq_usd)(?=$|[\\s·),:.])/g)||[]);
+        if(cla.length)feo=feo.concat(['clave de cuenta: '+cla.slice(0,6).map(function(s){return s.trim();}).join(' ')]);
         return {n:pg.querySelectorAll('*').length, carg:carg, feo:feo.slice(0,4), desb:Math.max(0,document.documentElement.scrollWidth-document.documentElement.clientWidth)};})()`);
       if (m && !m.carg && m.n > 30) break;
       await pausa(250);

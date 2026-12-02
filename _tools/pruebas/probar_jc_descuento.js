@@ -28,7 +28,7 @@ const chk = (t, c, d) => { if (c) { ok++; console.log('  ok   ' + t); } else { m
 const INIT = (ses) => String.raw`try{localStorage.setItem('maleu_panel_session',JSON.stringify({usuario:'tadeo',rol:'admin',ts:Date.now()}));
   localStorage.setItem('mc_sbses',` + JSON.stringify(JSON.stringify({ u: 'tadeo', url: SB, key: PUB, access: ses.access_token, refresh: ses.refresh_token, hasta: Date.now() + 50 * 60e3, modo: 'si', todos: true })) + String.raw`);}catch(e){}
   window.__confirms=[]; window.confirm=function(t){ window.__confirms.push(String(t)); return false; };
-  window.__prompt=null; window.prompt=function(){ return window.__prompt; };
+  window.__prompt=null; window.__pv=[]; window.prompt=function(t,v){ window.__pv.push({t:String(t),v:String(v)}); return window.__prompt; };
   window.__posts=[]; window.__share=null;
   try{ navigator.canShare=function(){return true;}; navigator.share=function(d){ window.__share=d; return Promise.resolve(); }; }catch(e){}
   window.__JNT={ok:true,ck:'g:x',titulo:'',nota:'',pedidos:[],gastos:[],
@@ -90,6 +90,9 @@ const num = (t) => Number(String(t || '').replace(/[^\d]/g, '')) || 0;
     await pg.evaluate(() => { window.__prompt = '25000'; });
     await tocar('' + CS + ' button.com-pagar[data-n="Fede Prueba"]');
     await pg.waitForSelector('#comDescOv .cd-op', { timeout: 5000 });
+    // (2/12/2026) Fede reparte (sin fijo): el campo arranca VACÍO, como en la v1431.
+    const pvF = await pg.evaluate(() => window.__pv.slice(-1)[0] || null);
+    chk('Fede, sin monto fijo: «¿Cuánto le pagó?» arranca vacío', !!pvF && /Cuánto le pagó Fede/.test(pvF.t) && pvF.v === '', pvF);
     const hoja = await pg.evaluate(() => { const o = document.getElementById('comDescOv'), r = o.querySelector('.cd-hoja').getBoundingClientRect();
       return { t: o.textContent.replace(/\s+/g, ' ').trim(), ops: [].map.call(o.querySelectorAll('.cd-op'), (b) => ({ t: b.textContent.replace(/\s+/g, ' ').trim(), on: b.getAttribute('aria-pressed') === 'true' || b.classList.contains('on'), h: b.getBoundingClientRect().height })),
         dentro: r.left >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5 }; });
@@ -163,7 +166,8 @@ const num = (t) => Number(String(t || '').replace(/[^\d]/g, '')) || 0;
     await tocar('#jcOv button.jc-pago[data-n="Bea Prueba"]');
     await pg.waitForTimeout(1200);
     let pr = await pg.evaluate(() => window.__prompts.slice(-1)[0] || null);
-    chk('hoja: «Pagó» de Bea pregunta cuánto, con el campo VACÍO y «Le toca $25.000» como ayuda', !!pr && /Cuánto le pagó Bea/.test(pr.t) && /Le toca \$25\.000/.test(pr.t) && pr.v === '', pr);
+    // (2/12/2026, Tadeo: «lo fijo lo acordó él, lo repartido no») Bea tiene FIJO $25.000: el campo arranca con eso.
+    chk('hoja: «Pagó» de Bea (fijo) pregunta cuánto, con el campo en 25000 y «Es su monto fijo»', !!pr && /Cuánto le pagó Bea/.test(pr.t) && /Le toca \$25\.000/.test(pr.t) && pr.v === '25000' && /monto fijo/.test(pr.t), pr);
     chk('hoja: aceptar sin escribir no anota nada', (await pg.evaluate(() => window.__posts.length)) === 0, await pg.evaluate(() => window.__posts));
     await pg.evaluate(() => { window.__promptRta = '25000'; });
     await tocar('#jcOv button.jc-pago[data-n="Bea Prueba"]');
