@@ -12047,6 +12047,11 @@ var API='https://script.google.com/macros/s/AKfycbxmrG5YVSshcYezk8lXFx_uxb7NFGcb
       var url = (typeof input === 'string') ? input : ((input && input.url) || '');
       esBackend = url.indexOf('script.google.com/macros') > -1;
       esPost = !!(init && init.method && String(init.method).toUpperCase() === 'POST');
+      /* (996) Lo que cambia una casa o una persona (residencia, visita, tags, ubicación, lote, unir) deja de lado la residencia
+         de la base hasta que esa escritura llegue: mientras, Casas usa la cuenta local, que ya tiene el cambio. */
+      if (esBackend && esPost && init && typeof init.body === 'string'
+          && /"action":"(crmSetResidencia|crmSetVisitante|crmUpdateClienteMeta|crmSetNotasTags|crmLoteSave|crmLotesSaveBatch|hogaresMergeSave|crmMergeClientes)"/.test(init.body)
+          && typeof window._casasPerfilVencer === 'function') { try { window._casasPerfilVencer(); } catch(e){} }
       /* (4/11/2026) La orden del CRM se marca AUNQUE no haya token de Apps Script: con la sesión de la base sola (login
          sin Apps Script, v874) quedaba sin marcar y nunca probaba la directa. */
       if (!t && esBackend && esPost && init && typeof init.body === 'string'){
@@ -58520,6 +58525,9 @@ if('serviceWorker' in navigator){
   var TAG_SIN_RITMO = 'sin-ritmo';
   function _tags(m){ return String((m&&m.tags)||'').toLowerCase().split(/[,;]+|\s+/).map(function(s){return s.trim();}).filter(Boolean); }
   function _casaSinRitmo(u){
+    // (996) Lo dice la base, con la misma regla que recibe el CRM; si no sirve (ver _cpUsable en Casas), la cuenta local.
+    var C=window._casasPerfilUsable&&window._casasPerfilUsable();
+    if(C&&u&&u.key&&C[u.key]) return [u.key].concat(u._mergedKeys||[]).some(function(k){ return !!(C[k]&&C[k].s); });
     return (u && u.members || []).some(function(m){
       return !m._visita && _tags(m).indexOf(TAG_SIN_RITMO) >= 0;
     });
@@ -66861,8 +66869,56 @@ function _objRango(periodo, mesLabel){
   function _hogEsNuevo(h){ return cliEsNuevo(h.entregados||0, _hogDiasPrimera(h)); }
   function _hogEnRiesgo(h){ return h.estado==='activo' && h.freq && (h.entregados||0)>=2 && h.diasUltima>=Math.round(h.freq*0.9); }
   function _hogUnSolo(h){ return (h.entregados||0)===1 && h.diasUltima>=0; }
-  // Residencia de la CASA: dato del lote (Permanente/Finde); si falta, se deduce de sus integrantes.
+  /* (996, 2/12/2026) LA residencia y el sin-ritmo de cada casa los dice la BASE (`casas_perfil_pantalla`): la misma regla
+     que recibe el CRM en cada pedido. Antes estaban escritos dos veces (acá y en `_casas_perfil`) y no daban lo mismo.
+     Se usa la cuenta local de siempre (misma regla, mismos datos) mientras la base no contestó, si la casa no vino, o si
+     en este aparato se tocó una casa o una persona hace menos de lo que tarda en llegar a la base (`_cpEspera`): ahí lo
+     local es más nuevo. La copia vence a los 5 min. 'visita' y null se muestran como siempre: sin residencia cargada. */
+  var _CP_VENCE=5*60*1000, _cpEspera=30000, _cpEditado=0, _cpPidiendo=null, _cpFallo=0;
+  window._casasPerfil=null;   // {ts: de la base, at: cuándo llegó, pedido: cuándo se pidió, casas: {clave: {r, s}}}
+  try{ var _cpC=JSON.parse(localStorage.getItem('mc_casas_perfil')||'null'); if(_cpC&&_cpC.casas) window._casasPerfil=_cpC; }catch(e){}
+  window._casasPerfilVencer=function(){ _cpEditado=Date.now(); setTimeout(function(){ _casasPerfilPedir(true); },_cpEspera+2000); };
+  function _casasPerfilPedir(forzar){
+    var P=window._casasPerfil, ahora=Date.now();
+    if(_cpPidiendo || typeof _jntRpc!=='function') return;
+    if(!forzar && ((P && ahora-(P.at||0)<_CP_VENCE) || ahora-_cpFallo<60000)) return;
+    var pedido=ahora;
+    _cpPidiendo=_jntRpc('casas_perfil_pantalla',{}).then(function(r){
+      _cpPidiendo=null;
+      if(!r||!r.ok||!r.casas||typeof r.casas!=='object'){ _cpFallo=Date.now(); console.warn('[casas] casas_perfil_pantalla no trajo casas: queda la cuenta local',r); return; }
+      var antes=JSON.stringify((window._casasPerfil||{}).casas||{});
+      window._casasPerfil={ts:r.ts,at:Date.now(),pedido:pedido,casas:r.casas};
+      try{ localStorage.setItem('mc_casas_perfil',JSON.stringify(window._casasPerfil)); }catch(e){}
+      if(JSON.stringify(r.casas)!==antes && _estHog) _estRerender();
+    },function(e){ _cpPidiendo=null; _cpFallo=Date.now(); console.warn('[casas] casas_perfil_pantalla falló: queda la cuenta local',String(e&&e.message||e)); });
+  }
+  // Las casas de la base, si sirven: pedidas después de la última edición hecha acá más lo que tarda en llegar a la base.
+  function _cpUsable(){ _casasPerfilPedir(false); var P=window._casasPerfil; return (P&&P.casas&&(P.pedido||0)>_cpEditado+_cpEspera)?P.casas:null; }
+  window._casasPerfilUsable=_cpUsable;
+  // Residencia de la CASA: la de la base; si no sirve, la cuenta local (_hogResidLocal).
   function _hogResid(h){
+    var C=_cpUsable();
+    if(C){
+      var ks=[h.key].concat(h._mergedKeys||[]), hay=false, vive=false, finde=false;
+      ks.forEach(function(k){ var x=C[k]; if(x){ hay=true; if(x.r==='vive')vive=true; else if(x.r==='finde')finde=true; } });
+      if(hay) return vive?'vive':(finde?'finde':'');
+    }
+    return _hogResidLocal(h);
+  }
+  // Para comparar casa por casa (la prueba y el que quiera mirar): base contra la cuenta local, sobre las casas de la pantalla.
+  window.__casasComparar=function(){
+    var C=(window._casasPerfil||{}).casas||{}, H=(_estHog&&_estHog.hogares)||[], dif=[], sinBase=0;
+    H.forEach(function(h){
+      var x=C[h.key]; if(!x){ sinBase++; return; }
+      var b=(x.r==='vive'||x.r==='finde')?x.r:'', l=_hogResidLocal(h);
+      var sl=(h.members||[]).some(function(m){ return !m.visitante && !m._visita && String(m.tags||'').toLowerCase().split(/[,;|]+|\s+/).indexOf('sin-ritmo')>=0; });
+      if(b!==l || !!x.s!==sl) dif.push({key:h.key, base:x.r, baseS:!!x.s, local:l, localS:sl});
+    });
+    return {casas:H.length, enBase:Object.keys(C).length, sinBase:sinBase, dif:dif, ts:(window._casasPerfil||{}).ts||0,
+            claves:H.map(function(h){ return h.key; })};
+  };
+  // La cuenta local: dato del lote (Permanente/Finde); si falta, se deduce de sus integrantes.
+  function _hogResidLocal(h){
     // Normalización inline (NO usar _resNorm: vive en el IIFE del CRM, fuera de scope acá).
     var v=String(h.reside||'').trim().toLowerCase();
     if(v==='sí'||v==='si'||v==='permanente') return 'vive';
