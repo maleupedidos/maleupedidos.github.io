@@ -99,17 +99,21 @@ async function paso(nombre, fn, opt) {
     /* (30/11/2026, encargo 4) DE QUIÉN ES LA LENTITUD, en el momento: el pulso de la API, el hilo de la página, node y la
        CPU de la máquina (carga.js). Si la API está saturada, el reintento espera a que se calme (hasta 90 s): reintentar
        con la base ahogada repetía el mismo rojo (Cobranza 2.451 y 2.458 ms a las 12:32 y 12:37, con la base trabada). */
+    /* (2/12/2026, #1005) Lo que falló va PRIMERO: el detalle es «lo que anduvo · … · MAL: lo que falló», y el recorte a
+       160-200 caracteres se comía justo el MAL (la alerta del deploy de v1433 decía hasta «3 efectivo para Maleu (Hoy lo
+       muestra, Cobr» y nada del error). */
+    const _falla = (d) => { d = String(d || 'falló'); const i = d.indexOf('MAL:'); return i >= 0 ? d.slice(i, i + 260) + ' · antes: ' + d.slice(0, Math.max(0, Math.min(i, 120))) : d.slice(0, 200); };
     const d1 = await carga.medir(ev).catch(() => null), q1 = carga.veredicto(d1);
     let calma = null;
     if (/la base|la máquina/.test(q1)) calma = await carga.esperarCalma(ev).catch(() => null);
-    console.log('  ..   ' + nombre + '  falló en ' + ms + ' ms (' + String(r.detalle || '').slice(0, 160) + '): un reintento · de quién: ' + q1 + ' · ' + carga.texto(d1) + (calma ? ' · esperé ' + Math.round(calma.espero / 1000) + ' s a que la API se calme (' + carga.texto(calma.m) + ')' : ''));
+    console.log('  ..   ' + nombre + '  falló en ' + ms + ' ms (' + _falla(r.detalle) + '): un reintento · de quién: ' + q1 + ' · ' + carga.texto(d1) + (calma ? ' · esperé ' + Math.round(calma.espero / 1000) + ' s a que la API se calme (' + carga.texto(calma.m) + ')' : ''));
     PREFIJO = PREFIJO_BASE + 'r2-';   /* (30/11/2026) clientOpId nuevos: si no, el reintento repite el 1er intento */
     const v2 = await vuelta();
     PREFIJO = PREFIJO_BASE;
     const _quien = ' · 1er intento: ' + q1 + ' (' + carga.texto(d1) + ')' + (calma ? ' · esperó ' + Math.round(calma.espero / 1000) + ' s la calma' : '');
     (METRICAS.lentitud || (METRICAS.lentitud = [])).push({ paso: nombre, ms1: ms, ms2: v2.ms, ok2: !!v2.r.ok, quien: q1, med: d1, calma: calma && calma.espero });
     if (v2.r.ok && !v2.apps.length) {
-      const _int = '«' + nombre + '» falló en ' + ms + ' ms (' + String(r.detalle || 'falló').slice(0, 200) + ') y pasó al reintento en ' + v2.ms + ' ms' + _quien;
+      const _int = '«' + nombre + '» falló en ' + ms + ' ms (' + _falla(r.detalle) + ') y pasó al reintento en ' + v2.ms + ' ms' + _quien;
       hallazgos.push('intermitente: ' + _int); intermitentes.push(_int);
       r = Object.assign({}, v2.r, { detalle: 'INTERMITENTE (pasó al reintento en ' + v2.ms + ' ms; la 1ª falló en ' + ms + ' ms' + _quien + ') · ' + (v2.r.detalle || '') });
       ms = v2.ms; apps = v2.apps;
