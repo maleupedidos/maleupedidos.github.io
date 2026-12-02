@@ -19946,7 +19946,7 @@ function _leerVersion(app){
    "El HTML no sabe que version es" dejo de ser cierto: el build le escribe
    adentro el CACHE_NAME de sw-panel.js, el mismo que deploy.sh obliga a subir en
    cada cambio. Si lo publicado dice otra cosa, esta pagina es vieja. Punto. */
-var _APP_CN_PAGINA='maleu-panel-v1439';
+var _APP_CN_PAGINA='maleu-panel-v1440';
 
 /* Devuelve [{k,v}] si lo publicado no es lo que esta pagina corre. */
 function _chequearVersiones(){
@@ -21121,7 +21121,7 @@ function _cmdPedHTML(it,items){
   if(p.es!=='Cancelado')chips+='<span class="cmd-chip">'+_cmdEsc(p.ep||'')+'</span>';
   var vend=(String(p.c||'').match(/\(Red:\s*([^)]*)\)/)||['',''])[1];
   var sub=_cmdEsc(p.h)+(vivo?' #'+_cmdEsc(p.n):'')+(vend?' · '+_cmdEsc(vend):'')+' · '+_cmdEsc(p.dia?String(p.dia).slice(0,3)+' ':'')+_cmdEsc(p.f||'')
-    +(p.fed||p.dee?' · entrega '+_cmdEsc(p.fed||String(p.dee).split('-').reverse().slice(0,2).join('/')):'')+' · $'+Math.round(Number(p.$)||0).toLocaleString('es-AR');
+    +(p.fed||p.dee?' · entrega '+_cmdEsc(p.fed||String(p.dee).split('-').reverse().slice(0,2).join('/')):'')+' · $'+Math.round(_pedTotalCliente(p)).toLocaleString('es-AR');   /* (2/12/2026) Red: lo que paga el cliente, no el neto */
   items.push({type:'ped',h:p.h,n:p.n,r:p.r});
   var h='<div class="cmd-ped"><div class="cmd-item cmd-ped-h" data-i="'+(items.length-1)+'" onclick="cmdPedAbrir('+(items.length-1)+')">'
     +'<span class="cmd-item-ico"><svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 9h6M9 13h6"/></svg></span>'
@@ -24174,6 +24174,12 @@ function _sbAPedido(o){
     /* (18/11/2026, 766) Fuera de Red, la venta del pedido (sin la propina ni lo que quedó a favor): `_ventaDeFila`. */
     $:(o.channel==='Red'&&o.net_amount!=null&&o.net_amount!=='')?(Number(o.net_amount)||0):(_ventaDeFila(o)!==null?_ventaDeFila(o):(Number(o.billed_amount)||0)),
     fb:Number(o.billed_amount)||0, vn:1,
+    /* (2/12/2026) subt / env / desc / com como `_pedidos_light_de` (953): con ellos `_pedTotalCliente` da lo que paga el
+       cliente. Sin las columnas (consulta vieja) no van y queda la cuenta de antes. */
+    subt:(o.total_amount==null)?undefined:((o.channel==='Home'||o.channel==='Pilar')?(Number(o.subtotal_amount)||0):Math.max(0,(Number(o.total_amount)||0)-(Number(o.shipping_amount)||0))),
+    env:(o.shipping_amount==null)?undefined:(Number(o.shipping_amount)||0),
+    desc:(o.discount_amount==null)?undefined:((o.channel==='Home'||o.channel==='Pilar')?(Number(o.discount_amount)||0):0),
+    com:(o.commission_amount==null||o.channel==='Home'||o.channel==='Pilar'||o.channel==='Clubes')?undefined:(Number(o.commission_amount)||0),
     /* La bolsa entregada al representante: `_rtEsVenta` cuenta una venta de Red por ESTO, no por el
        estado del pedido (Caro Rojo, 7/11: «Pendiente» con la bolsa entregada). */
     ev:o.handoff_state||'',
@@ -24434,6 +24440,9 @@ function _sbPedCols(){
        mostraba «Casa» en la ficha aunque fuera «Juntada o evento», y el CRM no lo contaba. `authenticated` la lee
        (has_column_privilege, verificado ese día). */
     +',group_label'
+    /* (2/12/2026) Lo que paga el cliente en Red: sin envío ni comisión, la tarjeta de Pedidos mostraba el NETO ($13.600 del
+       Red #2650, que el cliente paga $20.000) cuando el pedido llegaba por esta lista. `authenticated` las lee (verificado). */
+    +',shipping_amount,commission_amount,subtotal_amount,discount_amount'
     +(_sbConCosto()?',cost_amount,margin_amount':'')
     +(_sbSinWarehouse?'':',warehouse')
     /* LOS PRODUCTOS NO SON OPCIONALES: ver el comentario de `_sbPedidosAhora`. */
@@ -35845,7 +35854,9 @@ function _rtDiaDetHTML(s){
   function fila(peds,red){
     peds=peds.slice().sort(function(a,b){return (Number(a.n)||0)-(Number(b.n)||0);});
     var p0=peds[0],f=0,c=0,cob=0,he='';
-    peds.forEach(function(p){var v=Number(p.$)||0;f+=v;c+=Number(p.co)||0;if(p.ep==='Cobrado')cob+=v;var x=hora(p);if(x&&(!he||x<he))he=x;});
+    /* (2/12/2026) Red en bruto (`_rtVentaDe`: neto + comisión), como Total Maleu y Ventas retail desde el encargo 10. Con
+       `p.$` el renglón y el «Vendido» del día decían el neto. */
+    peds.forEach(function(p){var v=_rtVentaDe(p);f+=v;c+=Number(p.co)||0;if(p.ep==='Cobrado')cob+=v;var x=hora(p);if(x&&(!he||x<he))he=x;});
     return {nom:String(p0.c).replace(/\s*\(Red:[^)]*\)\s*$/,'').trim()||p0.c,canal:canalTxt(p0),f:f,c:c,cob:cob,he:he,
             n:red?1:_contarVentas(peds),red:red,peds:peds};
   }
@@ -37223,7 +37234,7 @@ function _pedBuscarBaseH(q){
     if(!sb)throw new Error('sin permiso de la base');
     return fetch(sb.url+'/rest/v1/rpc/pedidos_buscar_pantalla',{method:'POST',headers:{apikey:sb.key,Authorization:'Bearer '+sb.token,'Content-Type':'application/json'},body:JSON.stringify({p_q:q})})
       .then(function(r){
-        if(r.status===404){ _local=true; return (D&&D.pedidos||[]).map(function(p){ return {channel:p.h,order_number:p.n,customer_name:p.c,customer_key:p.tel,neighborhood:p.bar,order_state:p.es,planned_delivery_at:p.dee,billed_amount:p.$}; }); }
+        if(r.status===404){ _local=true; return (D&&D.pedidos||[]).map(function(p){ return {channel:p.h,order_number:p.n,customer_name:p.c,customer_key:p.tel,neighborhood:p.bar,order_state:p.es,planned_delivery_at:p.dee,billed_amount:_pedTotalCliente(p)}; }); }   /* (2/12) Red: lo que paga el cliente (997) */
         if(!r.ok)throw new Error('la base contestó '+r.status);
         return r.json();
       });
@@ -59228,8 +59239,9 @@ if('serviceWorker' in navigator){
        (las cinco suman el total) y el pedido mas grande de cada lado. */
     var explica=null;
     if(gc.tot.f>0){
-      var mayor=function(ps){var m=null;ps.forEach(function(p){if(!m||Number(p.$)>Number(m.$))m=p;});
-        return m?{c:String(m.c).trim(),h:canalDe(m),f:Number(m.$)||0}:null;};
+      /* (2/12/2026) Red en bruto (`_rtVentaDe`), como las ramas que explica: con `p.$` un Red se medía por el neto. */
+      var mayor=function(ps){var m=null;ps.forEach(function(p){if(!m||_rtVentaDe(p)>_rtVentaDe(m))m=p;});
+        return m?{c:String(m.c).trim(),h:canalDe(m),f:_rtVentaDe(m)}:null;};
       explica={dif:g.tot.f-gc.tot.f,
         ramas:[['Home','home'],['Otras zonas','otras'],['Clubes','clubes'],['Red','red'],['B2B','b2b']].map(function(x){
           return {n:x[0],d:(g[x[1]].f||0)-(gc[x[1]].f||0),a:g[x[1]].f||0,b:gc[x[1]].f||0};
@@ -59839,7 +59851,8 @@ if('serviceWorker' in navigator){
           ?'<div class="rs-sub-h">'+(R.enCurso?'Hasta hoy queda por cobrar de lo entregado '+enSem+': ':'Al cierre '+deSem+' quedó por cobrar de lo entregado: ')+fmt$(R.pendTot)+'</div>'
             +tabla(['Cliente','Canal','Monto','Hoy'],R.pend.map(function(o){
               var dc=o.cob?isoADate(o.cob):null;
-              return [esc(o.c)+(o.n>1?' <small>· '+o.n+' pedidos</small>':''),esc(o.h),fmt$(o.f),dc?'cobrado '+DIAS_C[dc.getDay()]+' '+dm(dc):(o.h==='Red'?'sin rendir':'sin cobrar')];
+              /* (2/12/2026) En Red lo que falta que entre es lo de Maleu (el representante se queda la comisión): dicho. */
+              return [esc(o.c)+(o.n>1?' <small>· '+o.n+' pedidos</small>':''),esc(o.h),fmt$(o.f)+(o.h==='Red'?' <small>a Maleu</small>':''),dc?'cobrado '+DIAS_C[dc.getDay()]+' '+dm(dc):(o.h==='Red'?'sin rendir':'sin cobrar')];
             }),[2],[40,18,17,25])
             +(R.pendYa>0?'<div class="rs-nota">De eso ya entró '+fmt$(R.pendYa)+' después del '+DIAS[R.hasta.getDay()]+' '+dm(R.hasta)+'; falta '+fmt$(R.pendTot-R.pendYa)+'.</div>':'')
           :'<div class="rs-nota">Todo lo entregado '+enSem+' está cobrado.</div>')
