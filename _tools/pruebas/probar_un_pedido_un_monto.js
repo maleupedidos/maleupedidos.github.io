@@ -196,6 +196,35 @@ if (require.main === module) (async () => {
       else console.log('       (Cobranza › A futuro tiene ' + cN + ' pedidos e Inicio ' + iN + ': son grupos distintos, no se comparan los totales)');
     }
   }
+  /* (2/12/2026, auditoría del Organizador, punto 4) UN NÚMERO QUE SE LLAMA «MARGEN BRUTO» ES EL DEL LIBRO. Ventas › Mes decía
+     «MARGEN BRUTO $6.040.550» en noviembre (ventas − costo de los pedidos) y Resultados $5.787.096 (resta las diferencias
+     de inventario y el redondeo). Se recorren Inicio y Ventas en el mes en curso: todo rótulo visible «Margen bruto» tiene
+     que valer lo que dice el libro (`eerrKpisMes`, lo que pinta Resultados), y Ventas tiene que decir «Margen de lo vendido»
+     (si no aparece, la pantalla no pintó y el control no miró nada). */
+  const MB = { rot: [], libro: null, vendido: 0 };
+  for (const tab of ['inicio', 'ventas']) {
+    await pg.evaluate((t) => go(t), tab);
+    await pg.waitForFunction(() => typeof eerrKpisListo === 'function' && eerrKpisListo(), null, { timeout: 60000 }).catch(() => {});
+    await pg.waitForTimeout(5000);
+    const r = await pg.evaluate(() => {
+      const h = _vHoyAR(), k = eerrKpisMes(h.getMonth() + 1, h.getFullYear());
+      const vis = (e) => e.checkVisibility ? e.checkVisibility() : !!e.offsetParent;
+      const rot = [], vend = [];
+      document.querySelectorAll('body *').forEach((e) => {
+        if (e.children.length || !vis(e)) return;
+        const t = e.textContent.replace(/\s+/g, ' ').trim();
+        if (/^margen bruto$/i.test(t)) rot.push({ txt: (e.parentElement || e).textContent.replace(/\s+/g, ' ').trim() });
+        if (/^margen de lo vendido$/i.test(t)) vend.push(1);
+      });
+      return { libro: k ? Math.round(k.totMB) : null, rot, vend: vend.length };
+    });
+    MB.libro = r.libro; r.rot.forEach((x) => MB.rot.push({ tab, txt: x.txt })); if (tab === 'ventas') MB.vendido = r.vend;
+  }
+  console.log('       Margen bruto del libro (Resultados) del mes: $' + MB.libro + ' · rótulos «Margen bruto» a la vista: ' + MB.rot.length);
+  chk('Ventas dice «Margen de lo vendido» (la pantalla pintó)', MB.vendido > 0, MB);
+  if (MB.libro === null) console.log('       (el libro del mes no llegó: los rótulos no se pueden comparar)');
+  else MB.rot.forEach((x) => { const v = pesos(x.txt.replace(/^margen bruto/i, ''));
+    chk(x.tab + ' › «' + x.txt.slice(0, 60) + '» = el margen bruto de Resultados ($' + MB.libro + ')', v !== null && Math.abs(v - MB.libro) <= 1, x); });
   chk('sin errores de página', !errs.length, errs);
   await br.close();
   console.log('\n' + ok + ' ok · ' + mal + ' MAL');
