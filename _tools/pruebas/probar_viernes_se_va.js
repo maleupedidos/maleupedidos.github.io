@@ -2,7 +2,8 @@
  * del día (OC que llegan ese viernes, recibidas) y se dieron las bolsas; vuelve el viernes siguiente.
  *   BASE=http://localhost:8155 node _tools/pruebas/probar_viernes_se_va.js
  * ruta.html suelto a 390, sin red (todo fetch cortado). Se le da a la pantalla un recorrido armado (`_mv.d`) y se cambia
- * el «hoy» con `_mvHoyIso` para probar un sábado. Probado al revés: con `_mvTabVer` devolviendo siempre true, los casos
+ * el «hoy» con `_mvHoyIso` para probar un sábado. (3/12/2026, Tadeo) Ya no es solo del viernes: se ve todos los días y
+ * solo se va el día del recorrido, cuando está terminado. Probado al revés: con `_mvTabVer` devolviendo siempre true, los casos
  * «se va» dan MAL. */
 'use strict';
 const { abrir, evaluar } = require('./cdp.js');
@@ -54,7 +55,9 @@ const VE = `(function(){ var t=document.querySelector('.tab[data-tab="viernes"]'
     chk('al salir, se va de la barra', !(await evaluar(cli, VE)));
 
     await evaluar(cli, `_mvHoyIso=function(){return ${JSON.stringify(SAB)};}; ` + armar('2026-12-04', false, false) + `; _mvTabPintar(); 1`);
-    chk('sábado (el recorrido ya es del viernes siguiente): no se ve', !(await evaluar(cli, VE)));
+    chk('sábado (el recorrido ya es del viernes siguiente): SE VE (3/12/2026: todos los días)', await evaluar(cli, VE));
+    await evaluar(cli, `_mvHoyIso=function(){return '2026-12-03';}; ` + armar('2026-12-04', false, false) + `; _mvTabPintar(); 1`);
+    chk('jueves (Lucas adelanta la búsqueda): se ve', await evaluar(cli, VE));
     await evaluar(cli, `localStorage.setItem('mv_siempre','1'); _mvTabPintar(); 1`);
     chk('con mv_siempre (las pruebas) se ve siempre', await evaluar(cli, VE));
     await evaluar(cli, `localStorage.removeItem('mv_siempre'); _mvHoyIso=function(){return '2026-12-04';}; _mvTabPintar(); 1`);
