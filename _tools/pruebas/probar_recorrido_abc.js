@@ -173,7 +173,7 @@ async function textoPasos(pg) {
     const c0 = await pg.evaluate(() => ({ s: document.querySelector('.mv-donde p').textContent, txt: document.querySelector('.mv-paso').innerText, btn: [].map.call(document.querySelectorAll('.mv-paso button'), (b) => b.textContent), acc: document.querySelector('.mv-pie .mv-accion').textContent }));
     chk('C: su día propio, y cuándo se suele buscar (' + c0.s + ')', /^Carne · \S+ \d+\/\d+ \(se suele buscar el \S+\)$/.test(c0.s), c0.s);
     chk('C: sin cargar, la carne de las bolsas que no tiene pieza (1,200 kg de Lomo para Rep B)', /1,200 kg[\s\S]*Carne Lomo[\s\S]*para PRUEBA Rep B/.test(c0.txt), c0.txt);
-    chk('C: dice a dónde va: el freezer de carnes de lo de Tadeo (Tadeo, 3/12 10:10)', /La llevás a lo de Tadeo, al freezer de carnes/.test(c0.txt) && /Recibir › Carne, en el Depósito Ustariz/.test(c0.txt), c0.txt);
+    chk('C: dice a dónde va: el Depósito Ustariz (Tadeo, 3/12 10:10 y 12:35: se dice depósito)', /La llevás al Depósito Ustariz \(principal\)\. La carne siempre sale de ahí/.test(c0.txt) && /Recibir › Carne, en el Depósito Ustariz/.test(c0.txt), c0.txt);
     chk('C: «Pagar al retirar» en la parada y «Cargar la carne» como acción grande del pie', c0.btn.indexOf('Pagar al retirar') >= 0 && c0.acc === 'Cargar la carne', c0);
     chk('C: sin cargar, el paso no está listo', await pg.evaluate((i) => !_mvPasoListo(_mvPasos(_mv.d)[i], _mvTics(_mv.d.dia)), iC));
     await pg.evaluate(() => { window.__irCarne = 0; const f = window.irRecibirCarne; window.irRecibirCarne = function () { window.__irCarne++; return f && f(); }; });
@@ -189,7 +189,7 @@ async function textoPasos(pg) {
     const b0 = await pg.evaluate(() => ({ dis: document.querySelector('.mv-pie .mv-dar').disabled, falta: (document.querySelector('.mv-falta-box') || {}).innerText || '', ir: [].map.call(document.querySelectorAll('.mv-falta-box button'), (b) => b.textContent) }));
     chk('B: sin nada tildado, «Le di la bolsa» está deshabilitado', b0.dis === true, b0);
     if (process.env.OUT) { await pg.evaluate(() => { const b = document.querySelector('.mv-falta-box'); if (b) b.scrollIntoView({ block: 'start' }); }); await pg.screenshot({ path: require('path').join(process.env.OUT, 'abc_' + ancho + '_bolsa_falta.png') }); await pg.evaluate(() => window.scrollTo(0, 0)); }
-    chk('B + F: dice qué falta y de qué parada o de qué día (Pizza del freezer de Tadeo, Tarta de PRUEBA Proveedor)', /Pizza Margarita: sacar del freezer de Tadeo · (parada \d|del \S+ \d+\/\d+)/.test(b0.falta) && /Tarta Jamón y Queso: retirar de PRUEBA Proveedor · (parada \d|del \S+ \d+\/\d+)/.test(b0.falta), b0.falta);
+    chk('B + F: dice qué falta y de qué parada o de qué día (Pizza del freezer de Tadeo, Tarta de PRUEBA Proveedor)', /Pizza Margarita: sacar del Depósito Ustariz · (parada \d|del \S+ \d+\/\d+)/.test(b0.falta) && /Tarta Jamón y Queso: retirar de PRUEBA Proveedor · (parada \d|del \S+ \d+\/\d+)/.test(b0.falta), b0.falta);
     const nTam = await pg.evaluate(() => { const b = document.querySelector('.mv-pie .mv-dar').getBoundingClientRect(); return Math.round(b.height); });
     chk('B: el botón deshabilitado sigue grande (' + nTam + ' px)', nTam >= 44);
     /* «Ir al paso» lleva al freezer; se tilda; vuelve a la bolsa. */
@@ -262,6 +262,9 @@ async function textoPasos(pg) {
       const f2 = await pg.evaluate(() => { const ps = _mvPasos(_mv.d), H = _mvHoja(_mv.d, ps, _mvTics(_mv.d.dia)); return { T: H.T, t: document.querySelector('.mv-dia').textContent, carne: H.idx.some((j) => ps[j].tipo === 'carne' && ps[j].dia < H.T) }; });
       chk('F: hecha la carne, la hoja pasa al día del recorrido (' + f2.t + ')', f2.T === D.dia && /^Próximo recorrido · /.test(f2.t) && !f2.carne, f2);
     }
+    /* (3/12/2026, Tadeo) En lo visible de RECORRIDO no se dice «freezer»: se dice depósito. */
+    const conFreezer = (await textoPasos(pg)).filter((t) => /freezer/i.test(t)).map((t) => t.slice(0, 90));
+    chk('ninguna parada dice «freezer» (se dice depósito)', !conFreezer.length, conFreezer);
     chk('cero errores de consola', err.length === 0, err);
     await ctx.close();
   }
