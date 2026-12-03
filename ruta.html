@@ -14160,7 +14160,8 @@ var _rutTabGen=0;
      6. Al llegar a lo de Tadeo     lo que dejás por proveedor (lo mismo que Compras › Recibir, con el botón), lo que queda
                                     en Ustariz para entregar hoy y el cuadre
    Es una VISTA (`mi_viernes_pantalla`, 877): no mueve stock ni cambia pedidos. Lo que escribe es lo de siempre: dar la
-   bolsa (`entregarAVendedor`), pagar y recibir (Compras). Los tildes son del teléfono (`mv_tic_<día>`).
+   bolsa (`entregarAVendedor`), pagar y recibir (Compras). Los tildes viven en la base desde la 1014 (`recorrido_tilde`;
+   antes, del teléfono: `mv_tic_<día>`, que se sube una vez y se borra).
    Cada renglón tiene UN solo origen: el freezer o «lo retirás de <proveedor>». La copia del plan (`mv_plan_<día>`) guarda
    cómo se armó cada bolsa: dada la bolsa, la base ya no la cubre con la OC y sin la copia el paso final diría mal cuánto
    dejás.
@@ -14211,6 +14212,7 @@ function mvPedir(forzar) {
     _mv.d = _mvMezclar(d); _mv.t = Date.now(); _mv.err = '';
     if (rutCurrentTab === 'viernes') mvRender();
     _mvContar();
+    _mvTicSubir();   /* (1014) lo que quedó sin subir */
     return true;
   }).catch(function (e) {
     _mv.pidiendo = false; _mv.err = String((e && e.message) || e || 'error');
@@ -14248,7 +14250,15 @@ function _mvMezclar(d) {
     var l = JSON.parse(JSON.stringify(x.l)); l.rec = true; g.lineas.push(l);
   });
   _mvLSset(kc, c);
-  try { for (var i = localStorage.length - 1; i >= 0; i--) { var k = localStorage.key(i); if (k && /^mv_(plan|tic|paso)_/.test(k) && k.slice(-10) !== d.dia) localStorage.removeItem(k); } } catch (e) {}
+  try { for (var i = localStorage.length - 1; i >= 0; i--) { var k = localStorage.key(i); if (k && /^mv_(plan|tic|ticq|paso)_/.test(k) && k.slice(-10) !== d.dia) localStorage.removeItem(k); } } catch (e) {}
+  /* (1014) Los tildes que este teléfono tenía guardados antes de la base: se suben una vez (a la cola) y se borran. */
+  var viejos = _mvLS('mv_tic_' + d.dia);
+  if (viejos && typeof viejos === 'object') {
+    var q = _mvTicCola(d.dia), b = d.tics || {};
+    Object.keys(viejos).forEach(function (k) { if (viejos[k] && !b[k]) q.push({ k: k, si: true }); });
+    _mvLSset('mv_ticq_' + d.dia, q);
+    try { localStorage.removeItem('mv_tic_' + d.dia); } catch (e) {}
+  }
   /* (1013) El adelanto ya no vive en el teléfono: se borra la copia vieja (v1449–v1450). */
   try { localStorage.removeItem('mv_adel'); } catch (e) {}
   return d;
@@ -14447,7 +14457,43 @@ function _mvBolsaFalta(ps, P, tics) {
   });
   return { sacar: sacar, sin: sin };
 }
-function _mvTics(dia) { return _mvLS('mv_tic_' + dia) || {}; }
+/* (1014, F) Los tildes viven en la BASE (`recorrido_tilde`): Tadeo y Lucas ven lo mismo. En el teléfono queda solo la cola
+   de lo que todavía no subió (`mv_ticq_<día>`: [{k, si}], en orden), para cuando Lucas está sin señal: se ve tildado en el
+   acto y sube en cuanto se puede. */
+function _mvTicCola(dia) { var q = _mvLS('mv_ticq_' + dia); return Array.isArray(q) ? q : []; }
+function _mvTics(dia) {
+  var t = {}, b = (_mv.d && _mv.d.dia === dia && _mv.d.tics) || {};
+  Object.keys(b).forEach(function (k) { t[k] = 1; });
+  _mvTicCola(dia).forEach(function (x) { if (x && x.k) { if (x.si) t[x.k] = 1; else delete t[x.k]; } });
+  return t;
+}
+function _mvTicSet(keys, si) {
+  var d = _mv.d; if (!d || !keys || !keys.length) return;
+  var q = _mvTicCola(d.dia);
+  keys.forEach(function (k) { q.push({ k: k, si: !!si }); });
+  _mvLSset('mv_ticq_' + d.dia, q);
+  _mvTicSubir();
+}
+function _mvTicSubir() {
+  var d = _mv.d; if (!d || _mv.ticSubiendo || typeof _baseRpc !== 'function') return;
+  var dia = d.dia, q = _mvTicCola(dia); if (!q.length) { _mv.ticErr = ''; return; }
+  /* Un tanda: los primeros seguidos con el mismo sí/no. */
+  var si = !!q[0].si, n = 0; while (n < q.length && !!q[n].si === si) n++;
+  var claves = q.slice(0, n).map(function (x) { return x.k; });
+  _mv.ticSubiendo = true;
+  _baseRpc('mv_tildar', { p: { dia: dia, si: si, claves: claves } }).then(function (r) {
+    if (!r || !r.ok) { var eb = new Error((r && (r.err || r.message)) || 'la base no lo tomó'); eb.base = true; throw eb; }
+    _mv.ticSubiendo = false; _mv.ticErr = ''; _mv.ticErrBase = false;
+    var resto = _mvTicCola(dia).slice(n); _mvLSset('mv_ticq_' + dia, resto);
+    if (_mv.d && _mv.d.dia === dia) _mv.d.tics = r.tics || {};
+    if (resto.length) _mvTicSubir(); else if (rutCurrentTab === 'viernes') { mvRender(); _mvContar(); }
+  }).catch(function (e) {
+    _mv.ticSubiendo = false; _mv.ticErr = String((e && e.message) || e || 'sin señal'); _mv.ticErrBase = !!(e && e.base);
+    if (rutCurrentTab === 'viernes') mvRender();
+    clearTimeout(_mv.ticReint); _mv.ticReint = setTimeout(_mvTicSubir, 20000);
+  });
+}
+try { window.addEventListener('online', function () { try { _mvTicSubir(); } catch (e) {} }); } catch (e) {}
 function _mvPaso(dia, n) { var x = _mvLS('mv_paso_' + dia); return typeof x === 'number' ? Math.max(0, Math.min(n - 1, x)) : 0; }
 function _mvHecha(ps, f, tics) { return !!(f.auto || tics[ps.id + '||' + f.id]); }
 function _mvPasoListo(ps, tics) {
@@ -14550,6 +14596,9 @@ function mvRender() {
   if (adel) h += '<div class="mv-adel"><span>' + (quien ? 'Lo adelantó ' + _mvE(quien) + ' a hoy.' : 'Lo adelantaste a hoy.') + '</span><button type="button" class="mv-lnk" onclick="mvAdelantar(false)">Deshacer</button></div>';
   else if (!elDia && d.dia > hoyIso) h += '<div class="mv-adel mv-adel-si"><span>Hoy es ' + _mvE(_mvDiaTxt(hoyIso).toLowerCase()) + '. ¿Salís hoy con este recorrido?</span>'
     + '<button type="button" class="mv-btn mv-sec" onclick="mvAdelantar(true)">Salgo hoy</button></div>';
+  var nCola = _mvTicCola(d.dia).length;
+  if (nCola && _mv.ticErr && _mv.ticErrBase) h += '<div class="mv-aviso mv-cola">No pude guardar ' + (nCola === 1 ? 'un tilde' : nCola + ' tildes') + ' (' + _mvE(_mv.ticErr) + '): quedan en este teléfono y lo vuelvo a intentar solo.</div>';
+  else if (nCola && _mv.ticErr) h += '<div class="mv-aviso mv-cola">Sin señal: ' + (nCola === 1 ? 'un tilde quedó' : nCola + ' tildes quedaron') + ' guardado' + (nCola === 1 ? '' : 's') + ' en este teléfono y sube' + (nCola === 1 ? '' : 'n') + ' solo' + (nCola === 1 ? '' : 's') + ' cuando vuelva.</div>';
   if (_mv.err) h += '<div class="mv-aviso">No pude actualizar (' + _mvE(_mv.err) + '): ves lo de ' + _mvE(typeof _hace === 'function' ? _hace(_mv.t) : 'antes') + '.</div>';
   /* Todo el recorrido, plegado: tocar un paso lleva a ese paso. */
   h += '<details class="mv-todos"><summary>Ver todo el recorrido</summary><ol>' + ps.map(function (p, j) {
@@ -14704,15 +14753,14 @@ function mvSiguiente() {
   if (P.tipo === 'bolsa' && !P.dada && !confirm('Todavía no le diste la bolsa a ' + _mvPrimer(P.rep) + '.\n\n¿Pasás al siguiente igual?')) return;
   if (P.tipo === 'carne' && !_mvPasoListo(P, tics)) {
     if (!confirm('Todavía no cargaste la carne de ' + P.prov + '.\n\n¿La cargás después y seguís?')) return;
-    tics[P.id + '||listo'] = 1; _mvLSset('mv_tic_' + d.dia, tics);
+    _mvTicSet([P.id + '||listo'], true);
   }
-  if (!P.filas.length && (P.tipo === 'dep' || P.tipo === 'prov')) { tics[P.id + '||listo'] = 1; _mvLSset('mv_tic_' + d.dia, tics); }
+  if (!P.filas.length && (P.tipo === 'dep' || P.tipo === 'prov') && !tics[P.id + '||listo']) _mvTicSet([P.id + '||listo'], true);
   mvIr(i + 1); _mvContar();
 }
 function mvTic(pid, fid) {
-  var d = _mv.d; if (!d) return; var k = 'mv_tic_' + d.dia, t = _mvTics(d.dia), key = pid + '||' + fid;
-  if (t[key]) delete t[key]; else t[key] = 1;
-  _mvLSset(k, t);
+  var d = _mv.d; if (!d) return; var t = _mvTics(d.dia), key = pid + '||' + fid;
+  _mvTicSet([key], !t[key]);
   if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
   mvRender(); _mvContar();
 }

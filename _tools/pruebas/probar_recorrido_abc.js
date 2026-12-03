@@ -66,13 +66,22 @@ async function textoPasos(pg) {
       movil ? { viewport: { width: ancho, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { viewport: { width: ancho, height: 900 } }));
     await ctx.addInitScript(`try{localStorage.setItem('mv_siempre','1');localStorage.setItem('maleu_panel_session',JSON.stringify({usuario:${JSON.stringify(USU)},rol:'admin',nombre:'Lucas Moresco',ts:Date.now()}));}catch(e){}
       window.__confirms=[]; window.__confirmResp=true; window.confirm=function(m){window.__confirms.push(String(m).slice(0,200));return window.__confirmResp;}; window.alert=function(m){window.__confirms.push('ALERT '+String(m).slice(0,160));};
-      try{ Object.defineProperty(window.navigator,'standalone',{get:function(){return true;}}); }catch(e){}` + sbses(process.env.SBSES, USU, ['mv_adelantar']));
+      try{ Object.defineProperty(window.navigator,'standalone',{get:function(){return true;}}); }catch(e){}` + sbses(process.env.SBSES, USU, ['mv_adelantar', 'mv_tildar']));
     const hoy = iso(new Date());
-    const estado = { cargada: false, pedidos: [], adel: null, adelantar: [], adelFalla: false };
+    const estado = { cargada: false, pedidos: [], adel: null, adelantar: [], adelFalla: false, tics: {}, tildar: [], ticFalla: false };
+    /* (1014) Los tildes viven en la base: `mv_tildar` se sirve acá. `ticFalla` simula que no hay señal. */
+    await ctx.route(/\/rest\/v1\/rpc\/mv_tildar/, (r) => {
+      let b = {}; try { b = JSON.parse(r.request().postData() || '{}'); } catch (e) {}
+      const p = (b && b.p) || {};
+      if (estado.ticFalla) return r.abort('internetdisconnected');
+      estado.tildar.push(p);
+      (p.claves || []).forEach((k) => { if (p.si) estado.tics[k] = 1; else delete estado.tics[k]; });
+      r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, tics: estado.tics }) });
+    });
     await ctx.route(/\/rest\/v1\/rpc\/mi_viernes_pantalla/, (r) => {
       let b = {}; try { b = JSON.parse(r.request().postData() || '{}'); } catch (e) {}
       estado.pedidos.push((b && b.p) || {});
-      r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(Object.assign(fixture(hoy, estado.cargada), { adel: estado.adel })) });
+      r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(Object.assign(fixture(hoy, estado.cargada), { adel: estado.adel, tics: estado.tics })) });
     });
     /* (E, 1013) El adelanto vive en la base: `mv_adelantar` se sirve acá (la prueba nunca escribe). `adelFalla` simula que
        la base no lo toma. */
@@ -195,6 +204,26 @@ async function textoPasos(pg) {
     const cf = await pg.evaluate(() => window.__confirms.slice());
     chk('B: dar la bolsa de Rep B pregunta «Va sin … ¿Le avisaste?» (y al decir que no, no la da)', cf.some((m) => /^Va sin 1,200 kg Carne Lomo\.[\s\S]*Le avisaste a PRUEBA/.test(m)), cf);
     await pg.evaluate(() => { window.__confirmResp = true; });
+
+    /* ── T (1014): los tildes viven en la base ── */
+    chk('T: cada tilde sube a la base (mv_tildar: ' + estado.tildar.length + ' envíos, ' + Object.keys(estado.tics).length + ' tildes)', estado.tildar.length > 0 && Object.keys(estado.tics).some((k) => /^dep:ustariz\|\|/.test(k)) && Object.keys(estado.tics).some((k) => /^prov:PRUEBA Proveedor\|\|/.test(k)), estado.tildar.slice(0, 3));
+    chk('T: nada de tildes guardados en el teléfono', await pg.evaluate(() => Object.keys(localStorage).every((k) => !/^mv_tic_/.test(k)) && !(JSON.parse(localStorage.getItem('mv_ticq_' + _mv.d.dia) || '[]')).length));
+    /* Otro teléfono destilda uno: acá se ve al volver a leer. */
+    const kOtro = Object.keys(estado.tics).filter((k) => /^dep:ustariz\|\|/.test(k))[0];
+    delete estado.tics[kOtro];
+    await pg.evaluate(() => mvPedir(true)); await T(400);
+    await pg.evaluate((i) => mvIr(i), iUst); await T(200);
+    const tOtro = await pg.evaluate((k) => { const t = _mvTics(_mv.d.dia); return { tiene: !!t[k], marcados: document.querySelectorAll('.mv-paso li.mv-f[aria-checked="true"]').length, total: document.querySelectorAll('.mv-paso li.mv-f[role="checkbox"]').length }; }, kOtro);
+    chk('T: lo que destildó otro teléfono se ve destildado acá (' + tOtro.marcados + ' de ' + tOtro.total + ')', !tOtro.tiene && tOtro.marcados === tOtro.total - 1, tOtro);
+    /* Sin señal: se ve tildado igual, avisa, y sube solo cuando vuelve. */
+    estado.ticFalla = true;
+    await pg.evaluate(() => { const li = [].filter.call(document.querySelectorAll('.mv-paso li.mv-f[role="checkbox"]'), (x) => x.getAttribute('aria-checked') !== 'true')[0]; if (li) li.click(); }); await T(500);
+    const tSin = await pg.evaluate(() => ({ cola: JSON.parse(localStorage.getItem('mv_ticq_' + _mv.d.dia) || '[]').length, aviso: (document.querySelector('.mv-cola') || {}).textContent || '', marcados: document.querySelectorAll('.mv-paso li.mv-f[aria-checked="true"]').length, total: document.querySelectorAll('.mv-paso li.mv-f[role="checkbox"]').length }));
+    chk('T: sin señal, el tilde se ve en el acto y avisa que sube solo (' + tSin.aviso + ')', tSin.cola === 1 && /Sin señal: un tilde quedó guardado en este teléfono/.test(tSin.aviso) && tSin.marcados === tSin.total, tSin);
+    estado.ticFalla = false;
+    await pg.evaluate(() => _mvTicSubir()); await T(500);
+    const tVuelve = await pg.evaluate(() => ({ cola: JSON.parse(localStorage.getItem('mv_ticq_' + _mv.d.dia) || '[]').length, aviso: !!document.querySelector('.mv-cola') }));
+    chk('T: cuando vuelve la señal, sube y el aviso se va', tVuelve.cola === 0 && !tVuelve.aviso && !!estado.tics[kOtro], tVuelve);
 
     /* ── C (cargada) ── */
     if (iC >= 0) {
