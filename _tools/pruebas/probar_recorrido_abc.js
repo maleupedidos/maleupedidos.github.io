@@ -263,7 +263,7 @@ async function textoPasos(pg) {
       chk('F: hecha la carne, la hoja pasa al día del recorrido (' + f2.t + ')', f2.T === D.dia && /^Próximo recorrido · /.test(f2.t) && !f2.carne, f2);
     }
     /* (3/12/2026, Tadeo) En lo visible de RECORRIDO no se dice «freezer»: se dice depósito. */
-    const conFreezer = (await textoPasos(pg)).filter((t) => /freezer/i.test(t)).map((t) => t.slice(0, 90));
+    const conFreezer = (await textoPasos(pg)).filter((t) => /freezer/i.test(t)).map((t) => { const i = t.search(/freezer/i); return '…' + t.slice(Math.max(0, i - 70), i + 40).replace(/\s+/g, ' ') + '…'; });
     chk('ninguna parada dice «freezer» (se dice depósito)', !conFreezer.length, conFreezer);
     chk('cero errores de consola', err.length === 0, err);
     await ctx.close();
