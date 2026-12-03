@@ -8225,6 +8225,15 @@ function abrirCobroPendiente(idx,k){
 // Filtro activo de la tab Cobros (chips). 'todos' | 'hoy' | 'vd' | 're' | 'cl'
 var cobrosFiltro='todos';
 // Canal de un cobro: 're'=Red(vendedor), 'cl'=Clubes, 'vd'=Venta Directa (Home/Pilar)
+/* (1045, 3/12/2026) Un pedido de Casa/Pilar/Clubes que le pasaron a un representante y que él ya cobró en efectivo: el
+   cliente no debe nada, la plata la tiene el representante y se recibe en su tarjeta («Lo recibí»). */
+function _cobEnManoDeRep(pc){
+  if(!pc||pc.isVendedor||typeof _rutEnMano==='undefined'||!_rutEnMano||!_rutEnMano.n)return false;
+  var k=String(pc.id==null?'':pc.id).trim(), x=_rutEnMano.n[k];
+  if(x&&x.hoja&&x.hoja===pc.h)return true;
+  /* Recién recibido con «Lo recibí»: el pedido queda Cobrado en segundos; mientras, no vuelve a «debe» (10 min). */
+  return !!(typeof _rutManoRecibidos!=='undefined'&&_rutManoRecibidos[k]&&Date.now()-_rutManoRecibidos[k]<600000);
+}
 function _canalDeCobro(pc){
   if(pc.isVendedor)return 're';
   if(pc.h==='Clubes')return 'cl';
@@ -8542,18 +8551,20 @@ function _rutRedBloqueHTML(pcsRed,opt){
         +'<button type="button" class="cobro-red-mano-no" onclick="rutRendNoEntro('+Number(x.id)+')">No entró</button></div></div>';}).join('');
     if(r.mano&&r.mano.length){
       var _tm=r.mano.reduce(function(s2,x){return s2+x.monto;},0), _pn=_rtcEsc(n.split(' ')[0]), _dn=_rtcEsc(n);
+      /* (1045) Los pedidos de Casa/Pilar/Clubes que le pasaron (x.hoja) se reciben de a uno: el «Sí» general es de Red. */
+      var _tmRed=r.mano.filter(function(x){return !x.hoja;}).reduce(function(s2,x){return s2+x.monto;},0), _hayRed=r.mano.some(function(x){return !x.hoja;});
       /* (13/11/2026) Tadeo tenía los $253.000 de Lourdes y el ERP no le daba con qué registrarlos: esto era solo para
          mirar. Ahora pregunta. «Sí» abre `rutManoSi`; «Todavía no» no escribe nada y lo deja pendiente. */
       var _mTr=r.mano.some(function(x){return x.medio==='transferencia';});
       c+='<div class="cobro-red-mano"><div class="cobro-red-mano-h"><span>Ya le pagaron'+(_mTr?'':' en efectivo')+' · lo tiene '+_pn+'</span><b>'+formatMoney(_tm)+'</b></div>'
         +r.mano.map(function(x){
           /* (30/11/2026) Con dos o más, cada renglón se recibe solo: «Lo recibí» abre el mismo cuadro con ese pedido. */
-          var uno=r.mano.length>1&&x.n?'<button type="button" class="cobro-red-mano-uno" data-rep="'+_dn+'" data-n="'+_rtcEsc(x.n)+'" onclick="rutManoSi(this.dataset.rep,this.dataset.n)">Lo recibí</button>':'';
-          return '<div class="cobro-red-mano-f"><span>'+_rtcEsc(x.cliente)+_rutManoDetalle(x)+(x.medio==='transferencia'?'<small class="cobro-red-mano-det">le transfirió a '+_pn+'</small>':'')+'</span>'
+          var uno=(r.mano.length>1||x.hoja)&&x.n?'<button type="button" class="cobro-red-mano-uno" data-rep="'+_dn+'" data-n="'+_rtcEsc(x.n)+'" onclick="rutManoSi(this.dataset.rep,this.dataset.n)">Lo recibí</button>':'';
+          return '<div class="cobro-red-mano-f"><span>'+_rtcEsc(x.cliente)+(x.hoja?'<small class="cobro-red-mano-det">'+_rtcEsc(x.hoja==='Home'?'Casa':x.hoja)+' #'+_rtcEsc(x.n)+' · se lo pasaron</small>':'')+_rutManoDetalle(x)+(x.medio==='transferencia'?'<small class="cobro-red-mano-det">le transfirió a '+_pn+'</small>':'')+'</span>'
             +(uno?'<span class="cobro-red-mano-dr"><span class="cobro-red-mano-da">te da '+formatMoney(x.monto)+'</span>'+uno+'</span>':'<span class="cobro-red-mano-da">te da '+formatMoney(x.monto)+'</span>')+'</div>';}).join('')
-        +((typeof _rutManoAhoraNo!=='undefined'&&_rutManoAhoraNo[n])
+        +(!_hayRed?'':(typeof _rutManoAhoraNo!=='undefined'&&_rutManoAhoraNo[n])
           ?'<div class="cobro-red-mano-pend"><span>Pendiente: '+_pn+' todavía no te lo dio.</span><button type="button" data-rep="'+_dn+'" onclick="rutManoSi(this.dataset.rep)">Ya me lo dio</button></div>'
-          :'<div class="cobro-red-mano-q">¿Recibiste los '+formatMoney(_tm)+' de '+_pn+'?</div>'
+          :'<div class="cobro-red-mano-q">¿Recibiste los '+formatMoney(_tmRed)+' de '+_pn+'?</div>'
             +'<div class="cobro-red-mano-bs"><button type="button" class="cobro-red-mano-si" data-rep="'+_dn+'" onclick="rutManoSi(this.dataset.rep)">Sí</button>'
             +'<button type="button" class="cobro-red-mano-no" data-rep="'+_dn+'" onclick="rutManoNo(this.dataset.rep)">Todavía no</button></div>')
         +'</div>';
@@ -8841,7 +8852,7 @@ function _cobGrpOrden(items){
 }
 /* Los items vivos de una casa, del mas viejo al mas nuevo. */
 function _cobGrpItems(ck){
-  return _cobGrpOrden(pendientesCobro.filter(function(p){return p&&_cobroPasaFiltro(p)&&_canalDeCobro(p)!=='re'&&_claveCliente(p)===ck;}));
+  return _cobGrpOrden(pendientesCobro.filter(function(p){return p&&_cobroPasaFiltro(p)&&_canalDeCobro(p)!=='re'&&!_cobEnManoDeRep(p)&&_claveCliente(p)===ck;}));
 }
 /* (2/11/2026) Con la casa, se repinta SOLO su tarjeta: un chip (el pagador, Ninguno, Otro del CRM) repintaba la lista
    entera de cobros (300-430 ms con CPU x4). Sin la casa, o si la tarjeta no esta a la vista, la lista entera como antes. */
@@ -9238,7 +9249,8 @@ function _rutEnManoCargar(){
         n[k]={n:k,rep:nom,monto:Number(pp.monto)||0,cliente:String(pp.cliente||''),
           /* (686) lo que anotó su cuadro (663); en lo marcado antes del cuadro no viene */
           pedido:Number(pp.pedido)||0,redondeo:Number(pp.redondeo)||0,propina:Number(pp.propina)||0,favor:Number(pp.favor)||0,
-          medio:String(pp.medio||'efectivo')};   /* (910) «Me transfirió a mí»: lo tiene en su cuenta, no en la mano */
+          medio:String(pp.medio||'efectivo'),   /* (910) «Me transfirió a mí»: lo tiene en su cuenta, no en la mano */
+          hoja:String(pp.hoja||''),clave:String(pp.clave||'')};   /* (1045) hoja = un pedido de Casa/Pilar/Clubes que le pasaron (Red no la trae) */
         (pr[nom]||(pr[nom]=[])).push(n[k]);
       });
     });
@@ -9292,7 +9304,7 @@ function rutCliVendCargar(){
 function _rutCobrosBadge(){
   var b=document.getElementById('tabCobrosCount'); if(!b)return;
   var nCv=0; try{nCv=_rutCVLista(true).length;}catch(e){}
-  b.textContent=((pendientesCobro||[]).length+nCv)||'';
+  b.textContent=((pendientesCobro||[]).filter(function(pc){return !_cobEnManoDeRep(pc);}).length+nCv)||'';
 }
 function _rutCVLista(tambienPendientes){
   var out=[];
@@ -9579,7 +9591,7 @@ window.cobzIr=function(k){
 /* «COPIAR RECORDATORIO» (24/11/2026): corto, humano, con el alias de la base (`_aliasCliente`, hoy maleu26) y sin número de
    pedido (regla del 4/11). Junta todo lo que ese cliente debe de lo ya entregado. Se copia: nunca un wa.me (regla de WATI). */
 window.cobRecordar=function(ck){
-  var xs=pendientesCobro.filter(function(pc){return _canalDeCobro(pc)!=='re'&&_cobEsEntregado(pc)&&_claveCliente(pc)===ck;});
+  var xs=pendientesCobro.filter(function(pc){return _canalDeCobro(pc)!=='re'&&!_cobEnManoDeRep(pc)&&_cobEsEntregado(pc)&&_claveCliente(pc)===ck;});
   if(!xs.length){showToast('No hay nada entregado sin cobrar de este cliente');return;}
   var nom=String(xs[0].cn||xs[0].c||'').trim().split(' ')[0];
   var al=(_aliasCliente()[0]||{}).alias||'';
@@ -9690,7 +9702,7 @@ function renderCobrosFromServer(){
   var redVieja=redNoEnt.filter(_cobRedVencido);
   var redFut=redNoEnt.filter(function(x){return !_cobRedVencido(x);});
   var totRedVieja=redVieja.reduce(function(s,x){return s+_rutCVMonto(x);},0);
-  var todosEq=pendientesCobro.filter(function(pc){return _canalDeCobro(pc)!=='re';});
+  var todosEq=pendientesCobro.filter(function(pc){return _canalDeCobro(pc)!=='re'&&!_cobEnManoDeRep(pc);});
   var _entEq=todosEq.filter(_cobEsEntregado);
   var resCli=_suma(_entEq.filter(function(pc){return !_esJunt(pc);})), resJnt=_suma(_entEq.filter(_esJunt)), resRep=totRedDeu+totRedVieja;
   var h=_cobResumenHTML(resCli,resRep,resJnt)+chips;
@@ -9783,7 +9795,7 @@ function _cobTarjetas(lista){
    cuenta del cuadro (Galicia por defecto). Lo que sobra de una transferencia hasta COBRO_FALTA_DESCUENTO va solo a propina
    (en `_recalcCobroRuta`). El recordatorio de todo junto sale del mismo buscador.
    Solo Home y Pilar: Red es del representante y Clubes del club; un evento («Juntada») ya se cobra junto. */
-function _cobUnirOk(pc){return !!pc&&['Home','Pilar'].indexOf(pc.h)>=0&&_canalDeCobro(pc)!=='re'&&!_cobEsEvento(_claveCliente(pc))&&!_rutEsMio(pc.c,pc.t);}
+function _cobUnirOk(pc){return !!pc&&['Home','Pilar'].indexOf(pc.h)>=0&&_canalDeCobro(pc)!=='re'&&!_cobEnManoDeRep(pc)&&!_cobEsEvento(_claveCliente(pc))&&!_rutEsMio(pc.c,pc.t);}
 function _cobUnirBtn(pc){
   if(!_cobUnirOk(pc))return '';
   return '<button type="button" class="cobro-btn-alias cobz-unir" data-ck="'+_rtcEsc(_claveCliente(pc))+'" onclick="cobUnirAbrir(this.dataset.ck)">Unir con otra persona</button>';
@@ -13493,6 +13505,9 @@ function rutManoSi(rep,soloN){
   if(soloN!=null&&soloN!==''){
     lista=lista.filter(function(x){return String(x.n)===String(soloN);});
     if(!lista.length){showToast('Ese pedido ya no está en la mano de '+_nombreCorto(n)+': actualizá Cobranza');return;}
+  }else{
+    lista=lista.filter(function(x){return !x.hoja;});   /* (1045) los pasados se reciben de a uno («Lo recibí») */
+    if(!lista.length){showToast('Recibilo pedido por pedido con «Lo recibí»');return;}
   }
   var tot=Math.round(lista.reduce(function(s,x){return s+(Number(x.monto)||0);},0));
   if(!(tot>0)){showToast('No tengo lo que tiene en mano '+_nombreCorto(n)+': actualizá Cobranza');return;}
@@ -13508,7 +13523,7 @@ function rutManoSi(rep,soloN){
       return '<button type="button" onclick="rutRmMonto('+v+')">'+lbl+' · '+formatMoney(v)+'</button>';}).join('')+'</div>';
   var html='<div class="confirm-box" style="padding:0;overflow:hidden;max-width:380px;text-align:left">'
     +'<div style="padding:15px 18px 11px;border-bottom:1px solid #eee">'
-    +  '<div style="font-size:10px;font-weight:800;color:#2E7D32;text-transform:uppercase;letter-spacing:.6px">Efectivo en mano &middot; Representante Red</div>'
+    +  '<div style="font-size:10px;font-weight:800;color:#2E7D32;text-transform:uppercase;letter-spacing:.6px">Efectivo en mano &middot; '+(lista[0]&&lista[0].hoja?_rtcEsc(lista[0].hoja==='Home'?'Casa':lista[0].hoja)+' #'+_rtcEsc(lista[0].n)+' que le pasaron':'Representante Red')+'</div>'
     +  '<div style="font-size:19px;font-weight:800;color:#1a1a1a;line-height:1.2;margin-top:2px">'+_rtcEsc(n)+'</div></div>'
     +'<div id="rutRmLista" style="padding:11px 18px 2px;font-size:12.5px;color:#444"></div>'
     +'<div style="padding:4px 18px 10px;display:flex;justify-content:space-between;font-size:12.5px;font-weight:800;color:#1B5E20"><span>Te tiene que dar</span><span>'+formatMoney(tot)+'</span></div>'
@@ -13602,6 +13617,7 @@ function rutRmConfirm(){
   if(x.medio==='tr'){ _rutRmCtx=null; cerrarConfirm(); return _rutRmTransferido(x,m,_rutRmCubre(x.lista,m)); }
   var dest=_rutRmDestino();
   _rutRmCtx=null; cerrarConfirm();
+  if(x.solo&&x.lista[0]&&x.lista[0].hoja)return _rutRmPasadoEnMano(x,dest);
   /* esTotal=false: si además tiene una tarjeta de rendición, que no se esconda; la reconcilia el fetch de después. */
   cobrarVendedorRed(x.rep,m,0,false,'',dest,x.persona,x.solo?_rutRmCubre(x.lista,m).map(function(it){return String(it.n);}):null);
 }
@@ -13620,6 +13636,19 @@ function _rutTrasRend(rep,ns){
   var el=document.getElementById('cobrosContent'); if(el)el.__sig=null;
   if(rutCurrentTab==='cobros')renderCobrosFromServer();
   setTimeout(function(){ if(typeof rutCliVendCargar==='function')rutCliVendCargar(); },2500);
+}
+/* (1045, 3/12/2026) El efectivo de un pedido de Casa/Pilar/Clubes que le pasaron: la 905 en efectivo. El pedido queda
+   Cobrado con su cuadro (redondeo = descuento, a favor = saldo del cliente) y la plata en la billetera de quien la recibió. */
+function _rutRmPasadoEnMano(x,dest){
+  var it=x.lista[0], tot=Number(it.monto)||0;
+  showToast('Registrando '+formatMoney(tot)+'…');
+  _rutRpcBase('red_rendir_pedidos',{p:{vendedor:x.rep,cuenta:'efectivo',quien:x.persona||'',billetera:dest||'',monto:tot,pedidos:[String(it.n)],
+      referencia:'en Cobranza',clientOpId:'rmpas_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,6)}})
+    .then(function(r){
+      if(!r||r.ok===false)throw new Error((r&&r.err)||'no se pudo');
+      showToast('Listo: '+formatMoney(tot)+' de '+_nombreCorto(x.rep)+(dest?' en la billetera de '+_nombreCorto(dest):'')+' · '+(it.cliente||'el pedido')+' cobrado');
+      _rutTrasRend(x.rep,[String(it.n)]);
+    }).catch(function(e){showToast('No se registró: '+((e&&e.message)||'sin conexión'));});
 }
 /* (910, [c08]) «Me lo transfirió»: los pedidos que cubre, por la 905, a la cuenta elegida. */
 function _rutRmTransferido(x,m,cub){
