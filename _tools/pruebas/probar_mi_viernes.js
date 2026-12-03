@@ -250,6 +250,23 @@ async function sesionRobot() {
            lleva a Compras › Pedir con la tarjeta de ese proveedor abierta. */
         const marcar = await pg.locator('.mv-paso button', { hasText: 'Marcar como pedido a' }).count();
         chk('paso final: un «Marcar como pedido a …» por proveedor sin pedir (' + marcar + ')', marcar === P.sinPedir.length, P.sinPedir);
+        /* (3/12/2026, flujo recorrido-pantalla, arreglo 6) Scrolleado hasta el fondo, nada del último paso queda debajo del
+           pie (Anterior / Volver) ni de otra barra fija: se mira qué hay en el punto medio de cada bloque visible. */
+        const tapa = await pg.evaluate(async () => {
+          window.scrollTo(0, document.documentElement.scrollHeight); await new Promise((r) => setTimeout(r, 400));
+          const pie = document.querySelector('#mvBody .mv-pie'); const pr = pie && pie.getBoundingClientRect();
+          const bloques = [].slice.call(document.querySelectorAll('#mvBody .mv-paso > *, #mvBody .mv-paso ~ *:not(.mv-pie)')).filter((e) => e.getClientRects().length && !(pie && pie.contains(e)));
+          let mirados = 0; const mal = [];
+          /* lo que pasa por debajo de la barra de pestañas de arriba al scrollear es normal: se miran los que arrancan debajo */
+          const barra = [].slice.call(document.querySelectorAll('.tab')).filter((t) => t.getClientRects().length).reduce((m, t) => Math.max(m, t.getBoundingClientRect().bottom), 0);
+          bloques.forEach((e) => { const r = e.getBoundingClientRect(); if (r.top < barra || r.top >= innerHeight || r.height < 4) return;
+            mirados++; const y = Math.min(r.bottom - 2, innerHeight - 2), x = r.left + Math.min(20, r.width / 2);
+            const en = document.elementFromPoint(x, y); if (en && !e.contains(en) && !en.contains(e)) mal.push((e.textContent || '').trim().slice(0, 40) + ' ← ' + (en.className || en.tagName)); });
+          const ult = bloques[bloques.length - 1], ur = ult && ult.getBoundingClientRect();
+          return { mirados, mal, ultimoArribaDelPie: !!(ur && pr && ur.bottom <= pr.top + 1), ultimo: ult ? (ult.textContent || '').trim().slice(0, 40) : '' };
+        });
+        chk('paso final, scrolleado al fondo: nada queda tapado por el pie (' + tapa.mirados + ' bloques mirados, último «' + tapa.ultimo + '»)', tapa.mirados > 0 && !tapa.mal.length && tapa.ultimoArribaDelPie, tapa);
+        if (OUT) await pg.screenshot({ path: path.join(OUT, 'mi_viernes_' + MODO + '_' + ancho + '_final_fondo.png') });
         if (OUT) await pg.screenshot({ path: path.join(OUT, 'mi_viernes_' + MODO + '_' + ancho + '_final.png'), fullPage: true });
         const idxDe = (txt) => pg.evaluate((t) => [].findIndex.call(document.querySelectorAll('.mv-paso button.mv-full'), (b) => b.textContent.indexOf(t) === 0), txt);
         if (marcar) {

@@ -1,0 +1,188 @@
+/* RUTA › RECORRIDO: LAS DECISIONES A, B y C DE TADEO (3/12/2026, 9:11 «sí a las tres»; flujos recorrido-negocio y
+   recorrido-pantalla). Con un recorrido PRUEBA servido como respuesta de `mi_viernes_pantalla` (nunca stock real) y la
+   sesión de la base en solo lectura (sbses_guarda.js).
+     PW=<playwright-core> SBSES=<sesion.json> BASE=http://localhost:8155/app.html [ANCHOS=390,1440] [USUARIO=luqui] [APP=<html>]
+       node probar_recorrido_abc.js
+   A) Fuera del día: «Próximo recorrido · <día>» y ningún paso dice «hoy». «Salgo hoy» lo adelanta: el título dice «Hoy,
+      … adelantado», los pasos hablan de hoy y la próxima lectura manda `desde` = hoy (1012). «Deshacer» vuelve.
+   B) «Le di la bolsa» deshabilitado hasta tener en mano lo que sale de un paso (freezer o proveedor), con «Para darla te
+      falta» y el paso; «Ir al paso N» lleva ahí; tildado eso, se habilita. Lo que no tiene de dónde salir pregunta «Va sin».
+   C) La carne es un paso de proveedor con su día: sin compra, «Cargar la carne» y la carne de las bolsas sin pieza; con
+      la compra cargada, listo, con los cortes y las piezas cargadas. «Cargar la carne» abre Recibir › Carne. */
+'use strict';
+const pw = require(process.env.PW || 'playwright-core');
+const sbses = require('./sbses_guarda.js');
+const BASE = process.env.BASE || 'http://localhost:8155/app.html';
+const ANCHOS = String(process.env.ANCHOS || '390,1440').split(',').map(Number);
+const USU = process.env.USUARIO || 'luqui';
+let ok = 0, mal = 0;
+const chk = (n, c, d) => { c ? ok++ : mal++; console.log((c ? '  ok   ' : '  MAL  ') + n + (c || d === undefined ? '' : '\n         ' + JSON.stringify(d).slice(0, 700))); return !!c; };
+const T = (ms) => new Promise((r) => setTimeout(r, ms));
+const iso = (d) => d.toLocaleDateString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' });
+const masDias = (s, n) => { const [y, m, d] = s.split('-').map(Number); const x = new Date(y, m - 1, d + n); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
+const dow = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).getDay(); };
+
+/* El recorrido de dentro de 2 días: Rep A (freezer Ustariz + PRUEBA Proveedor), Rep B (Ustariz + lomo SIN pieza = falta).
+   El freezer de Lucas (Moresco) queda vacío: es el paso que dice «no sacás nada».
+   La carne: el habitual se busca el día antes del recorrido (no hoy); `cargada` agrega la compra con sus piezas. */
+function fixture(hoy, cargada) {
+  const dia = masDias(hoy, 2), diaCarne = masDias(hoy, 1);
+  const it = (a, nom, q, deps, provs, pieza, falta) => ({ a, nom, q, pieza: !!pieza, deps: deps || {}, provs: provs || [], falta: falta || 0 });
+  return { ok: true, dia, hoy, desde: dia,
+    depositos: { moresco: { nom: 'Deposito Moresco', de: 'Lucas Moresco', usuario: 'luqui' }, ustariz: { nom: 'Deposito Ustariz', de: 'Tadeo Ustariz', usuario: 'tadeo' } },
+    capacidad: {},
+    pedidos: [
+      { k: 'Red|990101', h: 'Red', n: '990101', r: -990101, c: 'PRUEBA Cliente A', quien: 'PRUEBA Rep A', red: true, dada: false, ent: false, lote: '', barrio: '', reparte: '',
+        items: [it('PMa', 'Pizza Margarita', 2, { ustariz: 2 }), it('TJyQ', 'Tarta Jamón y Queso', 3, {}, [{ prov: 'PRUEBA Proveedor', oc: 'OC-PR9', q: 3, cli: false }])], pz: [] },
+      { k: 'Red|990102', h: 'Red', n: '990102', r: -990102, c: 'PRUEBA Cliente B', quien: 'PRUEBA Rep B', red: true, dada: false, ent: false, lote: '', barrio: '', reparte: '',
+        items: [it('TV', 'Tarta Verdura', 1, { ustariz: 1 }), it('CLo', 'Carne Lomo', 1.2, {}, [], true, 1.2)], pz: [] },
+      { k: 'Home|990103', h: 'Home', n: '990103', r: -990103, c: 'PRUEBA Robot', quien: 'Estancias del Pilar', red: false, dada: false, ent: false, lote: '9', barrio: 'Estancias del Pilar', reparte: '',
+        items: [it('PMa', 'Pizza Margarita', 1, { ustariz: 1 })], pz: [] }],
+    provs: [{ prov: 'PRUEBA Proveedor', total: 30000, lineas: [
+      { oc: 'OC-PR9', a: 'TJyQ', nom: 'Tarta Jamón y Queso', q: 6, est: 'Pedido', cli: false, destino: 'ustariz', llega: dia, para: [{ k: 'Red|990101', q: 3 }] }] }],
+    carne: { habitual: [{ prov: 'PRUEBA Carnes', n: 4, dow: dow(diaCarne), ult: masDias(hoy, -6) }],
+      compras: cargada ? [{ id: 'CC-PR1', prov: 'PRUEBA Carnes', fecha: diaCarne, estado: 'Recibida', total: 250000,
+        lineas: [{ a: 'CLo', corte: 'Carne Lomo', kg: 5.9, kgPed: null }, { a: 'CEn', corte: 'Carne Entraña', kg: 3.1, kgPed: null }],
+        piezas: { CLo: { n: 5, kg: 5.973 } } }] : [] } };
+}
+
+async function textoPasos(pg) {
+  /* El texto de cada paso, uno por uno (mvIr), y del encabezado. */
+  return pg.evaluate(async () => {
+    const n = _mvPasos(_mv.d).length, out = [];
+    for (let i = 0; i < n; i++) { mvIr(i); await new Promise((r) => setTimeout(r, 30)); out.push(document.getElementById('mvBody').innerText); }
+    mvIr(0); return out;
+  });
+}
+
+(async () => {
+  if (!process.env.SBSES) throw new Error('falta SBSES (estancias/scripts/migraciones/sesion_prueba.py crear)');
+  const br = await pw.chromium.launch();
+  for (const ancho of ANCHOS) {
+    const movil = ancho < 500;
+    console.log('\n=== Recorrido A·B·C · ' + ancho + 'px ===');
+    const ctx = await br.newContext(Object.assign({ timezoneId: 'America/Argentina/Buenos_Aires' },
+      movil ? { viewport: { width: ancho, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { viewport: { width: ancho, height: 900 } }));
+    await ctx.addInitScript(`try{localStorage.setItem('mv_siempre','1');localStorage.setItem('maleu_panel_session',JSON.stringify({usuario:${JSON.stringify(USU)},rol:'admin',nombre:'Lucas Moresco',ts:Date.now()}));}catch(e){}
+      window.__confirms=[]; window.__confirmResp=true; window.confirm=function(m){window.__confirms.push(String(m).slice(0,200));return window.__confirmResp;}; window.alert=function(m){window.__confirms.push('ALERT '+String(m).slice(0,160));};
+      try{ Object.defineProperty(window.navigator,'standalone',{get:function(){return true;}}); }catch(e){}` + sbses(process.env.SBSES, USU));
+    const hoy = iso(new Date());
+    const estado = { cargada: false, pedidos: [] };
+    await ctx.route(/\/rest\/v1\/rpc\/mi_viernes_pantalla/, (r) => {
+      let b = {}; try { b = JSON.parse(r.request().postData() || '{}'); } catch (e) {}
+      estado.pedidos.push((b && b.p) || {});
+      r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fixture(hoy, estado.cargada)) });
+    });
+    /* APP=<archivo>: sirve ese app.html (la vuelta atrás: `git show main:app.html > app_viejo_tmp.html`). */
+    if (process.env.APP) { const html = require('fs').readFileSync(process.env.APP, 'utf8'); await ctx.route(/\/app\.html(\?|$)/, (r) => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html })); }
+    const pg = await ctx.newPage();
+    const err = []; pg.on('pageerror', (e) => err.push(String(e.message).slice(0, 200)));
+    pg.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|net::ERR|cortado por la prueba/.test(m.text())) err.push('consola: ' + m.text().slice(0, 200)); });
+    await pg.goto(BASE + '?v=' + Date.now(), { waitUntil: 'domcontentloaded' });
+    await pg.waitForFunction(() => typeof window.go === 'function', null, { timeout: 90000 });
+    await T(2500);
+    await pg.evaluate(() => { Object.keys(localStorage).forEach((k) => { if (/^mv_/.test(k)) localStorage.removeItem(k); }); localStorage.setItem('mv_siempre', '1'); go('ruta'); });
+    await pg.waitForFunction(() => typeof window.switchTab === 'function' && document.getElementById('viernesView'), null, { timeout: 90000 }).catch(() => {});
+    await T(1500);
+    await pg.evaluate(() => switchTab('viernes'));
+    const armo = await pg.waitForFunction(() => document.querySelector('#mvBody .mv-paso') && _mv.d && _mv.d.carne, null, { timeout: 60000 }).then(() => true).catch(() => false);
+    if (!chk('arma el recorrido PRUEBA', armo)) { await ctx.close(); continue; }
+    const D = fixture(hoy, false);
+
+    /* ── A ── (SIN_A=1 la saltea: para correr B y C contra una versión vieja) */
+    if (!process.env.SIN_A) {
+    const tit = await pg.evaluate(() => document.querySelector('.mv-dia').textContent);
+    chk('A: fuera del día dice «Próximo recorrido» con la fecha (' + tit + ')', /^Próximo recorrido · \S+ \d+\/\d+$/.test(tit) && tit.indexOf(String(+D.dia.slice(8)) + '/' + (+D.dia.slice(5, 7))) >= 0, tit);
+    const txt = await textoPasos(pg);
+    const conHoy = txt.map((t, i) => ({ i: i + 1, l: t.split('\n').filter((l) => /\bhoy\b/i.test(l) && !/^Hoy es .*Salís hoy/i.test(l.trim()) && !/Salgo hoy/.test(l)) })).filter((x) => x.l.length);
+    chk('A: ningún paso dice «hoy» fuera del día (' + txt.length + ' pasos mirados)', txt.length >= 5 && !conHoy.length, conHoy);
+    chk('A: el freezer vacío dice «En este recorrido no sacás»', txt.some((t) => /En este recorrido no sacás nada de acá/.test(t)), txt.map((t) => t.slice(0, 80)));
+    chk('A: el contador de la pestaña no apura fuera del día', await pg.evaluate(() => (document.getElementById('tabViernesCount') || {}).textContent === ''));
+    chk('A: la primera lectura no manda `desde`', !estado.pedidos[0].desde, estado.pedidos);
+    const nAntes = estado.pedidos.length;
+    const bA = await pg.locator('.mv-adel-si button').first();
+    chk('A: ofrece «Salgo hoy»', (await bA.count()) === 1);
+    await bA.click(); await T(800);
+    const titA = await pg.evaluate(() => document.querySelector('.mv-dia').textContent);
+    chk('A: adelantado, el título dice hoy y el recorrido de su día (' + titA + ')', /^Hoy, .* · el recorrido del .*, adelantado$/.test(titA), titA);
+    if (process.env.OUT) await pg.screenshot({ path: require('path').join(process.env.OUT, 'abc_' + ancho + '_adelantado.png') });
+    chk('A: adelantado, la base recibe `desde` = hoy (1012)', estado.pedidos.slice(nAntes).some((p) => p.desde === hoy), estado.pedidos.slice(nAntes));
+    const txtA = await textoPasos(pg);
+    chk('A: adelantado, el freezer vacío dice «Hoy no sacás»', txtA.some((t) => /Hoy no sacás nada de acá/.test(t)), txtA.map((t) => t.slice(0, 80)));
+    chk('A: adelantado entero: la carne sin comprar también es de hoy', await pg.evaluate(() => { const c = _mvPasos(_mv.d).filter((p) => p.tipo === 'carne')[0]; return !!c && c.dia === _mvHoyIso() && /^Carne · hoy, /.test(c.s); }));
+    chk('A: adelantado, el contador de la pestaña cuenta', await pg.evaluate(() => /^\d+$/.test((document.getElementById('tabViernesCount') || {}).textContent)));
+    await pg.locator('.mv-adel .mv-lnk').click(); await T(600);
+    chk('A: «Deshacer» vuelve al próximo recorrido', /^Próximo recorrido/.test(await pg.evaluate(() => document.querySelector('.mv-dia').textContent)) && !(await pg.evaluate(() => localStorage.getItem('mv_adel'))));
+
+    }
+    /* ── C (sin cargar) ── */
+    const ps = await pg.evaluate(() => _mvPasos(_mv.d).map((p) => ({ t: p.tipo, id: p.id, tt: p.t, s: p.s })));
+    const iC = ps.findIndex((p) => p.t === 'carne');
+    chk('C: la carne es un paso de proveedor, antes del recorrido porque se busca el día antes (paso ' + (iC + 1) + ')', iC === 0 && ps[0].tt === 'Retirás de PRUEBA Carnes', ps);
+    if (iC >= 0) {
+    await pg.evaluate((i) => mvIr(i), iC); await T(200);
+    const c0 = await pg.evaluate(() => ({ s: document.querySelector('.mv-donde p').textContent, txt: document.querySelector('.mv-paso').innerText, btn: [].map.call(document.querySelectorAll('.mv-paso button'), (b) => b.textContent) }));
+    chk('C: su día propio, y cuándo se suele buscar (' + c0.s + ')', /^Carne · \S+ \d+\/\d+ \(se suele buscar el \S+\)$/.test(c0.s), c0.s);
+    chk('C: sin cargar, la carne de las bolsas que no tiene pieza (1,200 kg de Lomo para Rep B)', /1,200 kg[\s\S]*Carne Lomo[\s\S]*para PRUEBA Rep B/.test(c0.txt), c0.txt);
+    chk('C: «Pagar al retirar» y «Cargar la carne»', c0.btn.indexOf('Pagar al retirar') >= 0 && c0.btn.indexOf('Cargar la carne') >= 0, c0.btn);
+    chk('C: sin cargar, el paso no está listo', await pg.evaluate((i) => !_mvPasoListo(_mvPasos(_mv.d)[i], _mvTics(_mv.d.dia)), iC));
+    await pg.evaluate(() => { window.__irCarne = 0; const f = window.irRecibirCarne; window.irRecibirCarne = function () { window.__irCarne++; return f && f(); }; });
+    const rC = await pg.locator('.mv-paso button', { hasText: 'Cargar la carne' }).click().then(() => true).catch((e) => String(e));
+    await T(800);
+    chk('C: «Cargar la carne» abre Recibir › Carne', rC === true && await pg.evaluate(() => window.__irCarne === 1), rC);
+    await pg.evaluate(() => { go('ruta'); switchTab('viernes'); }); await T(800);
+    }
+
+    /* ── B ── */
+    const iA = ps.findIndex((p) => p.id === 'bolsa:PRUEBA Rep A'), iB = ps.findIndex((p) => p.id === 'bolsa:PRUEBA Rep B');
+    await pg.evaluate((i) => mvIr(i), iA); await T(200);
+    const b0 = await pg.evaluate(() => ({ dis: document.querySelector('.mv-paso .mv-dar').disabled, falta: (document.querySelector('.mv-falta-box') || {}).innerText || '', ir: [].map.call(document.querySelectorAll('.mv-falta-box button'), (b) => b.textContent) }));
+    chk('B: sin nada tildado, «Le di la bolsa» está deshabilitado', b0.dis === true, b0);
+    if (process.env.OUT) { await pg.evaluate(() => { const b = document.querySelector('.mv-falta-box'); if (b) b.scrollIntoView({ block: 'start' }); }); await pg.screenshot({ path: require('path').join(process.env.OUT, 'abc_' + ancho + '_bolsa_falta.png') }); await pg.evaluate(() => window.scrollTo(0, 0)); }
+    chk('B: dice qué falta y de qué paso (Pizza del freezer de Tadeo, Tarta de PRUEBA Proveedor)', /Pizza Margarita: sacar del freezer de Tadeo · paso \d/.test(b0.falta) && /Tarta Jamón y Queso: retirar de PRUEBA Proveedor · paso \d/.test(b0.falta), b0.falta);
+    const nTam = await pg.evaluate(() => { const b = document.querySelector('.mv-paso .mv-dar').getBoundingClientRect(); return Math.round(b.height); });
+    chk('B: el botón deshabilitado sigue grande (' + nTam + ' px)', nTam >= 44);
+    /* «Ir al paso» lleva al freezer; se tilda; vuelve a la bolsa. */
+    const iUst = ps.findIndex((p) => p.id === 'dep:ustariz'), iProv = ps.findIndex((p) => p.id === 'prov:PRUEBA Proveedor');
+    await pg.locator('.mv-falta-box button', { hasText: 'Ir al paso ' + (iUst + 1) }).click(); await T(300);
+    chk('B: «Ir al paso ' + (iUst + 1) + '» lleva al freezer de Tadeo', await pg.evaluate((i) => _mvPaso(_mv.d.dia, 99) === i, iUst));
+    await pg.evaluate(() => [].forEach.call(document.querySelectorAll('.mv-paso li.mv-f[role="checkbox"]'), (li) => { if (li.getAttribute('aria-checked') !== 'true' && /PRUEBA Rep A/.test(li.textContent)) li.click(); }));
+    await pg.evaluate((i) => mvIr(i), iA); await T(200);
+    const b1 = await pg.evaluate(() => ({ dis: document.querySelector('.mv-paso .mv-dar').disabled, falta: (document.querySelector('.mv-falta-box') || {}).innerText || '' }));
+    chk('B: con el freezer tildado, falta solo el proveedor', b1.dis && !/Pizza/.test(b1.falta) && /Tarta Jamón y Queso/.test(b1.falta), b1);
+    chk('B: tocar el botón deshabilitado no da la bolsa', await pg.evaluate(() => { const q = (window.syncQueue || []).length; document.querySelector('.mv-paso .mv-dar').click(); return (window.syncQueue || []).length === q; }));
+    await pg.evaluate((i) => mvIr(i), iProv); await T(200);
+    await pg.evaluate(() => [].forEach.call(document.querySelectorAll('.mv-paso li.mv-f[role="checkbox"]'), (li) => { if (li.getAttribute('aria-checked') !== 'true') li.click(); }));
+    await pg.evaluate((i) => mvIr(i), iA); await T(200);
+    const b2 = await pg.evaluate(() => ({ dis: document.querySelector('.mv-paso .mv-dar').disabled, falta: !!document.querySelector('.mv-falta-box') }));
+    chk('B: con todo en mano, «Le di la bolsa» se habilita y no hay «te falta»', !b2.dis && !b2.falta, b2);
+    /* Rep B: el lomo no tiene pieza (falta sin origen) → se avisa y pregunta; lo suyo del freezer de Tadeo, tildado. */
+    await pg.evaluate((i) => mvIr(i), iUst); await T(200);
+    await pg.evaluate(() => [].forEach.call(document.querySelectorAll('.mv-paso li.mv-f[role="checkbox"]'), (li) => { if (li.getAttribute('aria-checked') !== 'true') li.click(); }));
+    await pg.evaluate((i) => mvIr(i), iB); await T(200);
+    const b3 = await pg.evaluate(() => ({ dis: document.querySelector('.mv-paso .mv-dar').disabled, avisos: [].map.call(document.querySelectorAll('.mv-paso .mv-aviso'), (a) => a.innerText).join(' | ') }));
+    chk('B: Rep B (lo que sale de un paso, tildado) se puede dar, y avisa «Va sin» el lomo sin pieza', !b3.dis && /Va sin 1,200 kg Carne Lomo: avisale a PRUEBA/.test(b3.avisos), b3);
+    await pg.evaluate(() => { window.__confirms = []; window.__confirmResp = false; });
+    await pg.evaluate(() => document.querySelector('.mv-paso .mv-dar').click()); await T(300);
+    const cf = await pg.evaluate(() => window.__confirms.slice());
+    chk('B: dar la bolsa de Rep B pregunta «Va sin … ¿Le avisaste?» (y al decir que no, no la da)', cf.some((m) => /^Va sin 1,200 kg Carne Lomo\.[\s\S]*Le avisaste a PRUEBA/.test(m)), cf);
+    await pg.evaluate(() => { window.__confirmResp = true; });
+
+    /* ── C (cargada) ── */
+    if (iC >= 0) {
+    estado.cargada = true;
+    await pg.evaluate(() => mvPedir(true)); await T(800);
+    await pg.evaluate((i) => mvIr(i), iC); await T(200);
+    const c1 = await pg.evaluate((i) => ({ listo: _mvPasoListo(_mvPasos(_mv.d)[i], _mvTics(_mv.d.dia)), txt: document.querySelector('.mv-paso').innerText, s: document.querySelector('.mv-donde p').textContent }), iC);
+    chk('C: con la compra cargada el paso queda listo', c1.listo, c1);
+    chk('C: cargada, dice la compra y cada corte con sus piezas (Lomo 5 piezas, Entraña sin piezas todavía)', /Cargada: CC-PR1/.test(c1.txt) && /Carne Lomo\s*5 piezas cargadas/.test(c1.txt) && /Carne Entraña\s*sin piezas cargadas todavía/.test(c1.txt), c1.txt);
+    chk('C: cargada, «Pagás al retirar» con el total ($250.000)', /250\.000/.test(c1.txt), c1.txt);
+    chk('C: cargada, ya no dice cuándo se suele buscar', !/se suele buscar/.test(c1.s), c1.s);
+    }
+    chk('cero errores de consola', err.length === 0, err);
+    await ctx.close();
+  }
+  await br.close();
+  console.log('\n' + ok + ' ok · ' + mal + ' mal');
+  process.exit(mal ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(2); });

@@ -1553,6 +1553,15 @@ details.np-mas[open]{padding-bottom:6px}
 .mv-bar{flex:1;height:8px;border-radius:8px;background:var(--beige);overflow:hidden}
 .mv-bar i{display:block;height:100%;background:var(--green);border-radius:8px}
 .mv-aviso{background:#FFF3E0;color:#7a3e00;border-radius:12px;padding:10px 12px;margin:0 0 10px;font-size:14px;line-height:1.4}
+/* (3/12/2026, A y B del recorrido) */
+.mv-adel{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 0 10px;padding:8px 12px;border-radius:12px;background:var(--beige);font-size:15px;color:var(--brown)}
+.mv-adel-si{background:var(--white);border:1px solid var(--border)}
+.mv-adel span{flex:1 1 180px}
+.mv-lnk{min-height:44px;padding:0 10px;border:0;background:none;color:var(--orange);font:inherit;font-size:15px;font-weight:700;cursor:pointer}
+.mv-falta-box{margin:12px 0 4px}
+.mv-falta-box ul{margin:6px 0 8px;padding-left:18px}
+.mv-falta-box li{margin:2px 0}
+.mv-falta-box .mv-btn{margin:4px 6px 0 0}
 .mv-todos{background:var(--white);border:1px solid var(--border);border-radius:14px;margin:0 0 12px}
 .mv-todos>summary{min-height:48px;display:flex;align-items:center;padding:0 14px;font-size:15px;font-weight:700;color:var(--brown);cursor:pointer;list-style:none}
 .mv-todos>summary::-webkit-details-marker{display:none}
@@ -14154,7 +14163,15 @@ var _rutTabGen=0;
    bolsa (`entregarAVendedor`), pagar y recibir (Compras). Los tildes son del teléfono (`mv_tic_<día>`).
    Cada renglón tiene UN solo origen: el freezer o «lo retirás de <proveedor>». La copia del plan (`mv_plan_<día>`) guarda
    cómo se armó cada bolsa: dada la bolsa, la base ya no la cubre con la OC y sin la copia el paso final diría mal cuánto
-   dejás. */
+   dejás.
+   (3/12/2026, se llama RECORRIDO; flujos recorrido-negocio y recorrido-pantalla, decisiones de Tadeo 9:11 «sí a las tres»)
+     A) Fuera del día muestra el PRÓXIMO recorrido con su fecha y ningún texto dice «hoy». Lucas lo puede adelantar entero a
+        hoy («Salgo hoy con este recorrido», `mv_adel`): qué decide el día sigue abierto (pregunta 1 del flujo), así que el
+        adelanto vive en el teléfono y la base solo lo usa para no perder lo recibido ese día (`desde`, 1012).
+     B) «Le di la bolsa» lo decide el contenido: se habilita cuando todo lo que sale de un paso del recorrido (freezer o
+        proveedor) está tildado. Lo que no tiene de dónde salir se avisa y va con confirmación (N07: Lucas le avisa al
+        representante).
+     C) La carne es un paso de proveedor más (`d.carne`, 1012), con su día propio: no es una OC, se carga en Recibir › Carne. */
 var MV_PROV_ORDEN = ['Sevuchitas', 'Le Unike', 'Bernardo Pisano', 'Claudia Polito'];
 var _mv = { d: null, pidiendo: false, err: '', t: 0 };
 function _mvLS(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
@@ -14180,6 +14197,8 @@ function mvPedir(forzar) {
   if (typeof _baseRpc !== 'function') { _mv.err = 'Esta pantalla necesita el ERP completo'; if (rutCurrentTab === 'viernes') mvRender(); return Promise.resolve(false); }
   _mv.pidiendo = true;
   var p = {}; try { if (localStorage.getItem('mv_solo_prueba') === '1') p.solo_prueba = true; if (window.__mvDia) p.dia = window.__mvDia; } catch (e) {}
+  /* (1012) Adelantado: lo recibido desde el día en que salió sigue siendo de este recorrido. */
+  var adel = _mvAdelanto(); if (adel && adel.dia >= _mvHoyIso()) p.desde = adel.hoy;
   /* El catálogo de Compras: lo de proveedor se nombra y se ordena como en Compras › Recibir (familia, nombre del proveedor,
      orden de su tarjeta). Si no llega, quedan los nombres del ERP. */
   var pCat = _mv.cat ? Promise.resolve(_mv.cat) : _baseRpc('catalogo_pantalla', {}).then(function (c) { _mv.cat = (c && c.productos) ? c : null; return _mv.cat; }, function () { return null; });
@@ -14228,6 +14247,8 @@ function _mvMezclar(d) {
   });
   _mvLSset(kc, c);
   try { for (var i = localStorage.length - 1; i >= 0; i--) { var k = localStorage.key(i); if (k && /^mv_(plan|tic|paso)_/.test(k) && k.slice(-10) !== d.dia) localStorage.removeItem(k); } } catch (e) {}
+  /* El adelanto de un recorrido que ya pasó no vale más. */
+  var a = _mvAdelanto(); if (a && a.dia !== d.dia && a.dia < _mvHoyIso()) try { localStorage.removeItem('mv_adel'); } catch (e) {}
   return d;
 }
 function _mvYo() { return { u: _mvNorm((typeof SESSION !== 'undefined' && SESSION && SESSION.usuario) || ''), n: _mvNorm((typeof SESSION !== 'undefined' && SESSION && SESSION.nombre) || '') }; }
@@ -14288,8 +14309,12 @@ function _mvPasos(d) {
     var nm = _mvDepNom(d, dep), filas = Object.keys(deps[dep] || {}).map(function (k) { return deps[dep][k]; });
     filas.sort(function (a, b) { return a.para.localeCompare(b.para) || a.nom.localeCompare(b.nom); });
     pasos.push({ id: 'dep:' + dep, tipo: 'dep', dep: dep, t: nm.t, s: nm.s, filas: filas,
-      vacio: 'Hoy no sacás nada de acá para las bolsas.' });
+      vacio: (_mvEsElDia(d) ? 'Hoy no sacás' : 'En este recorrido no sacás') + ' nada de acá para las bolsas.' });
   });
+  /* (C) La carne: si se busca antes del día del recorrido, va primero; si es el mismo día, con los proveedores. */
+  var carnes = _mvCarnePasos(d, red, paraDe);
+  carnes.filter(function (c) { return c.antes; }).reverse().forEach(function (c) { pasos.unshift(c); });
+  carnes.filter(function (c) { return !c.antes; }).forEach(function (c) { pasos.push(c); });
   /* 3. Los proveedores, en el orden en que los recorrés. */
   var provs = (d.provs || []).slice().sort(function (a, b) {
     var ia = MV_PROV_ORDEN.indexOf(a.prov), ib = MV_PROV_ORDEN.indexOf(b.prov);
@@ -14315,17 +14340,26 @@ function _mvPasos(d) {
     pasos.push({ id: 'prov:' + v.prov, tipo: 'prov', prov: v.prov, t: 'Retirás de ' + v.prov, s: 'Proveedor', filas: filas, total: v.total, pend: pend,
       todoRec: rec > 0 && rec === (v.lineas || []).length });
   });
-  /* 4. Las bolsas, una por representante. */
+  /* 4. Las bolsas, una por representante. (B) Cada renglón sabe de qué renglón de qué paso sale (`src`): la bolsa se
+     puede dar cuando todos esos están tildados. Lo que no sale de ningún paso del recorrido (`sin`: sin origen, o una OC
+     que no se retira en este recorrido) no está en mano: se avisa. */
+  var filaProv = {};
+  pasos.forEach(function (ps) { if (ps.tipo === 'prov') ps.filas.forEach(function (f) { filaProv[f.id] = ps.id; }); });
   var porRep = {};
   red.forEach(function (p) { (porRep[p.quien || '?'] = porRep[p.quien || '?'] || []).push(p); });
   Object.keys(porRep).sort().forEach(function (rep) {
     var ps = porRep[rep], ag = {};
     ps.forEach(function (p) {
       (p.items || []).forEach(function (it) {
-        var f = ag[it.a] = ag[it.a] || { id: 'b|' + rep + '|' + it.a, a: it.a, nom: it.nom, q: 0, kg: !!it.pieza, de: {}, pz: [], falta: 0 };
+        var f = ag[it.a] = ag[it.a] || { id: 'b|' + rep + '|' + it.a, a: it.a, nom: it.nom, q: 0, kg: !!it.pieza, de: {}, pz: [], falta: 0, src: [], sin: [] };
         f.q += Number(it.q) || 0; f.falta += Number(it.falta) || 0;
-        Object.keys(it.deps || {}).forEach(function (dep) { var q = Number(it.deps[dep]) || 0; if (q > 0) { var lb = _mvDepCorto(d, dep); f.de[lb] = (f.de[lb] || 0) + q; } });
-        (it.provs || []).forEach(function (x) { var q = Number(x.q) || 0; if (q > 0) f.de[x.prov] = (f.de[x.prov] || 0) + q; });
+        Object.keys(it.deps || {}).forEach(function (dep) { var q = Number(it.deps[dep]) || 0; if (q > 0) { var lb = _mvDepCorto(d, dep); f.de[lb] = (f.de[lb] || 0) + q;
+          f.src.push({ pid: 'dep:' + dep, fid: dep + '|' + it.a + '|' + paraDe(p), q: q, que: 'sacar del ' + lb }); } });
+        (it.provs || []).forEach(function (x) { var q = Number(x.q) || 0; if (q > 0) { f.de[x.prov] = (f.de[x.prov] || 0) + q;
+          var fid = x.prov + '|' + it.a;
+          if (filaProv[fid]) f.src.push({ pid: filaProv[fid], fid: fid, q: q, que: 'retirar de ' + x.prov, pend: x.est === 'Pendiente' });
+          else f.sin.push({ q: q, que: 'la ' + (x.oc || 'OC') + ' de ' + x.prov + ' no se retira en este recorrido' }); } });
+        if ((Number(it.falta) || 0) > 0) f.sin.push({ q: Number(it.falta), que: 'no tiene de dónde salir' });
         (p.pz || []).forEach(function (z) { if (z.a === it.a) f.pz.push(z); });
       });
     });
@@ -14359,6 +14393,58 @@ function _mvPasos(d) {
   pasos.push(fin);
   return pasos;
 }
+/* (C, 1012) Un paso por proveedor de carne: el que tiene una compra cargada en la semana del recorrido y, si no, el
+   habitual (las últimas 5 semanas). Su día: el de la compra; sin compra, el día en que se suele buscar. Lo comprado por
+   corte con las piezas ya cargadas; antes de cargarla, la carne de las bolsas que todavía no tiene pieza. */
+var MV_DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+function _mvIsoMas(iso, n) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso); var x = new Date(+m[1], +m[2] - 1, +m[3] + n); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); }
+function _mvDow(iso) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso); return new Date(+m[1], +m[2] - 1, +m[3]).getDay(); }
+function _mvCarnePasos(d, red, paraDe) {
+  var C = d.carne; if (!C || !Array.isArray(C.compras)) return [];
+  var porProv = {}, orden = [];
+  C.compras.forEach(function (c) { if (!c || !c.prov) return; if (!porProv[c.prov]) { porProv[c.prov] = []; orden.push(c.prov); } porProv[c.prov].push(c); });
+  var hab = (C.habitual || [])[0];
+  if (!orden.length && hab && hab.prov) orden.push(hab.prov);
+  /* La carne de las bolsas sin pieza: la que hay que traer. */
+  var faltan = [];
+  red.forEach(function (p) { (p.items || []).forEach(function (it) { if (it.pieza && (Number(it.falta) || 0) > 0) faltan.push({ para: paraDe(p), nom: it.nom, kg: Number(it.falta) }); }); });
+  return orden.map(function (prov, j) {
+    var cs = porProv[prov] || [], h = (C.habitual || []).filter(function (x) { return x.prov === prov; })[0];
+    var dia = cs.length ? cs[cs.length - 1].fecha : '';
+    var dow = h && h.dow != null ? Number(h.dow) : null;
+    /* Sin compra: el último día de la semana del recorrido en que se suele buscar (el más repetido). */
+    if (!dia && dow != null) for (var k = 0; k < 7; k++) { var x = _mvIsoMas(d.dia, -k); if (_mvDow(x) === dow) { dia = x; break; } }
+    /* (A) Adelantado «entero a hoy»: la carne que todavía no se compró también es de hoy. */
+    if (!cs.length && _mvEsElDia(d) && (!dia || dia > _mvHoyIso())) dia = _mvHoyIso();
+    var filas = [], total = 0, conTotal = false;
+    cs.forEach(function (c) {
+      if (c.total != null) { total += Number(c.total) || 0; conTotal = true; }
+      (c.lineas || []).forEach(function (l) {
+        var pz = (c.piezas || {})[l.a] || {};
+        filas.push({ id: 'carne|' + c.id + '|' + l.a, a: l.a, nom: l.corte || l.a, q: Number(l.kg) || 0, kg: true, auto: true, pzN: Number(pz.n) || 0, pzKg: Number(pz.kg) || 0 });
+      });
+    });
+    var hoy = dia && dia === _mvHoyIso();
+    return { id: 'carne:' + prov, tipo: 'carne', prov: prov, t: 'Retirás de ' + prov, dia: dia, antes: !!dia && dia < d.dia,
+      s: 'Carne' + (dia ? ' · ' + (hoy ? 'hoy, ' + _mvDiaTxt(dia).toLowerCase() : _mvDiaTxt(dia)) : '') + (!cs.length && dow != null ? ' (se suele buscar el ' + MV_DIAS[dow] + ')' : ''),
+      compras: cs, filas: filas, faltan: j === 0 ? faltan : [], total: conTotal ? total : null, cargada: cs.length > 0 };
+  });
+}
+/* (B) Lo que le falta a una bolsa para darla: `sacar` = renglones de un paso del recorrido sin tildar (bloquean); `sin` =
+   lo que no tiene de dónde salir en el recorrido (se avisa y va con confirmación). */
+function _mvBolsaFalta(ps, P, tics) {
+  var por = {}; ps.forEach(function (x) { por[x.id] = x; });
+  var sacar = [], sin = [];
+  P.filas.forEach(function (f) {
+    (f.src || []).forEach(function (s) {
+      var st = por[s.pid], fi = st && st.filas.filter(function (x) { return x.id === s.fid; })[0];
+      if (st && fi && _mvHecha(st, fi, tics)) return;
+      sacar.push({ nom: f.nom, q: s.q, kg: f.kg, que: s.que, pend: !!s.pend, paso: ps.indexOf(st) });
+    });
+    (f.sin || []).forEach(function (s) { sin.push({ nom: f.nom, q: s.q, kg: f.kg, que: s.que }); });
+  });
+  return { sacar: sacar, sin: sin };
+}
 function _mvTics(dia) { return _mvLS('mv_tic_' + dia) || {}; }
 function _mvPaso(dia, n) { var x = _mvLS('mv_paso_' + dia); return typeof x === 'number' ? Math.max(0, Math.min(n - 1, x)) : 0; }
 function _mvHecha(ps, f, tics) { return !!(f.auto || tics[ps.id + '||' + f.id]); }
@@ -14366,6 +14452,7 @@ function _mvPasoListo(ps, tics) {
   if (ps.tipo === 'bolsa') return ps.dada;
   if (ps.tipo === 'fin') return ps.provs.every(function (v) { return v.rec; });
   if (ps.tipo === 'equipo') return ps.peds.every(function (p) { return p.ent; });
+  if (ps.tipo === 'carne') return ps.cargada || !!tics[ps.id + '||listo'];
   if (!ps.filas.length) return true;   /* un freezer sin nada que sacar no queda pendiente (27/11: el contador decía 8 con el paso 1 vacío) */
   return ps.filas.every(function (f) { return _mvHecha(ps, f, tics); });
 }
@@ -14376,23 +14463,37 @@ function _mvPasoListo(ps, tics) {
    ofrecerse en la barra. `mv_siempre` (las pruebas) o `mv_solo_prueba` la dejan siempre. */
 function _mvHoyIso() { return new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' }); }
 function _mvHoyEsViernes() { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(_mvHoyIso()); return !!m && new Date(+m[1], +m[2] - 1, +m[3]).getDay() === 5; }
+/* (A, 3/12/2026) El adelanto: {dia: el día del recorrido, hoy: el día en que Lucas sale}. */
+function _mvAdelanto() { var a = _mvLS('mv_adel'); return a && typeof a.dia === 'string' && typeof a.hoy === 'string' ? a : null; }
+/* ¿Hoy es el día de este recorrido? Su día, o el día en que se adelantó (hasta que llega su día). */
+function _mvEsElDia(d) {
+  if (!d || !d.dia) return false;
+  var h = _mvHoyIso(), a = _mvAdelanto();
+  return d.dia === h || !!(a && a.dia === d.dia && a.hoy <= h && h <= a.dia);
+}
+function _mvEsHoyPropio(d) { return !!d && d.dia === _mvHoyIso(); }
+function mvAdelantar(si) {
+  var d = _mv.d; if (!d) return;
+  if (si) _mvLSset('mv_adel', { dia: d.dia, hoy: _mvHoyIso() }); else { try { localStorage.removeItem('mv_adel'); } catch (e) {} }
+  mvRender(); _mvContar(); mvPedir(true);
+}
 function _mvTerminado(d) {
-  if (!d || !d.ok || d.dia !== _mvHoyIso()) return false;
+  if (!d || !d.ok || !_mvEsElDia(d)) return false;
   var ps = _mvPasos(d);
   return ps.filter(function (p) { return p.tipo === 'prov'; }).every(function (p) { return p.todoRec; })
       && ps.filter(function (p) { return p.tipo === 'bolsa'; }).every(function (p) { return p.dada; });
 }
 function _mvTabVer() {
   try { if (localStorage.getItem('mv_siempre') === '1' || localStorage.getItem('mv_solo_prueba') === '1' || window.__mvDia) return true; } catch (e) {}
-  if (!_mvHoyEsViernes()) return false;
+  /* (3/12/2026, Tadeo 8:24) Ya no solo el viernes: «no encasillarnos en el viernes, Lucas adelanta» (hoy jueves busca la carne). */
   try { return !_mvTerminado(_mv.d); } catch (e) { return true; }
 }
 function _mvTabPintar() {
   var t = document.querySelector('.tab[data-tab="viernes"]'); if (!t) return;
   var ver = _mvTabVer();
   t.style.display = (ver || rutCurrentTab === 'viernes') ? '' : 'none';
-  /* El viernes, la primera vez: se pide el recorrido para saber si ya está terminado (la vista es liviana, 1 por minuto). */
-  if (ver && _mvHoyEsViernes() && !_mv.d && !_mv.pidiendo && !_mv.err) { try { mvPedir(false); } catch (e) {} }
+  /* La primera vez (cualquier día): se pide el recorrido para saber si ya está terminado (la vista es liviana, 1 por minuto). */
+  if (ver && !_mv.d && !_mv.pidiendo && !_mv.err) { try { mvPedir(false); } catch (e) {} }
 }
 function _mvContar() {
   try { _mvTabPintar(); } catch (eT) {}
@@ -14400,7 +14501,8 @@ function _mvContar() {
     var el = document.getElementById('tabViernesCount'); if (!el || !_mv.d) return;
     var ps = _mvPasos(_mv.d), tics = _mvTics(_mv.d.dia);
     var falta = ps.filter(function (p) { return !_mvPasoListo(p, tics); }).length;
-    el.textContent = (_mv.d.pedidos || []).some(function (p) { return p.red; }) ? (falta || '') : '';
+    /* (A) El número de pasos pendientes, solo el día del recorrido (o adelantado): el resto de la semana no apura. */
+    el.textContent = _mvEsElDia(_mv.d) && (_mv.d.pedidos || []).some(function (p) { return p.red; }) ? (falta || '') : '';
   } catch (e) {}
 }
 function mvRender() {
@@ -14411,13 +14513,22 @@ function mvRender() {
     return;
   }
   var d = _mv.d, ps = _mvPasos(d), tics = _mvTics(d.dia), i = _mvPaso(d.dia, ps.length), P = ps[i];
-  if (!(d.pedidos || []).some(function (p) { return p.red; }) && !(d.provs || []).length) {
+  if (!(d.pedidos || []).some(function (p) { return p.red; }) && !(d.provs || []).length && !((d.carne && d.carne.compras) || []).length) {
     box.innerHTML = '<div class="mv-cargando"><b>' + _mvE(_mvDiaTxt(d.dia)) + '</b><br>No hay bolsas de representantes ni retiros para ese día.</div>';
     return;
   }
   var hechos = ps.filter(function (p) { return _mvPasoListo(p, tics); }).length;
-  var h = '<div class="mv-top"><div class="mv-dia">' + _mvE(_mvDiaTxt(d.dia)) + ' · tu recorrido</div>'
+  /* (A) Su día: «Hoy, …». Adelantado: hoy, con el recorrido de su día. Si no: el próximo, con su fecha, y Lucas lo puede
+     adelantar entero a hoy. */
+  var hoyIso = _mvHoyIso(), elDia = _mvEsElDia(d), adel = elDia && d.dia !== hoyIso;
+  var titulo = d.dia === hoyIso ? 'Hoy, ' + _mvDiaTxt(d.dia).toLowerCase() + ' · tu recorrido'
+    : adel ? 'Hoy, ' + _mvDiaTxt(hoyIso).toLowerCase() + ' · el recorrido del ' + _mvDiaTxt(d.dia).toLowerCase() + ', adelantado'
+    : 'Próximo recorrido · ' + _mvDiaTxt(d.dia);
+  var h = '<div class="mv-top"><div class="mv-dia">' + _mvE(titulo) + '</div>'
     + '<div class="mv-prog"><div class="mv-bar"><i style="width:' + Math.round(100 * hechos / ps.length) + '%"></i></div><span>Paso ' + (i + 1) + ' de ' + ps.length + '</span></div></div>';
+  if (adel) h += '<div class="mv-adel"><span>Lo adelantaste a hoy.</span><button type="button" class="mv-lnk" onclick="mvAdelantar(false)">Deshacer</button></div>';
+  else if (!elDia && d.dia > hoyIso) h += '<div class="mv-adel mv-adel-si"><span>Hoy es ' + _mvE(_mvDiaTxt(hoyIso).toLowerCase()) + '. ¿Salís hoy con este recorrido?</span>'
+    + '<button type="button" class="mv-btn mv-sec" onclick="mvAdelantar(true)">Salgo hoy</button></div>';
   if (_mv.err) h += '<div class="mv-aviso">No pude actualizar (' + _mvE(_mv.err) + '): ves lo de ' + _mvE(typeof _hace === 'function' ? _hace(_mv.t) : 'antes') + '.</div>';
   /* Todo el recorrido, plegado: tocar un paso lleva a ese paso. */
   h += '<details class="mv-todos"><summary>Ver todo el recorrido</summary><ol>' + ps.map(function (p, j) {
@@ -14449,7 +14560,7 @@ function _mvPzHTML(pz) {
   return '<span class="mv-pz">' + pz.map(function (z) { return '<span class="mv-pzi"><b>' + _mvE(z.id) + '</b> ' + _mvE(String(z.corte || '').replace(/^Carne\s+/i, '')) + ' · ' + _mvQ(z.kg, true) + '</span>'; }).join('') + '</span>';
 }
 function _mvPasoHTML(d, P, i, tics) {
-  var tipo = { dep: 'Freezer', prov: 'Proveedor', bolsa: 'Representante', equipo: 'Entregas', fin: 'Último paso' }[P.tipo] || '';
+  var tipo = { dep: 'Freezer', prov: 'Proveedor', carne: 'Proveedor de carne', bolsa: 'Representante', equipo: 'Entregas', fin: 'Último paso' }[P.tipo] || '';
   var h = '<div class="mv-donde"><small>Paso ' + (i + 1) + ' · ' + _mvE(tipo) + '</small><h2>' + _mvE(P.t) + '</h2>' + (P.s ? '<p>' + _mvE(P.s) + '</p>' : '') + '</div>';
   if (P.tipo === 'dep') {
     if (!P.filas.length) return h + '<div class="mv-vacio">' + _mvE(P.vacio) + '</div>';
@@ -14474,20 +14585,51 @@ function _mvPasoHTML(d, P, i, tics) {
     }); h += '</ul>'; });
     return h;
   }
+  if (P.tipo === 'carne') {
+    var pJs = _mvE(P.prov).replace(/'/g, "\\'");
+    h += '<div class="mv-pagar"><span>Pagás al retirar' + (P.total ? ' · ' + _mvE(typeof formatMoney === 'function' ? formatMoney(P.total) : '$' + P.total) + ', con lo que se cargó' : '') + '</span><button type="button" class="mv-btn mv-sec" onclick="mvPagar(\'' + pJs + '\')">Pagar al retirar</button></div>';
+    if (P.faltan.length) {
+      h += '<div class="mv-sub">Para las bolsas, todavía sin pieza:</div><ul class="mv-filas">';
+      P.faltan.forEach(function (x) { h += '<li class="mv-f mv-fb"><span class="mv-q">' + _mvQ(x.kg, true) + '</span><span class="mv-n"><b>' + _mvE(x.nom) + '</b><small>para ' + _mvE(x.para) + '</small></span></li>'; });
+      h += '</ul>';
+    }
+    if (!P.cargada) {
+      h += '<div class="mv-sub">La carne no es una orden de compra: cuando la retires, cargala pieza por pieza en Recibir › Carne. Con la compra cargada, este paso queda listo.</div>';
+    } else {
+      h += '<div class="mv-sub">Cargada: ' + P.compras.map(function (c) { return _mvE(c.id) + ' del ' + _mvE(_mvDiaTxt(c.fecha).toLowerCase()); }).join(' · ') + '.</div><ul class="mv-filas">';
+      P.filas.forEach(function (f) {
+        h += '<li class="mv-f mv-fb hecha"><span class="mv-q">' + _mvQ(f.q, true) + '</span><span class="mv-n"><b>' + _mvE(f.nom) + '</b><small>'
+          + (f.pzN ? f.pzN + (f.pzN === 1 ? ' pieza cargada' : ' piezas cargadas') + ' · ' + _mvQ(f.pzKg, true) : 'sin piezas cargadas todavía') + '</small></span></li>';
+      });
+      h += '</ul>';
+    }
+    return h + '<button type="button" class="mv-btn mv-sig mv-full" onclick="mvCargarCarne()">' + (P.cargada ? 'Ver la carne en Recibir' : 'Cargar la carne') + '</button>';
+  }
   if (P.tipo === 'bolsa') {
     /* (879) Lo que el representante ya marcó entregado sin tener la bolsa: va igual, y se avisa. */
     var yaEnt = P.peds.filter(function (p) { return p.ent && !p.dada; });
     if (yaEnt.length) h += '<div class="mv-aviso">' + _mvE(_mvPrimer(P.rep)) + ' ya ' + (yaEnt.length === 1 ? 'lo marcó entregado' : 'los marcó entregados') + ' sin tener la bolsa: '
       + yaEnt.map(function (p) { return _mvE(p.c) + ' (#' + _mvE(p.n) + ')'; }).join(' · ') + '. Va igual en la bolsa.</div>';
+    /* (B) Qué falta tener en mano: lo que sale de un paso y no se tildó, con el botón para ir a ese paso. */
+    var F = P.dada ? { sacar: [], sin: [] } : _mvBolsaFalta(_mvPasos(d), P, tics);
+    if (F.sacar.length) {
+      var pasosF = {}; F.sacar.forEach(function (x) { if (x.paso >= 0) pasosF[x.paso] = 1; });
+      h += '<div class="mv-aviso mv-falta-box"><b>Para darla te falta:</b><ul>' + F.sacar.map(function (x) {
+        return '<li>' + _mvQ(x.q, x.kg) + ' ' + _mvE(x.nom) + ': ' + _mvE(x.que) + (x.pend ? ' (todavía no se le pidió)' : '') + (x.paso >= 0 ? ' · paso ' + (x.paso + 1) : '') + '</li>';
+      }).join('') + '</ul>' + Object.keys(pasosF).slice(0, 3).map(function (j) { return '<button type="button" class="mv-btn mv-sec" onclick="mvIr(' + j + ')">Ir al paso ' + (+j + 1) + '</button>'; }).join(' ') + '</div>';
+    }
     h += '<div class="mv-sub">La bolsa completa: todo esto va junto. ' + P.peds.map(function (p) { return _mvE(p.c); }).join(' · ') + '</div><ul class="mv-filas mv-bolsa">';
     P.filas.forEach(function (f) {
       var de = Object.keys(f.de).map(function (o) { return '<span class="mv-de">' + _mvQ(f.de[o], f.kg) + ' de ' + _mvE(o) + '</span>'; }).join('');
+      var sinF = (f.sin || []).filter(function (s) { return s.que !== 'no tiene de dónde salir'; });
       h += '<li class="mv-f mv-fb">' + _mvQHTML(f) + '<span class="mv-n"><b>' + _mvE(f.nom) + '</b>' + (f.kg && f.pz.length ? '' : de) + _mvPzHTML(f.pz)
-        + (f.falta > 0 ? '<span class="mv-falta">Falta ' + _mvQ(f.falta, f.kg) + ': no tiene de dónde salir</span>' : '') + '</span></li>';
+        + (f.falta > 0 ? '<span class="mv-falta">Falta ' + _mvQ(f.falta, f.kg) + ': no tiene de dónde salir</span>' : '')
+        + sinF.map(function (s) { return '<span class="mv-falta">Falta ' + _mvQ(s.q, f.kg) + ': ' + _mvE(s.que) + '</span>'; }).join('') + '</span></li>';
     });
     h += '</ul>';
     if (P.dada) return h + '<div class="mv-listo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg> Ya le diste la bolsa a ' + _mvE(_mvPrimer(P.rep)) + '</div>';
-    return h + '<button type="button" class="mv-btn mv-dar" onclick="mvDarBolsa(\'' + _mvE(P.rep).replace(/'/g, "\\'") + '\')">Le di la bolsa a ' + _mvE(_mvPrimer(P.rep)) + '</button>';
+    if (F.sin.length && !F.sacar.length) h += '<div class="mv-aviso">Va sin ' + F.sin.map(function (x) { return _mvQ(x.q, x.kg) + ' ' + _mvE(x.nom); }).join(', ') + ': avisale a ' + _mvE(_mvPrimer(P.rep)) + ' antes de dársela.</div>';
+    return h + '<button type="button" class="mv-btn mv-dar"' + (F.sacar.length ? ' disabled' : '') + ' onclick="mvDarBolsa(\'' + _mvE(P.rep).replace(/'/g, "\\'") + '\')">Le di la bolsa a ' + _mvE(_mvPrimer(P.rep)) + '</button>';
   }
   if (P.tipo === 'equipo') {
     h += '<ul class="mv-filas">';
@@ -14499,7 +14641,7 @@ function _mvPasoHTML(d, P, i, tics) {
   }
   /* El último paso. */
   h += '<div class="mv-sub">Dejá en el freezer lo que trajiste para stock y recibilo: es lo mismo que Compras › Recibir, con las cantidades ya puestas. Corregí solo si contaste distinto.</div>'
-    + '<div class="mv-aviso">Lo que se fue hoy en las bolsas aparece en Recibir como «salió del auto». Tildalo si salió de lo que vino en el auto (si «Había» daba negativo, ya viene tildado): «Llega» pasa a ser lo que quedó en el auto y el «Total» es lo que dejás en el freezer.</div>';
+    + '<div class="mv-aviso">Lo que se fue en las bolsas aparece en Recibir como «salió del auto». Tildalo si salió de lo que vino en el auto (si «Había» daba negativo, ya viene tildado): «Llega» pasa a ser lo que quedó en el auto y el «Total» es lo que dejás en el freezer.</div>';
   P.provs.forEach(function (v) {
     h += '<div class="mv-rec"><div class="mv-rec-h"><b>' + _mvE(v.prov) + '</b>' + (v.rec ? '<span class="mv-ok">Recibido</span>' : '') + '</div>';
     _mvPorFam(v.filas).forEach(function (g) { h += '<div class="mv-fam">' + _mvE(g.cat) + '</div><ul class="mv-filas">'; g.filas.forEach(function (f) {
@@ -14516,7 +14658,7 @@ function _mvPasoHTML(d, P, i, tics) {
       + '<button type="button" class="mv-btn mv-sig mv-full" onclick="mvRecibir(\'' + vJs + '\')">Recibir de ' + _mvE(v.prov) + '</button>') + '</div>';
   });
   if (P.quedan.length) {
-    h += '<div class="mv-rec mv-quedan"><div class="mv-rec-h"><b>Quedan en Ustariz para entregar hoy</b></div><div class="mv-sub">No los toques ni los mezcles con el stock: los entrega el reparto de ' + (P.quedan.some(function (p) { return p.h === 'Pilar'; }) ? 'Home y Pilar' : 'Home') + '.</div><ul class="mv-filas">';
+    h += '<div class="mv-rec mv-quedan"><div class="mv-rec-h"><b>Quedan en Ustariz para entregar ' + (_mvEsHoyPropio(_mv.d) ? 'hoy' : 'el ' + _mvE(_mvDiaTxt(_mv.d && _mv.d.dia).toLowerCase())) + '</b></div><div class="mv-sub">No los toques ni los mezcles con el stock: los entrega el reparto de ' + (P.quedan.some(function (p) { return p.h === 'Pilar'; }) ? 'Home y Pilar' : 'Home') + '.</div><ul class="mv-filas">';
     P.quedan.forEach(function (p) {
       h += '<li class="mv-f mv-fb"><span class="mv-n"><b>' + _mvE(p.h + ' #' + p.n + ' · ' + p.c) + '</b>' + (p.items || []).map(function (it) { return '<span class="mv-de">' + _mvQ(it.q, it.pieza) + ' ' + _mvE(it.nom) + '</span>'; }).join('') + '</span></li>';
     });
@@ -14525,7 +14667,7 @@ function _mvPasoHTML(d, P, i, tics) {
   var sinEnt = P.mios.filter(function (p) { return !p.ent; });
   if (sinEnt.length) h += '<div class="mv-aviso">Si no entregaste ' + sinEnt.map(function (p) { return _mvE(p.h + ' #' + p.n); }).join(', ') + ', vuelve al freezer de Ustariz.</div>';
   var c = P.cuadre;
-  h += '<details class="mv-cuadre"><summary>El cuadre del día</summary><div>Salió de los freezers <b>' + _mvQ(c.salio) + '</b> + retiraste <b>' + _mvQ(c.retiro) + '</b> = fue en bolsas y entregas <b>' + _mvQ(c.bolsas) + '</b> + dejás en el freezer <b>' + _mvQ(c.dejas) + '</b>'
+  h += '<details class="mv-cuadre"><summary>El cuadre del recorrido</summary><div>Salió de los freezers <b>' + _mvQ(c.salio) + '</b> + retiraste <b>' + _mvQ(c.retiro) + '</b> = fue en bolsas y entregas <b>' + _mvQ(c.bolsas) + '</b> + dejás en el freezer <b>' + _mvQ(c.dejas) + '</b>'
     + (Math.abs(c.salio + c.retiro - c.bolsas - c.dejas) < 0.01 ? ' · cierra' : ' · <b>no cierra</b>: avisale a Tadeo') + '</div><small>Sin la carne, que va por pieza.</small></details>';
   return h;
 }
@@ -14535,6 +14677,10 @@ function mvSiguiente() {
   var falta = (P.tipo === 'dep' || P.tipo === 'prov') ? P.filas.filter(function (f) { return !_mvHecha(P, f, tics); }).length : 0;
   if (falta && !confirm('Te ' + (falta === 1 ? 'falta 1 renglón' : 'faltan ' + falta + ' renglones') + ' sin tildar en este paso.\n\n¿Seguís igual?')) return;
   if (P.tipo === 'bolsa' && !P.dada && !confirm('Todavía no le diste la bolsa a ' + _mvPrimer(P.rep) + '.\n\n¿Pasás al siguiente igual?')) return;
+  if (P.tipo === 'carne' && !_mvPasoListo(P, tics)) {
+    if (!confirm('Todavía no cargaste la carne de ' + P.prov + '.\n\n¿La cargás después y seguís?')) return;
+    tics[P.id + '||listo'] = 1; _mvLSset('mv_tic_' + d.dia, tics);
+  }
   if (!P.filas.length && (P.tipo === 'dep' || P.tipo === 'prov')) { tics[P.id + '||listo'] = 1; _mvLSset('mv_tic_' + d.dia, tics); }
   mvIr(i + 1); _mvContar();
 }
@@ -14549,12 +14695,14 @@ function mvDarBolsa(rep) {
   var d = _mv.d; if (!d) return; var ps = _mvPasos(d), tics = _mvTics(d.dia);
   var P = ps.filter(function (p) { return p.tipo === 'bolsa' && p.rep === rep; })[0]; if (!P || P.dada) return;
   if (!P.keys.length) { showToast('Esa bolsa ya se dio'); return; }
+  /* (B, 3/12/2026) La bolsa se da cuando lo que lleva está en mano: cada renglón de freezer o de proveedor del que sale,
+     tildado. Lo de proveedor ya está en la bolsa: la OC se recibe al llegar a lo de Tadeo (Compras lo reconoce como «salió
+     del auto»). Lo que no tiene de dónde salir va con confirmación: Lucas le avisa al representante (N07). */
+  var F = _mvBolsaFalta(ps, P, tics);
+  if (F.sacar.length) { showToast('Te falta: ' + F.sacar.map(function (x) { return _mvQ(x.q, x.kg) + ' ' + x.nom + ' (' + x.que + ')'; }).join(', ')); return; }
+  if (F.sin.length && !confirm('Va sin ' + F.sin.map(function (x) { return _mvQ(x.q, x.kg) + ' ' + x.nom; }).join(', ') + '.\n\n¿Le avisaste a ' + _mvPrimer(rep) + ' y se la das igual?')) return;
   var faltan = P.keys.filter(function (k) { return !findByKey(k); });
   if (faltan.length) { showToast('Actualizando los pedidos de la bolsa… tocá de nuevo en un momento'); try { refresh(true); } catch (e) {} return; }
-  /* Lo de proveedor ya está en la bolsa si tildaste su paso: la OC se recibe al llegar a lo de Tadeo (y Compras lo
-     reconoce como «salió del auto»). Si no lo tildaste, se pregunta. */
-  var sinTildar = P.provsDe.filter(function (pv) { var x = ps.filter(function (p) { return p.id === 'prov:' + pv; })[0]; return x && !_mvPasoListo(x, tics); });
-  if (sinTildar.length && !confirm('No tildaste lo de ' + sinTildar.join(' y ') + '.\n\n¿Está todo en la bolsa de ' + _mvPrimer(rep) + '?')) return;
   entregarAVendedor(P.keys.join(','), '', rep, undefined, true);
   setTimeout(function () { mvPedir(true); }, 2500);
 }
@@ -14591,6 +14739,11 @@ function mvPedirIr(prov) {
     };
     setTimeout(buscar, 300);
   });
+}
+/* (C) Compras › Recibir › Carne (`irRecibirCarne`, del panel). */
+function mvCargarCarne() {
+  if (typeof window.irRecibirCarne === 'function') { window.irRecibirCarne(); return; }
+  showToast('Abrí Compras › Recibir › Carne');
 }
 function mvRecibir(prov) {
   if (typeof window.go !== 'function') { showToast('Abrí Compras › Recibir'); return; }
