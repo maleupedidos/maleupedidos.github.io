@@ -66,7 +66,7 @@ async function textoPasos(pg) {
       movil ? { viewport: { width: ancho, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { viewport: { width: ancho, height: 900 } }));
     await ctx.addInitScript(`try{localStorage.setItem('mv_siempre','1');localStorage.setItem('maleu_panel_session',JSON.stringify({usuario:${JSON.stringify(USU)},rol:'admin',nombre:'Lucas Moresco',ts:Date.now()}));}catch(e){}
       window.__confirms=[]; window.__confirmResp=true; window.confirm=function(m){window.__confirms.push(String(m).slice(0,200));return window.__confirmResp;}; window.alert=function(m){window.__confirms.push('ALERT '+String(m).slice(0,160));};
-      try{ Object.defineProperty(window.navigator,'standalone',{get:function(){return true;}}); }catch(e){}` + sbses(process.env.SBSES, USU, ['mv_adelantar', 'mv_tildar']));
+      try{ Object.defineProperty(window.navigator,'standalone',{get:function(){return true;}}); }catch(e){}` + sbses(process.env.SBSES, USU, ['mv_adelantar', 'mv_tildar', 'stock_contar_directo', 'stock_traspaso_directo']));
     const hoy = iso(new Date());
     const estado = { cargada: false, pedidos: [], adel: null, adelantar: [], adelFalla: false, tics: {}, tildar: [], ticFalla: false };
     /* (1014) Los tildes viven en la base: `mv_tildar` se sirve acá. `ticFalla` simula que no hay señal. */
@@ -91,6 +91,28 @@ async function textoPasos(pg) {
       if (estado.adelFalla) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, err: 'falla simulada' }) });
       estado.adel = p.si ? { dia: p.dia, hoy, por: USU, porNom: 'Lucas Moresco' } : null;
       r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, adel: estado.adel }) });
+    });
+    /* (LL, 3/12) «Al llegar a lo de Tadeo»: el stock y el ideal (catalogo_pantalla), el conteo y el pase se sirven acá; la
+       prueba nunca escribe stock. `acomodar` = cuántas veces el primer conteo contesta «se está acomodando». */
+    const cat = { ok: true, productos: { 'PRUEBA Proveedor': [
+      { a: 'PMa', n: 'Pizza — Margarita', cat: 'Pizza', u: 'u', pd: { ustariz: 12, moresco: 1 }, pr: { ustariz: 1 }, idl: { ustariz: 15 } },
+      { a: 'TV', n: 'Tarta — Verdura', cat: 'Tarta', u: 'u', pd: { ustariz: 5 }, pr: {}, idl: {} },
+      { a: 'TJyQ', n: 'Tarta — Jamón y Queso', cat: 'Tarta', u: 'u', pd: { ustariz: 3 }, pr: {}, idl: { ustariz: 5 } },
+      { a: 'PPM', n: 'Pack Pizza — Muzzarella', cat: 'Pack Pizza', u: 'u', pd: { ustariz: 40, moresco: 4 }, pr: { ustariz: 2 }, idl: { ustariz: 30 } },
+      { a: 'EJyQ', n: 'Empanadas — Jamón y Queso', cat: 'Empanadas', u: 'u', pd: { ustariz: 20 }, pr: {}, idl: { ustariz: 15 } }],
+      'PRUEBA Carnes': [{ a: 'CLo', n: 'Carne — Lomo', cat: 'Carne', u: 'kg', pd: { ustariz: 9 }, pr: {}, idl: { ustariz: 1 } }] } };
+    estado.contar = []; estado.pases = []; estado.acomodar = 0;
+    await ctx.route(/\/rest\/v1\/rpc\/catalogo_pantalla/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(cat) }));
+    await ctx.route(/\/rest\/v1\/rpc\/stock_contar_directo/, (r) => {
+      let b = {}; try { b = JSON.parse(r.request().postData() || '{}'); } catch (e) {}
+      const p = (b && b.p) || {}; estado.contar.push(p);
+      if (p.abbr === 'PMa' && estado.acomodar > 0) { estado.acomodar--; return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, acomodando: true, error: 'PMa se esta acomodando' }) }); }
+      r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, directo: true, baseEscribio: true, abbr: p.abbr }) });
+    });
+    await ctx.route(/\/rest\/v1\/rpc\/stock_traspaso_directo/, (r) => {
+      let b = {}; try { b = JSON.parse(r.request().postData() || '{}'); } catch (e) {}
+      const p = (b && b.p) || {}; estado.pases.push(p);
+      r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, directo: true, baseEscribio: true, abbr: p.abbr }) });
     });
     /* APP=<archivo>: sirve ese app.html (la vuelta atrás: `git show main:app.html > app_viejo_tmp.html`). */
     if (process.env.APP) { const html = require('fs').readFileSync(process.env.APP, 'utf8'); await ctx.route(/\/app\.html(\?|$)/, (r) => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html })); }
@@ -261,6 +283,60 @@ async function textoPasos(pg) {
     if (iC >= 0) {
       const f2 = await pg.evaluate(() => { const ps = _mvPasos(_mv.d), H = _mvHoja(_mv.d, ps, _mvTics(_mv.d.dia)); return { T: H.T, t: document.querySelector('.mv-dia').textContent, carne: H.idx.some((j) => ps[j].tipo === 'carne' && ps[j].dia < H.T) }; });
       chk('F: hecha la carne, la hoja pasa al día del recorrido (' + f2.t + ')', f2.T === D.dia && /^Próximo recorrido · /.test(f2.t) && !f2.carne, f2);
+    }
+    /* ── LL: «Al llegar a lo de Tadeo» en tres paradas (3/12/2026, arreglo 3º del flujo recorrido-pantalla) ── */
+    if (!process.env.SIN_LL) {
+    const ids = await pg.evaluate(() => _mvPasos(_mv.d).map((p) => p.id));
+    const iCnt = ids.indexOf('llegar:contar'), iFin = ids.indexOf('fin'), iCasa = ids.indexOf('llegar:casa');
+    chk('LL: tres paradas al final, en orden: contar → recibir → casa', iCnt >= 0 && iFin === iCnt + 1 && iCasa === iFin + 1 && iCasa === ids.length - 1, ids);
+    await pg.evaluate((i) => mvIr(i), iCnt);
+    await pg.waitForFunction(() => document.querySelectorAll('.mv-paso .mv-num input').length > 0, null, { timeout: 15000 }).catch(() => {});
+    const c0 = await pg.evaluate(() => ({ txt: document.querySelector('.mv-paso').innerText, filas: [].map.call(document.querySelectorAll('.mv-paso .mv-num input'), (x) => x.getAttribute('data-a') + '=' + x.value), acc: document.querySelector('.mv-pie .mv-accion').textContent }));
+    chk('LL contar: «Contá lo que hay», 1 de 3, antes de bajar lo del auto', /Al llegar a lo de Tadeo · 1 de 3/i.test(c0.txt) && /Contá lo que hay/.test(c0.txt) && /antes de bajar lo del auto/.test(c0.txt), c0.txt.slice(0, 300));
+    chk('LL contar: lo que tocó el recorrido (Pizza y Tarta Verdura del depósito, Tarta JyQ del proveedor), sin la carne (' + c0.filas.join(' ') + ')', c0.filas.length === 3 && c0.filas.indexOf('PMa=10') >= 0 && c0.filas.indexOf('TV=4') >= 0 && c0.filas.indexOf('TJyQ=3') >= 0, c0.filas);
+    chk('LL contar: el ERP espera sin lo de la bolsa sin dar, y lo dice', /El ERP dice 10 \(sin 2 de las bolsas sin dar\)/.test(c0.txt) && /todavía no diste ya salió del depósito/.test(c0.txt), c0.txt);
+    chk('LL contar: la acción del pie es «Guardar el conteo»', c0.acc === 'Guardar el conteo', c0.acc);
+    /* Escribiendo, un repintado de atrás no le saca el teclado. */
+    await pg.locator('.mv-paso input[data-a="TV"]').fill('3');
+    const foco = await pg.evaluate(() => { const a = document.activeElement; mvRender(); return document.activeElement === a && a.getAttribute('data-a') === 'TV' && a.value === '3'; });
+    chk('LL contar: con un número a medio escribir, un repintado de atrás no le saca el campo', foco);
+    await pg.evaluate(() => document.activeElement.blur()); await T(500);
+    chk('LL contar: dice la diferencia («Contaste 1 de menos»)', /Contaste 1 de menos/.test(await pg.evaluate(() => document.querySelector('.mv-paso').innerText)));
+    estado.contar = []; estado.acomodar = 1;
+    await pg.locator('.mv-pie .mv-accion').click(); await T(300);
+    chk('LL contar: mientras viaja, «Guardando…» y apagado', await pg.evaluate(() => { const b = document.querySelector('.mv-pie .mv-accion'); return b.textContent === 'Guardando…' && b.disabled; }));
+    await pg.waitForFunction(() => /Conteo guardado/.test(document.querySelector('.mv-paso').innerText), null, { timeout: 20000 }).catch(() => {});
+    const cP = {}; estado.contar.forEach((p) => { (cP[p.abbr] = cP[p.abbr] || []).push(p); });
+    chk('LL contar: manda el conteo de Ustariz con lo de la bolsa sin dar sumado (PMa 12, TV 4, TJyQ 3)', ['PMa', 'TV', 'TJyQ'].every((a) => cP[a]) && cP.PMa.slice(-1)[0].cantidad === 12 && cP.TV.slice(-1)[0].cantidad === 4 && cP.TJyQ.slice(-1)[0].cantidad === 3 && estado.contar.every((p) => p.deposito === 'ustariz' && /\S/.test(p.clientOpId || '')), estado.contar);
+    chk('LL contar: «se está acomodando» se reintenta solo, con el mismo clientOpId', cP.PMa && cP.PMa.length === 2 && cP.PMa[0].clientOpId === cP.PMa[1].clientOpId, cP.PMa);
+    chk('LL contar: guardado, la parada queda lista', await pg.evaluate((i) => _mvPasoListo(_mvPasos(_mv.d)[i], _mvTics(_mv.d.dia)), iCnt));
+    /* Recibir: sin el párrafo «salió del auto». */
+    await pg.evaluate((i) => mvIr(i), iFin); await T(200);
+    const r0 = await pg.evaluate(() => document.querySelector('.mv-paso').innerText);
+    chk('LL recibir: 2 de 3, «Recibir de PRUEBA Proveedor» y sin el párrafo «salió del auto»', /Al llegar a lo de Tadeo · 2 de 3/i.test(r0) && /Recibir de PRUEBA Proveedor/.test(r0) && !/salió del auto/.test(r0), r0);
+    /* ¿Qué te llevás a tu casa? */
+    await pg.evaluate((i) => mvIr(i), iCasa);
+    await pg.waitForFunction(() => document.querySelectorAll('.mv-paso .mv-num input').length > 0, null, { timeout: 15000 }).catch(() => {});
+    const k0 = await pg.evaluate(() => ({ txt: document.querySelector('.mv-paso').innerText, filas: [].map.call(document.querySelectorAll('.mv-paso .mv-num input'), (x) => x.getAttribute('data-a') + '=' + x.value), acc: document.querySelector('.mv-pie .mv-accion').textContent }));
+    chk('LL casa: lo que pasa del ideal, ya sugerido (PPM 40−2−30 = 8, EJyQ 20−15 = 5); no la pizza bajo el ideal ni la carne (' + k0.filas.join(' ') + ')', k0.filas.length === 2 && k0.filas.indexOf('PPM=8') >= 0 && k0.filas.indexOf('EJyQ=5') >= 0, k0.filas);
+    chk('LL casa: avisa lo que falta recibir y lo que no tiene ideal', /Todavía no recibiste lo de PRUEBA Proveedor/.test(k0.txt) && /Sin ideal cargado, no sugiero nada de: [^.]*Verdura/.test(k0.txt), k0.txt);
+    chk('LL casa: el pie dice cuánto («Me llevo 13 unidades»)', k0.acc === 'Me llevo 13 unidades', k0.acc);
+    chk('LL casa: el cuadre está en la última parada', await pg.evaluate(() => !!document.querySelector('.mv-paso .mv-cuadre') && !!_mvPasos(_mv.d).slice(-1)[0].cuadre));
+    await pg.locator('.mv-paso .mv-fcnt:has(input[data-a="PPM"]) .mv-nb').first().click(); await T(200);
+    const k1 = await pg.evaluate(() => ({ v: document.querySelector('.mv-paso input[data-a="PPM"]').value, acc: document.querySelector('.mv-pie .mv-accion').textContent }));
+    chk('LL casa: «−» baja uno y el pie lo sigue (PPM 7, «Me llevo 12 unidades»)', k1.v === '7' && k1.acc === 'Me llevo 12 unidades', k1);
+    await pg.locator('.mv-paso input[data-a="EJyQ"]').fill('99');
+    chk('LL casa: no deja llevarse más de lo libre (EJyQ 99 → 20)', await pg.evaluate(() => document.querySelector('.mv-paso input[data-a="EJyQ"]').value === '20'));
+    await pg.locator('.mv-paso input[data-a="EJyQ"]').fill('5');
+    await pg.evaluate(() => document.activeElement.blur()); await T(400);
+    estado.pases = [];
+    await pg.locator('.mv-pie .mv-accion').click();
+    await pg.waitForFunction(() => /Listo: ya está en el Depósito Moresco/.test(document.querySelector('.mv-paso').innerText), null, { timeout: 20000 }).catch(() => {});
+    chk('LL casa: pregunta antes de pasar', await pg.evaluate(() => window.__confirms.some((m) => /Pasás 12 unidades del Depósito Ustariz al Depósito Moresco/.test(m))));
+    const pP = estado.pases.map((p) => p.abbr + ':' + p.cantidad + ':' + p.desde + '>' + p.hacia).sort();
+    chk('LL casa: traspaso real Ustariz → Moresco (EJyQ 5, PPM 7)', pP.join(' ') === 'EJyQ:5:ustariz>moresco PPM:7:ustariz>moresco' && estado.pases.every((p) => /\S/.test(p.clientOpId || '')), estado.pases);
+    chk('LL casa: guardado, la parada queda lista y lo dice', await pg.evaluate((i) => _mvPasoListo(_mvPasos(_mv.d)[i], _mvTics(_mv.d.dia)) && /Te llevaste 7 al Depósito Moresco/.test(document.querySelector('.mv-paso').innerText), iCasa));
+    if (process.env.OUT) await pg.screenshot({ path: require('path').join(process.env.OUT, 'abc_' + ancho + '_casa.png'), fullPage: true });
     }
     /* (3/12/2026, Tadeo) En lo visible de RECORRIDO no se dice «freezer»: se dice depósito. */
     const conFreezer = (await textoPasos(pg)).filter((t) => /freezer/i.test(t)).map((t) => { const i = t.search(/freezer/i); return '…' + t.slice(Math.max(0, i - 70), i + 40).replace(/\s+/g, ' ') + '…'; });

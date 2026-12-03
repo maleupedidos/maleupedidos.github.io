@@ -249,7 +249,20 @@ async function sesionRobot() {
           chk('paso ' + (i + 1) + ': esos pedidos van en la bolsa (' + yaEnt.join(',') + ')', yaEnt.every((r) => filas.split(',').map(Number).indexOf(Number(r)) >= 0 || filas.indexOf(String(r)) >= 0), { filas, yaEnt });
         }
       }
-      if (i === n - 1) {
+      /* (3/12/2026) «Al llegar a lo de Tadeo» son tres paradas: contá → recibí → ¿qué te llevás? Las que escriben (contar y
+         casa) se miran sin guardar (real: la guarda cortaría el envío): los números, el pie y lo que se mandaría. */
+      if (P.tipo === 'contar' || P.tipo === 'casa') {
+        await pg.waitForFunction(() => _mv.cat && !/Buscando/.test(document.querySelector('.mv-paso').innerText), null, { timeout: 30000 }).catch(() => {});
+        const L = await pg.evaluate((tipo) => { const P = _mvPasos(_mv.d).filter((p) => p.tipo === tipo)[0];
+          const F = tipo === 'contar' ? _mvCntFilas(_mv.d, P) : _mvCasaFilas(_mv.d, P);
+          return { n: F.length, inputs: document.querySelectorAll('.mv-paso .mv-num input').length, acc: document.querySelector('.mv-pie .mv-accion').textContent,
+            filas: F.map((f) => f.a + '=' + f.v).join(' '), txt: document.querySelector('.mv-paso').innerText.slice(0, 160).replace(/\s+/g, ' ') }; }, P.tipo);
+        console.log('         ' + P.tipo + ': ' + L.filas);
+        if (P.tipo === 'contar') chk('paso ' + (i + 1) + ': «Contá lo que hay», un número por producto que tocó el recorrido (' + L.n + ') y «Guardar el conteo»', (L.n === 0 || L.inputs === L.n) && (L.n === 0 || L.acc === 'Guardar el conteo'), L);
+        else chk('paso ' + (i + 1) + ': «¿Qué te llevás a tu casa?», con lo que pasa del ideal ya puesto (' + L.n + ') y la acción del pie (' + L.acc + ')', L.inputs <= L.n && /^(Me llevo \d+ unidad(es)?|No me llevo nada)$/.test(L.acc), L);
+        if (OUT) await pg.screenshot({ path: path.join(OUT, 'mi_viernes_' + MODO + '_' + ancho + '_' + P.tipo + '.png'), fullPage: true });
+      }
+      if (P.tipo === 'fin') {
         await verificar(pg, 'en el paso final');
         const recibir = await pg.locator('.mv-paso button', { hasText: 'Recibir de' }).count();
         chk('paso final: un «Recibir de …» por proveedor pedido sin recibir (' + recibir + ')', recibir === P.recs.length, P.recs);
@@ -308,8 +321,11 @@ async function sesionRobot() {
           /* (3/12/2026) Con UN solo proveedor para recibir, Compras no muestra los botones `.hj-prov`: se lee «Recibir de X ·». */
           if (sel === 'abierta') console.log('         Recibir muestra: ' + JSON.stringify(await pg.evaluate(() => { const b = document.querySelector('#pg-abast #recibirList') || document.querySelector('#pg-abast'); return b ? b.innerText.replace(/\s+/g, ' ').slice(0, 400) : ''; })));
           chk('lleva a Compras › Recibir con ese proveedor (' + sel + ')', !!sel && (MODO === 'prueba' || prov.indexOf(String(sel).split(' · ')[0].trim()) >= 0), sel);   /* (27/11, 878) el botón dice «· llega hoy» */
+          /* (3/12) Después de recibir quedan «¿Qué te llevás?»: se vuelve al recorrido, a esta parada. */
+          await pg.evaluate((j) => { go('ruta'); switchTab('viernes'); setTimeout(() => mvIr(j), 300); }, i); await T(1800);
         }
-      } else {
+      }
+      if (i < n - 1) {
         /* (F, 3/12/2026) La hoja de ruta: dentro de la hoja, hecha la parada, la acción grande es «Siguiente parada» y la
            lleva; la parada que sigue es de otro día → se abre a propósito (como tocándola en «Ver toda la hoja») y lo dice. */
         const hj = await pg.evaluate((i) => { const ps = _mvPasos(_mv.d), H = _mvHoja(_mv.d, ps, _mvTics(_mv.d.dia)); return { yo: H.idx.indexOf(i), sig: H.idx.indexOf(i + 1), listo: _mvPasoListo(ps[i], _mvTics(_mv.d.dia)), acc: (document.querySelector('.mv-pie .mv-accion') || {}).textContent || '', T: H.T }; }, i);

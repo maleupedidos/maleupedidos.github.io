@@ -1623,6 +1623,15 @@ details.np-mas[open]{padding-bottom:6px}
 .mv-pie .mv-accion{flex:1 1 auto;width:auto;margin:0;min-height:58px;font-size:18px;line-height:1.15;padding:8px 12px}
 .mv-todos-dia{margin:14px 4px 6px;font-size:13px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--brown);opacity:.75}
 .mv-todos-desp .mv-ir{opacity:.8}
+/* (3/12) Al llegar a lo de Tadeo: Contá y ¿Qué te llevás? — un número por renglón, con − y + de 48px. */
+.mv-fcnt{align-items:center}
+.mv-num{flex:0 0 auto;display:flex;align-items:center;gap:4px}
+.mv-num input{width:58px;height:48px;border:2px solid var(--border);border-radius:12px;background:#fff;color:var(--brown);font:inherit;font-size:22px;font-weight:800;text-align:center;padding:0}
+.mv-num input:focus{outline:none;border-color:var(--orange)}
+.mv-nb{flex:0 0 44px;width:44px;height:48px;border:2px solid var(--beige);border-radius:12px;background:#fff;color:var(--brown);font:inherit;font-size:24px;font-weight:700;line-height:1;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.mv-dif{font-size:15px;font-weight:700;color:#7a3e00}
+.mv-chico{font-size:14px;color:var(--muted)}
+@media (max-width:380px){.mv-num input{width:50px}.mv-nb{flex-basis:40px;width:40px}}
 @media (min-width:700px){#viernesView{max-width:620px;margin:0 auto}.mv-pie{bottom:26px}}
 </style>
 </head>
@@ -14208,7 +14217,7 @@ function mvPedir(forzar) {
   /* (1013) El adelanto lo resuelve la base (lo recibido desde el día en que se salió sigue en el recorrido). */
   /* El catálogo de Compras: lo de proveedor se nombra y se ordena como en Compras › Recibir (familia, nombre del proveedor,
      orden de su tarjeta). Si no llega, quedan los nombres del ERP. */
-  var pCat = _mv.cat ? Promise.resolve(_mv.cat) : _baseRpc('catalogo_pantalla', {}).then(function (c) { _mv.cat = (c && c.productos) ? c : null; return _mv.cat; }, function () { return null; });
+  var pCat = _mv.cat ? Promise.resolve(_mv.cat) : _baseRpc('catalogo_pantalla', {}).then(function (c) { _mv.cat = (c && c.productos) ? c : null; _mv.catT = Date.now(); return _mv.cat; }, function () { return null; });
   return Promise.all([_baseRpc('mi_viernes_pantalla', { p: p }), pCat]).then(function (rr) {
     var d = rr[0];
     _mv.pidiendo = false;
@@ -14393,8 +14402,23 @@ function _mvPasos(d) {
   });
   /* 5. Lo que reparte quien mira (si no hay nada, no hay paso). */
   if (mios.length) pasos.push({ id: 'equipo', tipo: 'equipo', t: 'Tus entregas', s: mios.length + (mios.length === 1 ? ' pedido' : ' pedidos'), peds: mios, filas: [] });
-  /* 6. Al llegar a lo de Tadeo. */
-  var fin = { id: 'fin', tipo: 'fin', t: 'Al llegar a lo de Tadeo', s: 'Depósito Ustariz', filas: [], provs: [], quedan: quedan, mios: mios };
+  /* 6. Al llegar a lo de Tadeo, en tres paradas (3/12/2026, arreglo 3º del flujo recorrido-pantalla, pasos S11-S13):
+     contá lo que hay → recibí lo de stock → ¿qué te llevás a tu casa?
+     6a. CONTAR, antes de bajar lo del auto: lo que el recorrido tocó del Depósito Ustariz (lo que salió para las bolsas y
+     lo que llega de los proveedores). `pendB` = lo de Ustariz que va en una bolsa TODAVÍA NO DADA: ya no está en el
+     depósito, pero el ERP lo descuenta recién al darla (607), así que el conteo se manda con eso sumado. */
+  var cnt = {}, cntOrd = [], pendB = {};
+  var addC = function (a, nom) { if (!a || cnt[a]) return; cnt[a] = { id: a, a: a, nom: nom || a }; cntOrd.push(a); };
+  pasos.forEach(function (ps) { if (ps.tipo === 'dep' && ps.dep === 'ustariz') ps.filas.forEach(function (f) { if (!f.kg) addC(f.a, f.nom); }); });
+  provs.forEach(function (v) { (v.lineas || []).forEach(function (l) { var de = String(l.destino || '').toLowerCase(); if (!de || de === 'ustariz') addC(l.a, l.nom); }); });
+  red.forEach(function (p) {
+    if (p.dada) return;
+    (p.items || []).forEach(function (it) { var q = Number((it.deps || {}).ustariz) || 0; if (it.pieza || !(q > 0)) return; pendB[it.a] = (pendB[it.a] || 0) + q; addC(it.a, it.nom); });
+  });
+  pasos.push({ id: 'llegar:contar', tipo: 'contar', t: 'Contá lo que hay', s: 'Depósito Ustariz (principal) · antes de bajar lo del auto',
+    filas: cntOrd.map(function (a) { return cnt[a]; }), pendB: pendB, quedan: quedan, mios: mios });
+  /* 6b. RECIBIR lo de stock (lo de siempre: Compras › Recibir con las cantidades puestas). */
+  var fin = { id: 'fin', tipo: 'fin', t: 'Recibí lo de stock', s: 'Depósito Ustariz (principal)', filas: [], provs: [], quedan: quedan, mios: mios };
   provs.forEach(function (v) {
     var porA = {}, todoRec = true, pend = 0, sinRec = 0;
     (v.lineas || []).forEach(function (l) {
@@ -14412,6 +14436,11 @@ function _mvPasos(d) {
   recorrido.forEach(function (p) { (p.items || []).forEach(function (it) { if (!it.pieza) c.bolsas += (Number(it.q) || 0) - (Number(it.falta) || 0); }); });
   fin.cuadre = c;
   pasos.push(fin);
+  /* 6c. ¿QUÉ TE LLEVÁS A TU CASA? Primero se llena el Depósito Ustariz hasta el ideal (UN total de Maleu, en la fila de
+     Ustariz: Tadeo 3/12 14:04) y lo que pasa se lo lleva Lucas (N11). Solo congelados: la carne y los embutidos nunca van
+     a Moresco (Tadeo 3/12 12:35). Las filas salen del stock de ese momento (`_mvCasaFilas`), no del recorrido. */
+  pasos.push({ id: 'llegar:casa', tipo: 'casa', t: '¿Qué te llevás a tu casa?', s: 'Del Depósito Ustariz al Depósito Moresco (secundario)',
+    filas: [], quedan: quedan, mios: mios, cuadre: c, provs: fin.provs, cnt: cntOrd });
   /* (F, 3/12/2026) Cada parada con su día (Tadeo 11:35: «el día lo pone cada proveedor»). El proveedor: el día en que llega
      lo que falta retirar (`llega` de su OC, si está fijado); si no, el del recorrido. La carne ya trae el suyo. Freezers,
      bolsas, entregas y el final: el día del recorrido. Adelantado («Salgo hoy»): todo lo que era después, hoy. */
@@ -14539,6 +14568,7 @@ function _mvHecha(ps, f, tics) { return !!(f.auto || tics[ps.id + '||' + f.id]);
 function _mvPasoListo(ps, tics) {
   if (ps.tipo === 'bolsa') return ps.dada;
   if (ps.tipo === 'fin') return ps.provs.every(function (v) { return v.rec; });
+  if (ps.tipo === 'contar' || ps.tipo === 'casa') return !!tics[ps.id + '||listo'] || (ps.tipo === 'contar' && !ps.filas.length);
   if (ps.tipo === 'equipo') return ps.peds.every(function (p) { return p.ent; });
   if (ps.tipo === 'carne') return ps.cargada || !!tics[ps.id + '||listo'];
   if (!ps.filas.length) return true;   /* un freezer sin nada que sacar no queda pendiente (27/11: el contador decía 8 con el paso 1 vacío) */
@@ -14587,7 +14617,9 @@ function _mvTerminado(d) {
   if (!d || !d.ok || !_mvEsElDia(d)) return false;
   var ps = _mvPasos(d);
   return ps.filter(function (p) { return p.tipo === 'prov'; }).every(function (p) { return p.todoRec; })
-      && ps.filter(function (p) { return p.tipo === 'bolsa'; }).every(function (p) { return p.dada; });
+      && ps.filter(function (p) { return p.tipo === 'bolsa'; }).every(function (p) { return p.dada; })
+      /* (3/12) y lo de «¿Qué te llevás a tu casa?» resuelto: si no, la pestaña se iba antes de la última parada. */
+      && ps.filter(function (p) { return p.tipo === 'casa'; }).every(function (p) { return _mvPasoListo(p, _mvTics(d.dia)); });
 }
 function _mvTabVer() {
   try { if (localStorage.getItem('mv_siempre') === '1' || localStorage.getItem('mv_solo_prueba') === '1' || window.__mvDia) return true; } catch (e) {}
@@ -14611,8 +14643,13 @@ function _mvContar() {
     el.textContent = H.hoy ? (falta || '') : '';
   } catch (e) {}
 }
-function mvRender() {
+function mvRender(forzar) {
   var box = document.getElementById('mvBody'); if (!box) return;
+  /* (3/12) Con un número a medio escribir (Contá / ¿Qué te llevás?), un repintado de atrás (la lectura de cada minuto, los
+     tildes, el stock) no le saca el teclado: espera a que suelte el campo. Lo que Lucas toca pinta igual (`forzar`). */
+  var ae = document.activeElement;
+  if (!forzar && ae && ae.tagName === 'INPUT' && box.contains(ae)) { _mv.renderPend = true; return; }
+  _mv.renderPend = false;
   if (!_mv.d) {
     box.innerHTML = '<div class="mv-cargando">' + (_mv.err ? 'No pude traer tu recorrido: ' + _mvE(_mv.err) + '<br><button type="button" class="mv-btn" onclick="mvPedir(true)">Probar de nuevo</button>' : 'Armando tu recorrido…') + '</div>';
     if (!_mv.err) mvPedir(false);
@@ -14694,6 +14731,15 @@ function _mvAccion(d, ps, P, tics, H, i) {
     return { txt: 'Le di la bolsa a ' + _mvE(_mvPrimer(P.rep)), on: 'mvDarBolsa(\'' + _mvE(P.rep).replace(/'/g, "\\'") + '\')', cls: 'mv-dar mv-accion', dis: F.sacar.length > 0 };
   }
   if (P.tipo === 'carne' && !listo) return { txt: 'Cargar la carne', on: 'mvCargarCarne()', cls: 'mv-sig mv-accion' };
+  /* (3/12) Las dos paradas que escriben: mientras viaja, «Guardando…» y apagado (un botón que guarda lo dice). */
+  if ((P.tipo === 'contar' || P.tipo === 'casa') && !listo) {
+    var L = _mvLl(d.dia);
+    if (L.envia) return { txt: 'Guardando…', on: '', cls: 'mv-sig mv-accion', dis: true };
+    if (P.tipo === 'contar') return { txt: 'Guardar el conteo', on: 'mvContarGuardar()', cls: 'mv-sig mv-accion', dis: !_mvCntFilas(d, P).some(function (f) { return f.v !== ''; }) };
+    var tot = _mvCasaFilas(d, P).reduce(function (s, f) { return s + (f.st === 'ok' ? 0 : f.v); }, 0);
+    if (!_mv.cat) return { txt: 'Buscando el stock…', on: '', cls: 'mv-sig mv-accion', dis: true };
+    return { txt: tot > 0 ? 'Me llevo ' + _mvQ(tot) + (tot === 1 ? ' unidad' : ' unidades') : 'No me llevo nada', on: 'mvCasaGuardar()', cls: 'mv-sig mv-accion' };
+  }
   if ((P.tipo === 'dep' || P.tipo === 'prov') && !listo) {
     return { txt: P.tipo === 'dep' ? 'Saqué todo' : 'Retiré todo', on: 'mvTodo(\'' + _mvE(P.id).replace(/'/g, "\\'") + '\')', cls: 'mv-sig mv-accion' };
   }
@@ -14708,7 +14754,7 @@ function mvTodo(pid) {
   if (!ks.length && !P.filas.length) ks = [P.id + '||listo'];
   if (ks.length) _mvTicSet(ks, true);
   if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
-  mvRender(); _mvContar();
+  mvRender(true); _mvContar();
 }
 function _mvFilaHTML(P, f, tics, cuerpo) {
   var ok = _mvHecha(P, f, tics);
@@ -14725,7 +14771,8 @@ function _mvPzHTML(pz) {
   return '<span class="mv-pz">' + pz.map(function (z) { return '<span class="mv-pzi"><b>' + _mvE(z.id) + '</b> ' + _mvE(String(z.corte || '').replace(/^Carne\s+/i, '')) + ' · ' + _mvQ(z.kg, true) + '</span>'; }).join('') + '</span>';
 }
 function _mvPasoHTML(d, P, i, tics) {
-  var tipo = { dep: 'Depósito', prov: 'Proveedor', carne: 'Proveedor de carne', bolsa: 'Representante', equipo: 'Entregas', fin: 'Última parada' }[P.tipo] || '';
+  var tipo = { dep: 'Depósito', prov: 'Proveedor', carne: 'Proveedor de carne', bolsa: 'Representante', equipo: 'Entregas',
+    contar: 'Al llegar a lo de Tadeo · 1 de 3', fin: 'Al llegar a lo de Tadeo · 2 de 3', casa: 'Al llegar a lo de Tadeo · 3 de 3' }[P.tipo] || '';
   /* (F) Su número en la hoja de ruta; si es de otro día, su día. */
   var Hx = _mvHoja(d, _mvPasos(d), tics), kx = Hx.idx.indexOf(i);
   var h = '<div class="mv-donde"><small>' + (kx >= 0 ? 'Parada ' + (kx + 1) : _mvE(_mvDiaTxt(P.dia || d.dia))) + ' · ' + _mvE(tipo) + '</small><h2>' + _mvE(P.t) + '</h2>' + (P.s ? '<p>' + _mvE(P.s) + '</p>' : '') + '</div>';
@@ -14814,9 +14861,13 @@ function _mvPasoHTML(d, P, i, tics) {
     });
     return h + '</ul><button type="button" class="mv-btn mv-sec" onclick="switchTab(\'ruta\')">Entregarlos en RUTA</button>';
   }
-  /* El último paso. */
-  h += '<div class="mv-sub">Guardá en el Depósito Ustariz lo que trajiste para stock y recibilo: es lo mismo que Compras › Recibir, con las cantidades ya puestas. Corregí solo si contaste distinto.</div>'
-    + '<div class="mv-aviso">Lo que se fue en las bolsas aparece en Recibir como «salió del auto». Tildalo si salió de lo que vino en el auto (si «Había» daba negativo, ya viene tildado): «Llega» pasa a ser lo que quedó en el auto y el «Total» es lo que guardás en el Depósito Ustariz.</div>';
+  if (P.tipo === 'contar') return h + _mvContarHTML(d, P);
+  if (P.tipo === 'casa') return h + _mvCasaHTML(d, P);
+  /* 6b. Recibir. (3/12/2026) Se fue el párrafo «salió del auto»: con PEPS (1015) lo de la bolsa que había en stock sale
+     del depósito y lo nuevo del proveedor entra entero a stock; lo que va por pasamanos no toca el stock (`_kardex_bolsa`,
+     v_d = 0). Y el «Había» de Recibir ya es lo que se contó en la parada anterior. */
+  if (!P.provs.length) h += '<div class="mv-vacio">En este recorrido no trajiste nada para stock: no hay nada que recibir.</div>';
+  else h += '<div class="mv-sub">Bajá lo que trajiste para stock, guardalo en el Depósito Ustariz y recibilo: es lo mismo que Compras › Recibir, con las cantidades ya puestas. Corregí solo si llegó distinto.</div>';
   P.provs.forEach(function (v) {
     h += '<div class="mv-rec"><div class="mv-rec-h"><b>' + _mvE(v.prov) + '</b>' + (v.rec ? '<span class="mv-ok">Recibido</span>' : '') + '</div>';
     _mvPorFam(v.filas).forEach(function (g) { h += '<div class="mv-fam">' + _mvE(g.cat) + '</div><ul class="mv-filas">'; g.filas.forEach(function (f) {
@@ -14832,6 +14883,12 @@ function _mvPasoHTML(d, P, i, tics) {
     else h += (v.rec ? '' : (v.pend ? '<div class="mv-sub">' + v.pend + (v.pend === 1 ? ' producto sigue sin marcar como pedido: no aparece en Recibir.' : ' productos siguen sin marcar como pedidos: no aparecen en Recibir.') + '</div>' : '')
       + '<button type="button" class="mv-btn mv-sig mv-full" onclick="mvRecibir(\'' + vJs + '\')">Recibir de ' + _mvE(v.prov) + '</button>') + '</div>';
   });
+  return h;
+}
+/* (3/12) Lo de Ustariz que no es stock (los pedidos que entrega el reparto) y lo que vuelve: va en «Contá» y en «¿Qué te
+   llevás?» (que no se cuente aparte ni se lo lleve). El cuadre, en la última parada. */
+function _mvQuedanHTML(P) {
+  var h = '';
   if (P.quedan.length) {
     h += '<div class="mv-rec mv-quedan"><div class="mv-rec-h"><b>Quedan en Ustariz para entregar ' + (_mvEsHoyPropio(_mv.d) ? 'hoy' : 'el ' + _mvE(_mvDiaTxt(_mv.d && _mv.d.dia).toLowerCase())) + '</b></div><div class="mv-sub">No los toques ni los mezcles con el stock: los entrega el reparto de ' + (P.quedan.some(function (p) { return p.h === 'Pilar'; }) ? 'Home y Pilar' : 'Home') + '.</div><ul class="mv-filas">';
     P.quedan.forEach(function (p) {
@@ -14841,19 +14898,250 @@ function _mvPasoHTML(d, P, i, tics) {
   }
   var sinEnt = P.mios.filter(function (p) { return !p.ent; });
   if (sinEnt.length) h += '<div class="mv-aviso">Si no entregaste ' + sinEnt.map(function (p) { return _mvE(p.h + ' #' + p.n); }).join(', ') + ', vuelve al Depósito Ustariz.</div>';
-  var c = P.cuadre;
+  return h;
+}
+function _mvCuadreHTML(c) {
+  var h = '';
   h += '<details class="mv-cuadre"><summary>El cuadre del recorrido</summary><div>Salió de los depósitos <b>' + _mvQ(c.salio) + '</b> + retiraste <b>' + _mvQ(c.retiro) + '</b> = fue en bolsas y entregas <b>' + _mvQ(c.bolsas) + '</b> + guardás en el Depósito Ustariz <b>' + _mvQ(c.dejas) + '</b>'
     + (Math.abs(c.salio + c.retiro - c.bolsas - c.dejas) < 0.01 ? ' · cierra' : ' · <b>no cierra</b>: avisale a Tadeo') + '</div><small>Sin la carne, que va por pieza.</small></details>';
   return h;
 }
+/* ══ AL LLEGAR A LO DE TADEO: CONTÁ Y ¿QUÉ TE LLEVÁS? (3/12/2026, arreglo 3º del flujo recorrido-pantalla, S11 y S13) ══
+   Reemplaza el papel (S11: «Lucas cuenta en papel y lo pasa después») y la otra pestaña (S13: Productos › TRANSFERIR).
+   Lo que escriben es lo de siempre, por la base: el conteo (`stock_contar_directo`, como Productos › CONTEO) y el pase
+   (`stock_traspaso_directo`, como Productos › TRANSFERIR). El stock y el ideal salen de `catalogo_pantalla` (pd, pr, idl
+   por depósito), la misma lectura que ya pide el recorrido, refrescada al entrar a estas paradas.
+   Lo que Lucas escribió vive en el teléfono hasta mandarlo (`mv_ll_<día>`): cerrar la app en el medio no lo pierde. Cada
+   renglón lleva su clientOpId: un reintento del mismo número no duplica (la base devuelve lo ya aceptado). Si el producto
+   «se está acomodando» (otro movimiento suyo todavía no entró), espera y reintenta solo. */
+function _mvLl(dia) {
+  _mv.ll = _mv.ll || {};
+  if (!_mv.ll[dia]) { var g = _mvLS('mv_ll_' + dia) || {}; _mv.ll[dia] = { cnt: g.cnt || {}, casa: g.casa || {}, st: g.st || {}, ids: g.ids || {}, envia: false }; }
+  return _mv.ll[dia];
+}
+function _mvLlGuardar(dia) { var L = _mvLl(dia); _mvLSset('mv_ll_' + dia, { cnt: L.cnt, casa: L.casa, st: L.st, ids: L.ids }); }
+/* El stock de un producto en el catálogo: físico y reservado por depósito, y el ideal (UN total de Maleu: la suma de lo que
+   haya, que hoy vive solo en la fila de Ustariz). */
+function _mvStk(a) {
+  var P = (_mv.cat && _mv.cat.productos) || {}, it = null;
+  Object.keys(P).some(function (k) { return (P[k] || []).some(function (x) { if (x && x.a === a) { it = x; return true; } return false; }); });
+  if (!it) return null;
+  var n = function (o, k) { return Number((o || {})[k]) || 0; }, idl = it.idl || {}, ideal = null;
+  Object.keys(idl).forEach(function (k) { if (idl[k] !== null && idl[k] !== '' && isFinite(Number(idl[k]))) ideal = (ideal || 0) + Number(idl[k]); });
+  return { u: it.u, cat: it.cat || '', n: it.n || '', baja: !!it.baja, fU: n(it.pd, 'ustariz'), rU: n(it.pr, 'ustariz'), fM: n(it.pd, 'moresco'), ideal: ideal };
+}
+/* Lo de estas paradas tiene que ser de ahora (lo recién contado, recibido o llevado): se vuelve a pedir al entrar si tiene
+   más de `ms`. Si falla, queda lo que había y no se reintenta en loop (`catT` igual). */
+function _mvCatFresco(ms) {
+  if (_mv.catP || typeof _baseRpc !== 'function' || (_mv.cat && Date.now() - (_mv.catT || 0) < ms)) return;
+  _mv.catP = _baseRpc('catalogo_pantalla', {}).then(function (c) {
+    _mv.catP = null; _mv.catT = Date.now(); if (c && c.productos) { _mv.cat = c; _mv.catErr = ''; }
+    _mvCatPintar();
+  }, function (e) {
+    _mv.catP = null; _mv.catT = Date.now(); _mv.catErr = String((e && e.message) || e || 'error');
+    _mvCatPintar();
+  });
+}
+/* Repinta solo si se está mirando una parada que usa el stock: en otra, repintar le comería el toque a Lucas. */
+function _mvCatPintar() {
+  if (rutCurrentTab !== 'viernes' || !_mv.d) return;
+  try { var ps = _mvPasos(_mv.d), t = _mvTics(_mv.d.dia), P = ps[_mvParada(_mv.d, ps, _mvHoja(_mv.d, ps, t), t)]; if (!P || (P.tipo !== 'contar' && P.tipo !== 'casa')) return; } catch (e) {}
+  mvRender();
+}
+function _mvEsCarne(s) { return !s || s.u === 'kg' || /carne|embutid|chorizo|morcilla/i.test(s.cat + ' ' + s.n); }
+/* CONTÁ: los productos que tocó el recorrido, con lo que el ERP espera que haya hoy en Ustariz (sin lo de las bolsas que
+   todavía no se dieron, que ya está en el auto). Viene puesto ese número: Lucas cambia solo lo que contó distinto. */
+function _mvCntFilas(d, P) {
+  var L = _mvLl(d.dia);
+  return P.filas.map(function (f) {
+    var s = _mvStk(f.a); if (s && s.u === 'kg') return null;
+    var pb = Number((P.pendB || {})[f.a]) || 0, esp = s ? Math.max(0, Math.round((s.fU - pb) * 1000) / 1000) : null;
+    var cx = _mvCat('', f.a, f.nom), v = L.cnt[f.a] != null ? String(L.cnt[f.a]) : (esp == null ? '' : String(esp));
+    return { a: f.a, n: cx.n, cat: cx.cat, pos: cx.pos, esp: esp, pb: pb, v: v, st: L.st['c|' + f.a] || '' };
+  }).filter(Boolean);
+}
+function _mvNumHTML(k, a, v, max) {
+  var aJs = _mvE(a).replace(/'/g, "\\'");
+  return '<span class="mv-num"><button type="button" class="mv-nb" aria-label="Uno menos" onclick="mvNum(\'' + k + '\',\'' + aJs + '\',-1)">−</button>'
+    + '<input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="' + _mvE(v) + '" data-k="' + k + '" data-a="' + _mvE(a) + '"'
+    + (max != null ? ' data-max="' + max + '"' : '') + ' aria-label="Cantidad" oninput="mvNumIn(this)" onblur="mvNumBlur()" onfocus="this.select()">'
+    + '<button type="button" class="mv-nb" aria-label="Uno más" onclick="mvNum(\'' + k + '\',\'' + aJs + '\',1)">+</button></span>';
+}
+function _mvStHTML(st) { return /^err:/.test(st) ? '<span class="mv-falta">No se guardó: ' + _mvE(st.slice(4)) + '. Tocá el botón de abajo de nuevo.</span>' : ''; }
+function _mvContarHTML(d, P) {
+  _mvCatFresco(45000);
+  var tics = _mvTics(d.dia), h = '';
+  if (_mvPasoListo(P, tics) && P.filas.length) h += '<div class="mv-listo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg> Conteo guardado</div>';
+  if (!P.filas.length) return h + '<div class="mv-vacio">Este recorrido no tocó nada del Depósito Ustariz: no hay nada que contar.</div>' + _mvQuedanHTML(P);
+  if (!_mv.cat) return h + '<div class="mv-cargando">' + (_mv.catErr ? 'No pude traer el stock: ' + _mvE(_mv.catErr) : 'Buscando lo que dice el ERP…') + '</div>';
+  var F = _mvCntFilas(d, P);
+  h += '<div class="mv-sub">Antes de bajar lo del auto, contá cuánto hay en el Depósito Ustariz de cada uno. Viene puesto lo que dice el ERP: si contaste otra cosa, cambialo.</div>';
+  var pbs = F.filter(function (f) { return f.pb > 0; });
+  if (pbs.length) h += '<div class="mv-aviso">Lo de las bolsas que todavía no diste ya salió del depósito: no lo cuentes. El ERP lo descuenta cuando des la bolsa.</div>';
+  _mvPorFam(F).forEach(function (g) {
+    h += '<div class="mv-fam">' + _mvE(g.cat) + '</div><ul class="mv-filas">';
+    g.filas.forEach(function (f) {
+      var ok = f.st === 'ok', dif = (f.v !== '' && f.esp != null) ? Math.round((Number(f.v) - f.esp) * 1000) / 1000 : 0;
+      h += '<li class="mv-f mv-fb mv-fcnt' + (ok ? ' hecha' : '') + '"><span class="mv-n"><b>' + _mvE(f.n) + '</b><small>'
+        + (f.esp == null ? 'Escribí cuántos contaste (el ERP no tiene el número a mano)' : 'El ERP dice ' + _mvQ(f.esp) + (f.pb > 0 ? ' (sin ' + _mvQ(f.pb) + ' de las bolsas sin dar)' : '')) + '</small>'
+        + (dif ? '<span class="mv-dif">Contaste ' + _mvQ(Math.abs(dif)) + (dif > 0 ? ' de más' : ' de menos') + '</span>' : '')
+        + _mvStHTML(f.st) + '</span>' + _mvNumHTML('c', f.a, f.v) + '</li>';
+    });
+    h += '</ul>';
+  });
+  return h + _mvQuedanHTML(P);
+}
+/* ¿QUÉ TE LLEVÁS? Por producto congelado con ideal: lo libre de Ustariz (físico − lo que ya es de un pedido) menos el ideal.
+   Viene puesto eso; Lucas lo cambia si se lleva otra cosa (nunca más de lo libre). */
+function _mvCasaFilas(d, P) {
+  var L = _mvLl(d.dia), out = [], vistos = {}, C = (_mv.cat && _mv.cat.productos) || {};
+  Object.keys(C).forEach(function (prov) {
+    (C[prov] || []).forEach(function (x) {
+      if (!x || !x.a || vistos[x.a]) return; vistos[x.a] = 1;
+      var s = _mvStk(x.a); if (!s || s.baja || _mvEsCarne(s)) return;
+      var libre = Math.max(0, Math.floor(s.fU - s.rU + 1e-9));
+      var sug = s.ideal == null ? 0 : Math.max(0, Math.min(libre, Math.floor(s.fU - s.rU - s.ideal + 1e-9)));
+      var st = L.st['k|' + x.a] || '', v = L.casa[x.a] != null && L.casa[x.a] !== '' ? Number(L.casa[x.a]) || 0 : sug;
+      if (st !== 'ok') v = Math.min(v, libre);
+      if (!(sug > 0) && !(v > 0) && st !== 'ok' && L.casa[x.a] == null) return;
+      var cx = _mvCat(prov, x.a, x.n);
+      out.push({ a: x.a, n: cx.n, cat: cx.cat, pos: cx.pos, libre: libre, ideal: s.ideal, sug: sug, v: v, st: st });
+    });
+  });
+  return out;
+}
+function _mvCasaHTML(d, P) {
+  _mvCatFresco(30000);
+  var tics = _mvTics(d.dia), h = '', listo = _mvPasoListo(P, tics);
+  var sinRec = P.provs.filter(function (v) { return !v.rec; }).map(function (v) { return v.prov; });
+  if (sinRec.length && !listo) h += '<div class="mv-aviso">Todavía no recibiste lo de ' + _mvE(sinRec.join(', ')) + ': recibilo antes (parada anterior), que lo que sobra se calcula con lo que hay en el Depósito Ustariz.</div>';
+  if (!_mv.cat) return h + '<div class="mv-cargando">' + (_mv.catErr ? 'No pude traer el stock: ' + _mvE(_mv.catErr) : 'Buscando el stock…') + '</div>';
+  var F = _mvCasaFilas(d, P);
+  if (listo) h += '<div class="mv-listo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg> '
+    + (F.some(function (f) { return f.st === 'ok'; }) ? 'Listo: ya está en el Depósito Moresco' : 'Listo: todo queda en el Depósito Ustariz') + '</div>';
+  if (!F.length) h += '<div class="mv-vacio">Nada pasa del ideal: todo queda en el Depósito Ustariz.</div>';
+  else {
+    if (!listo) h += '<div class="mv-sub">Esto pasa del ideal de Maleu. En el Depósito Ustariz queda el ideal y lo demás te lo llevás al Depósito Moresco. Viene puesto lo que sobra: cambialo si te llevás otra cantidad.</div>';
+    _mvPorFam(F).forEach(function (g) {
+      h += '<div class="mv-fam">' + _mvE(g.cat) + '</div><ul class="mv-filas">';
+      g.filas.forEach(function (f) {
+        var ok = f.st === 'ok';
+        h += '<li class="mv-f mv-fb mv-fcnt' + (ok ? ' hecha' : '') + '"><span class="mv-n"><b>' + _mvE(f.n) + '</b><small>'
+          + (ok ? 'Te llevaste ' + _mvQ(f.v) + ' al Depósito Moresco' : 'Hay ' + _mvQ(f.libre) + ' libres' + (f.ideal != null ? ' · el ideal es ' + _mvQ(f.ideal) : ' · sin ideal')) + '</small>'
+          + _mvStHTML(f.st) + '</span>' + (ok ? '<span class="mv-q">' + _mvQ(f.v) + '</span>' : _mvNumHTML('k', f.a, String(f.v), f.libre)) + '</li>';
+      });
+      h += '</ul>';
+    });
+  }
+  /* Lo que el recorrido tocó y no tiene ideal: no se sugiere (no se inventa). */
+  var sinIdeal = (P.cnt || []).map(function (a) { var s = _mvStk(a); return s && !s.baja && !_mvEsCarne(s) && s.ideal == null ? _mvCat('', a, a).n : ''; }).filter(Boolean);
+  if (sinIdeal.length) h += '<div class="mv-sub mv-chico">Sin ideal cargado, no sugiero nada de: ' + _mvE(sinIdeal.join(', ')) + '.</div>';
+  return h + _mvQuedanHTML(P) + _mvCuadreHTML(P.cuadre);
+}
+/* Los números: − y + (y escribirlo). Cambiar un renglón ya guardado lo vuelve a mandar. */
+function _mvNumPaso(k) { var d = _mv.d; return d ? _mvPasos(d).filter(function (p) { return p.tipo === (k === 'c' ? 'contar' : 'casa'); })[0] : null; }
+function _mvNumFila(k, a) { var d = _mv.d, P = _mvNumPaso(k); if (!P) return null; return (k === 'c' ? _mvCntFilas(d, P) : _mvCasaFilas(d, P)).filter(function (f) { return f.a === a; })[0] || null; }
+function _mvNumPoner(k, a, v) {
+  var d = _mv.d, L = _mvLl(d.dia), P = _mvNumPaso(k);
+  (k === 'c' ? L.cnt : L.casa)[a] = v;
+  delete L.st[(k === 'c' ? 'c|' : 'k|') + a];
+  if (P && _mvTics(d.dia)[P.id + '||listo']) _mvTicSet([P.id + '||listo'], false);
+  _mvLlGuardar(d.dia);
+}
+function mvNum(k, a, dl) {
+  var d = _mv.d; if (!d || _mvLl(d.dia).envia) return;
+  var f = _mvNumFila(k, a); if (!f) return;
+  var v = Math.max(0, (Number(f.v) || 0) + dl); if (k === 'k') v = Math.min(v, f.libre);
+  _mvNumPoner(k, a, v);
+  if (navigator.vibrate) try { navigator.vibrate(10); } catch (e) {}
+  mvRender(true);
+}
+function mvNumIn(el) {
+  var d = _mv.d; if (!d) return;
+  var k = el.getAttribute('data-k'), a = el.getAttribute('data-a'), t = String(el.value || '').replace(/\D/g, '');
+  if (t !== el.value) el.value = t;
+  var mx = el.getAttribute('data-max');
+  if (t !== '' && mx != null && Number(t) > Number(mx)) { t = String(Number(mx)); el.value = t; }
+  _mvNumPoner(k, a, t === '' ? '' : Number(t));
+  _mvPieAct();
+}
+function mvNumBlur() { if (_mv.renderPend) setTimeout(function () { mvRender(); }, 250); }
+/* Solo el botón grande del pie (texto y apagado), sin repintar: repintar en el medio de escribir saca el teclado. */
+function _mvPieAct() {
+  try {
+    var d = _mv.d, ps = _mvPasos(d), tics = _mvTics(d.dia), H = _mvHoja(d, ps, tics), i = _mvParada(d, ps, H, tics), A = _mvAccion(d, ps, ps[i], tics, H, i);
+    var b = document.querySelector('#mvBody .mv-pie .mv-accion'); if (!b) return;
+    b.innerHTML = A.txt; b.disabled = !!A.dis; b.setAttribute('onclick', A.on);
+  } catch (e) {}
+}
+/* Manda los renglones de a uno. `acomodando` = otro movimiento del producto todavía no entró: espera y reintenta. */
+function _mvMandar(dia, items) {
+  var L = _mvLl(dia), r = { bien: 0, mal: 0 };
+  if (typeof _baseRpcCrudo !== 'function') { items.forEach(function (x) { L.st[x.k] = 'err:esta pantalla necesita el ERP completo'; }); r.mal = items.length; return Promise.resolve(r); }
+  var uno = function (x, intento) {
+    var clave = JSON.stringify(x.p), idv = L.ids[x.k];
+    if (!idv || idv.p !== clave) idv = L.ids[x.k] = { p: clave, id: typeof _pfId === 'function' ? _pfId() : 'mv_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10) };
+    _mvLlGuardar(dia);
+    return _baseRpcCrudo(x.rpc, { p: Object.assign({}, x.p, { clientOpId: idv.id }) }).then(function (res) {
+      if (res && res.ok) {
+        L.st[x.k] = 'ok'; r.bien++;
+        try { if (typeof _pfAplicar === 'function') _pfAplicar(res); } catch (e) {}
+        try { if (typeof _ordenConfirmada === 'function') _ordenConfirmada({ action: x.rpc }, (res.baseEscribio === undefined && !res.diferida) ? Object.assign({}, res, { baseEscribio: true }) : res); } catch (e) {}
+        return null;
+      }
+      if (res && res.acomodando && intento < 6) return new Promise(function (ok) { setTimeout(ok, 2500 * (intento + 1)); }).then(function () { return uno(x, intento + 1); });
+      throw new Error((res && (res.error || res.err || res.motivo)) || 'la base no lo tomó');
+    }).catch(function (e) { L.st[x.k] = 'err:' + String((e && e.message) || e || 'error'); r.mal++; });
+  };
+  return items.reduce(function (pr, x) { return pr.then(function () { return uno(x, 0); }); }, Promise.resolve()).then(function () { _mvLlGuardar(dia); return r; });
+}
+function mvContarGuardar() {
+  var d = _mv.d; if (!d) return; var P = _mvNumPaso('c'); if (!P) return;
+  var L = _mvLl(d.dia); if (L.envia) return;
+  var F = _mvCntFilas(d, P).filter(function (f) { return f.v !== '' && f.st !== 'ok'; });
+  if (!F.length) { _mvTicSet([P.id + '||listo'], true); mvRender(true); _mvContar(); return; }
+  /* Lo que se manda queda escrito: si el stock se refresca, el renglón sigue diciendo lo que se contó. */
+  F.forEach(function (f) { L.cnt[f.a] = Number(f.v); });
+  L.envia = true; mvRender(true);
+  /* El conteo es de lo que HAY en el depósito; lo de una bolsa sin dar todavía figura ahí hasta darla (`pb`). */
+  _mvMandar(d.dia, F.map(function (f) {
+    return { k: 'c|' + f.a, rpc: 'stock_contar_directo', p: { abbr: f.a, deposito: 'ustariz', cantidad: Number(f.v) + f.pb, cv: typeof _stcCv === 'function' ? _stcCv() : '' } };
+  })).then(function (r) {
+    L.envia = false; _mv.catT = 0;
+    if (!r.mal) { _mvTicSet([P.id + '||listo'], true); showToast('Conteo guardado: ' + r.bien + (r.bien === 1 ? ' producto' : ' productos')); }
+    else showToast(r.mal === 1 ? 'Un producto no se guardó: mirá el renglón en rojo' : r.mal + ' productos no se guardaron: mirá los renglones en rojo', 6000);
+    mvRender(true); _mvContar();
+  });
+}
+function mvCasaGuardar() {
+  var d = _mv.d; if (!d) return; var P = _mvNumPaso('k'); if (!P || !_mv.cat) return;
+  var L = _mvLl(d.dia); if (L.envia) return;
+  var F = _mvCasaFilas(d, P).filter(function (f) { return f.st !== 'ok' && f.v > 0; });
+  if (!F.length) { _mvTicSet([P.id + '||listo'], true); showToast('Listo: todo queda en el Depósito Ustariz'); mvRender(true); _mvContar(); return; }
+  var tot = F.reduce(function (s, f) { return s + f.v; }, 0);
+  if (!confirm('Pasás ' + tot + (tot === 1 ? ' unidad' : ' unidades') + ' del Depósito Ustariz al Depósito Moresco:\n\n' + F.map(function (f) { return f.v + ' ' + f.n; }).join('\n') + '\n\n¿Lo guardo?')) return;
+  F.forEach(function (f) { L.casa[f.a] = f.v; });
+  L.envia = true; mvRender(true);
+  _mvMandar(d.dia, F.map(function (f) {
+    return { k: 'k|' + f.a, rpc: 'stock_traspaso_directo', p: { abbr: f.a, desde: 'ustariz', hacia: 'moresco', cantidad: String(f.v) } };
+  })).then(function (r) {
+    L.envia = false; _mv.catT = 0;
+    if (!r.mal) { _mvTicSet([P.id + '||listo'], true); showToast('Listo: ' + r.bien + (r.bien === 1 ? ' producto pasó' : ' productos pasaron') + ' al Depósito Moresco'); }
+    else showToast(r.mal === 1 ? 'Un producto no pasó: mirá el renglón en rojo' : r.mal + ' productos no pasaron: mirá los renglones en rojo', 6000);
+    mvRender(true); _mvContar();
+  });
+}
 function mvIr(j) { if (!_mv.d) return; var ps = _mvPasos(_mv.d), n = ps.length; j = Math.max(0, Math.min(n - 1, j));
   /* (F) Una parada de otro día se puede mirar si se la toca a propósito. */
   _mv.irFuera = _mvHoja(_mv.d, ps, _mvTics(_mv.d.dia)).idx.indexOf(j) < 0 ? j : -1;
-  _mvLSset('mv_paso_' + _mv.d.dia, j); mvRender(); try { (document.getElementById('viernesView') || document.body).scrollIntoView({ block: 'start' }); window.scrollTo(0, 0); } catch (e) {} }
+  _mvLSset('mv_paso_' + _mv.d.dia, j); mvRender(true); try { (document.getElementById('viernesView') || document.body).scrollIntoView({ block: 'start' }); window.scrollTo(0, 0); } catch (e) {} }
 function mvSiguiente() {
   var d = _mv.d; if (!d) return; var ps = _mvPasos(d), tics = _mvTics(d.dia), H = _mvHoja(d, ps, tics), i = _mvParada(d, ps, H, tics), P = ps[i];
   var falta = (P.tipo === 'dep' || P.tipo === 'prov') ? P.filas.filter(function (f) { return !_mvHecha(P, f, tics); }).length : 0;
   if (falta && !confirm('Te ' + (falta === 1 ? 'falta 1 renglón' : 'faltan ' + falta + ' renglones') + ' sin tildar en esta parada.\n\n¿Seguís igual?')) return;
+  /* (3/12) Las paradas de llegada que escriben: pasar sin guardar se pregunta (no se pierde: queda en el teléfono). */
+  if (P.tipo === 'contar' && !_mvPasoListo(P, tics) && !confirm('Todavía no guardaste el conteo.\n\n¿Seguís igual?')) return;
+  if (P.tipo === 'casa' && !_mvPasoListo(P, tics) && !confirm('Todavía no guardaste qué te llevás a tu casa.\n\n¿Seguís igual?')) return;
   if (P.tipo === 'bolsa' && !P.dada && !confirm('Todavía no le diste la bolsa a ' + _mvPrimer(P.rep) + '.\n\n¿Pasás al siguiente igual?')) return;
   if (P.tipo === 'carne' && !_mvPasoListo(P, tics)) {
     if (!confirm('Todavía no cargaste la carne de ' + P.prov + '.\n\n¿La cargás después y seguís?')) return;
@@ -14868,7 +15156,7 @@ function mvTic(pid, fid) {
   var d = _mv.d; if (!d) return; var t = _mvTics(d.dia), key = pid + '||' + fid;
   _mvTicSet([key], !t[key]);
   if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
-  mvRender(); _mvContar();
+  mvRender(true); _mvContar();
 }
 function mvDarBolsa(rep) {
   var d = _mv.d; if (!d) return; var ps = _mvPasos(d), tics = _mvTics(d.dia);
