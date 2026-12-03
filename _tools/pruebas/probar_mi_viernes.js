@@ -160,6 +160,13 @@ async function sesionRobot() {
     const n = await pg.evaluate(() => (_mv.d ? _mvPasos(_mv.d).length : 0));
     if (!chk('arma el recorrido (' + n + ' pasos)', n > 1, await pg.evaluate(() => (document.getElementById('mvBody') || {}).textContent))) { await ctx.close(); continue; }
     await verificar(pg, 'al abrir');
+    /* (F, 3/12/2026) Abre en la primera parada pendiente de la hoja (la del próximo día con algo); la prueba después
+       recorre todas en orden, desde la primera. */
+    const h0 = await pg.evaluate(() => { const ps = _mvPasos(_mv.d), t = _mvTics(_mv.d.dia), H = _mvHoja(_mv.d, ps, t), pri = H.idx.filter((j) => !_mvPasoListo(ps[j], t))[0];
+      return { T: H.T, hoy: H.hoy, hoja: H.idx.map((j) => ps[j].t), despues: H.despues.length, en: _mvParada(_mv.d, ps, H, t), pri: pri == null ? H.idx[0] : pri, titulo: document.querySelector('.mv-dia').textContent, prog: (document.querySelector('.mv-prog span') || {}).textContent, pie: document.querySelectorAll('.mv-pie .mv-accion').length }; });
+    console.log('         Hoja: ' + JSON.stringify(h0));
+    chk('abre en la primera parada pendiente de la hoja (' + h0.titulo + ' · ' + h0.prog + ')', h0.en === h0.pri && /^Parada \d+ de \d+$/.test(h0.prog) && h0.pie === 1, h0);
+    await pg.evaluate(() => mvIr(0)); await T(200);
     const enviados = [];
     for (let i = 0; i < n; i++) {
       const P = await pg.evaluate(() => { const ps = _mvPasos(_mv.d), i = _mvPaso(_mv.d.dia, ps.length), P = ps[i]; return { i, tipo: P.tipo, t: P.t, filas: P.filas.length, dada: !!P.dada, rep: P.rep, prov: P.prov, recs: (P.provs || []).filter((v) => !v.rec && !v.soloPend).map((v) => v.prov), sinPedir: (P.provs || []).filter((v) => !v.rec && v.soloPend).map((v) => v.prov) }; });
@@ -200,7 +207,7 @@ async function sesionRobot() {
       }
       if (P.tipo === 'bolsa' && !P.dada) {
         const antes = await pg.evaluate(() => ({ q: (window.syncQueue || []).length, b: (window.__bloqueados || []).length }));
-        const r = await tocar(pg, '.mv-paso .mv-dar');
+        const r = await tocar(pg, '.mv-pie .mv-dar');   /* (F, 3/12/2026) la acción grande vive en el pie */
         chk('paso ' + (i + 1) + ': «Le di la bolsa a …» se toca', r.ok, r);
         await T(1500);
         /* La carne pregunta pieza por pieza: va todo. */
@@ -303,8 +310,18 @@ async function sesionRobot() {
           chk('lleva a Compras › Recibir con ese proveedor (' + sel + ')', !!sel && (MODO === 'prueba' || prov.indexOf(String(sel).split(' · ')[0].trim()) >= 0), sel);   /* (27/11, 878) el botón dice «· llega hoy» */
         }
       } else {
-        const r = await tocar(pg, '.mv-pie .mv-sig');
-        chk('paso ' + (i + 1) + ': el botón de abajo pasa al siguiente', r.ok && await pg.evaluate((i) => _mvPaso(_mv.d.dia, 99) === i + 1, i), r);
+        /* (F, 3/12/2026) La hoja de ruta: dentro de la hoja, hecha la parada, la acción grande es «Siguiente parada» y la
+           lleva; la parada que sigue es de otro día → se abre a propósito (como tocándola en «Ver toda la hoja») y lo dice. */
+        const hj = await pg.evaluate((i) => { const ps = _mvPasos(_mv.d), H = _mvHoja(_mv.d, ps, _mvTics(_mv.d.dia)); return { yo: H.idx.indexOf(i), sig: H.idx.indexOf(i + 1), listo: _mvPasoListo(ps[i], _mvTics(_mv.d.dia)), acc: (document.querySelector('.mv-pie .mv-accion') || {}).textContent || '', T: H.T }; }, i);
+        if (hj.listo && hj.yo >= 0 && hj.sig >= 0) chk('parada ' + (hj.yo + 1) + ' hecha: la acción grande es «Siguiente parada» (' + hj.acc + ')', hj.acc === 'Siguiente parada', hj);
+        if (hj.yo >= 0 && hj.sig >= 0) {
+          const r = await tocar(pg, hj.listo ? '.mv-pie .mv-accion' : '.mv-pie .mv-sig2');
+          chk('paso ' + (i + 1) + ': el pie pasa a la siguiente parada de la hoja', r.ok && await pg.evaluate((i) => _mvPaso(_mv.d.dia, 99) === i + 1, i), r);
+        } else {
+          await pg.evaluate((j) => mvIr(j), i + 1); await T(200);
+          const fu = await pg.evaluate((j) => { const ps = _mvPasos(_mv.d), H = _mvHoja(_mv.d, ps, _mvTics(_mv.d.dia)), en = H.idx.indexOf(j) >= 0; return { en, ok: _mvPaso(_mv.d.dia, 99) === j && (en || /Esta parada es del/.test(document.getElementById('mvBody').innerText)) }; }, i + 1);
+          chk('paso ' + (i + 2) + (fu.en ? ' (otra parte de la hoja) se abre' : ' es de otro día que la hoja (' + hj.T + '): se abre y lo dice'), fu.ok, fu);
+        }
       }
     }
     if (MODO === 'prueba') chk('se dieron las 2 bolsas de PRUEBA (Rep A con 2 pedidos, Rep B con 2: uno ya marcado entregado sin la bolsa, 879)', enviados.length === 2 && enviados.some((e) => /Rep A/.test(e.rep) && e.rows.length === 2) && enviados.some((e) => /Rep B/.test(e.rep) && e.rows.length === 2), enviados);

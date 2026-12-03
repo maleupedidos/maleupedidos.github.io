@@ -111,7 +111,8 @@ async function textoPasos(pg) {
     /* ── A ── (SIN_A=1 la saltea: para correr B y C contra una versión vieja) */
     if (!process.env.SIN_A) {
     const tit = await pg.evaluate(() => document.querySelector('.mv-dia').textContent);
-    chk('A: fuera del día dice «Próximo recorrido» con la fecha (' + tit + ')', /^Próximo recorrido · \S+ \d+\/\d+$/.test(tit) && tit.indexOf(String(+D.dia.slice(8)) + '/' + (+D.dia.slice(5, 7))) >= 0, tit);
+    const TH = await pg.evaluate(() => _mvHoja(_mv.d, _mvPasos(_mv.d), _mvTics(_mv.d.dia)).T);
+    chk('A + F: fuera del día dice «Próximo recorrido» con el día de la hoja: el de la carne, antes del recorrido (' + tit + ')', /^Próximo recorrido · \S+ \d+\/\d+$/.test(tit) && TH < D.dia && tit.indexOf(String(+TH.slice(8)) + '/' + (+TH.slice(5, 7))) >= 0, { tit, TH });
     const txt = await textoPasos(pg);
     const conHoy = txt.map((t, i) => ({ i: i + 1, l: t.split('\n').filter((l) => /\bhoy\b/i.test(l) && !/^Hoy es .*Salís hoy/i.test(l.trim()) && !/Salgo hoy/.test(l)) })).filter((x) => x.l.length);
     chk('A: ningún paso dice «hoy» fuera del día (' + txt.length + ' pasos mirados)', txt.length >= 5 && !conHoy.length, conHoy);
@@ -151,20 +152,32 @@ async function textoPasos(pg) {
     estado.adelFalla = false;
 
     }
+    /* ── F: la hoja de ruta ── */
+    const f0 = await pg.evaluate(() => { mvIr(_mvHoja(_mv.d, _mvPasos(_mv.d), _mvTics(_mv.d.dia)).idx[0]); const ps = _mvPasos(_mv.d), H = _mvHoja(_mv.d, ps, _mvTics(_mv.d.dia)); return { solo: H.idx.map((j) => ps[j].tipo), desp: H.despues.length, prog: document.querySelector('.mv-prog span').textContent, pie: document.querySelectorAll('.mv-pie button').length, acc: document.querySelectorAll('.mv-pie .mv-accion').length }; });
+    chk('F: la hoja del próximo día con algo es solo la carne; lo del recorrido va después (' + f0.desp + ' paradas)', f0.solo.length === 1 && f0.solo[0] === 'carne' && f0.desp >= 5 && f0.prog === 'Parada 1 de 1', f0);
+    chk('F: abajo, una sola acción grande y las dos flechas', f0.pie === 3 && f0.acc === 1, f0);
+    await pg.evaluate(() => { window.__dowCarne = _mv.d.carne.habitual[0].dow; _mv.d.carne.habitual[0].dow = new Date().getDay(); mvRender(); _mvContar(); }); await T(200);
+    const f1 = await pg.evaluate(() => ({ t: document.querySelector('.mv-dia').textContent, adel: (document.querySelector('.mv-adel-si') || {}).textContent || '', n: (document.getElementById('tabViernesCount') || {}).textContent, acc: document.querySelector('.mv-pie .mv-accion').textContent }));
+    chk('F: si hoy hay que buscar la carne: «Hoy, … · tu hoja de ruta», con «Cargar la carne» abajo (' + f1.t + ')', /^Hoy, \S+ \d+\/\d+ · tu hoja de ruta$/.test(f1.t) && f1.acc === 'Cargar la carne', f1);
+    chk('F: y ofrece traer lo de después: «Después: …, N paradas. ¿Las hacés hoy?» (' + f1.adel + ')', /^Después: \S+ \d+\/\d+, \d+ paradas\. ¿Las hacés hoy\?Salgo hoy$/.test(f1.adel), f1.adel);
+    chk('F: el contador de la pestaña cuenta la parada de hoy', f1.n === '1', f1.n);
+    if (process.env.OUT) await pg.screenshot({ path: require('path').join(process.env.OUT, 'abc_' + ancho + '_hoja_hoy.png') });
+    await pg.evaluate(() => { _mv.d.carne.habitual[0].dow = window.__dowCarne; mvRender(); _mvContar(); }); await T(200);
+
     /* ── C (sin cargar) ── */
     const ps = await pg.evaluate(() => _mvPasos(_mv.d).map((p) => ({ t: p.tipo, id: p.id, tt: p.t, s: p.s })));
     const iC = ps.findIndex((p) => p.t === 'carne');
     chk('C: la carne es un paso de proveedor, antes del recorrido porque se busca el día antes (paso ' + (iC + 1) + ')', iC === 0 && ps[0].tt === 'Retirás de PRUEBA Carnes', ps);
     if (iC >= 0) {
     await pg.evaluate((i) => mvIr(i), iC); await T(200);
-    const c0 = await pg.evaluate(() => ({ s: document.querySelector('.mv-donde p').textContent, txt: document.querySelector('.mv-paso').innerText, btn: [].map.call(document.querySelectorAll('.mv-paso button'), (b) => b.textContent) }));
+    const c0 = await pg.evaluate(() => ({ s: document.querySelector('.mv-donde p').textContent, txt: document.querySelector('.mv-paso').innerText, btn: [].map.call(document.querySelectorAll('.mv-paso button'), (b) => b.textContent), acc: document.querySelector('.mv-pie .mv-accion').textContent }));
     chk('C: su día propio, y cuándo se suele buscar (' + c0.s + ')', /^Carne · \S+ \d+\/\d+ \(se suele buscar el \S+\)$/.test(c0.s), c0.s);
     chk('C: sin cargar, la carne de las bolsas que no tiene pieza (1,200 kg de Lomo para Rep B)', /1,200 kg[\s\S]*Carne Lomo[\s\S]*para PRUEBA Rep B/.test(c0.txt), c0.txt);
     chk('C: dice a dónde va: el freezer de carnes de lo de Tadeo (Tadeo, 3/12 10:10)', /La llevás a lo de Tadeo, al freezer de carnes/.test(c0.txt) && /Recibir › Carne, en el Depósito Ustariz/.test(c0.txt), c0.txt);
-    chk('C: «Pagar al retirar» y «Cargar la carne»', c0.btn.indexOf('Pagar al retirar') >= 0 && c0.btn.indexOf('Cargar la carne') >= 0, c0.btn);
+    chk('C: «Pagar al retirar» en la parada y «Cargar la carne» como acción grande del pie', c0.btn.indexOf('Pagar al retirar') >= 0 && c0.acc === 'Cargar la carne', c0);
     chk('C: sin cargar, el paso no está listo', await pg.evaluate((i) => !_mvPasoListo(_mvPasos(_mv.d)[i], _mvTics(_mv.d.dia)), iC));
     await pg.evaluate(() => { window.__irCarne = 0; const f = window.irRecibirCarne; window.irRecibirCarne = function () { window.__irCarne++; return f && f(); }; });
-    const rC = await pg.locator('.mv-paso button', { hasText: 'Cargar la carne' }).click().then(() => true).catch((e) => String(e));
+    const rC = await pg.locator('.mv-pie button', { hasText: 'Cargar la carne' }).click().then(() => true).catch((e) => String(e));
     await T(800);
     chk('C: «Cargar la carne» abre Recibir › Carne', rC === true && await pg.evaluate(() => window.__irCarne === 1), rC);
     await pg.evaluate(() => { go('ruta'); switchTab('viernes'); }); await T(800);
@@ -173,34 +186,35 @@ async function textoPasos(pg) {
     /* ── B ── */
     const iA = ps.findIndex((p) => p.id === 'bolsa:PRUEBA Rep A'), iB = ps.findIndex((p) => p.id === 'bolsa:PRUEBA Rep B');
     await pg.evaluate((i) => mvIr(i), iA); await T(200);
-    const b0 = await pg.evaluate(() => ({ dis: document.querySelector('.mv-paso .mv-dar').disabled, falta: (document.querySelector('.mv-falta-box') || {}).innerText || '', ir: [].map.call(document.querySelectorAll('.mv-falta-box button'), (b) => b.textContent) }));
+    const b0 = await pg.evaluate(() => ({ dis: document.querySelector('.mv-pie .mv-dar').disabled, falta: (document.querySelector('.mv-falta-box') || {}).innerText || '', ir: [].map.call(document.querySelectorAll('.mv-falta-box button'), (b) => b.textContent) }));
     chk('B: sin nada tildado, «Le di la bolsa» está deshabilitado', b0.dis === true, b0);
     if (process.env.OUT) { await pg.evaluate(() => { const b = document.querySelector('.mv-falta-box'); if (b) b.scrollIntoView({ block: 'start' }); }); await pg.screenshot({ path: require('path').join(process.env.OUT, 'abc_' + ancho + '_bolsa_falta.png') }); await pg.evaluate(() => window.scrollTo(0, 0)); }
-    chk('B: dice qué falta y de qué paso (Pizza del freezer de Tadeo, Tarta de PRUEBA Proveedor)', /Pizza Margarita: sacar del freezer de Tadeo · paso \d/.test(b0.falta) && /Tarta Jamón y Queso: retirar de PRUEBA Proveedor · paso \d/.test(b0.falta), b0.falta);
-    const nTam = await pg.evaluate(() => { const b = document.querySelector('.mv-paso .mv-dar').getBoundingClientRect(); return Math.round(b.height); });
+    chk('B + F: dice qué falta y de qué parada o de qué día (Pizza del freezer de Tadeo, Tarta de PRUEBA Proveedor)', /Pizza Margarita: sacar del freezer de Tadeo · (parada \d|del \S+ \d+\/\d+)/.test(b0.falta) && /Tarta Jamón y Queso: retirar de PRUEBA Proveedor · (parada \d|del \S+ \d+\/\d+)/.test(b0.falta), b0.falta);
+    const nTam = await pg.evaluate(() => { const b = document.querySelector('.mv-pie .mv-dar').getBoundingClientRect(); return Math.round(b.height); });
     chk('B: el botón deshabilitado sigue grande (' + nTam + ' px)', nTam >= 44);
     /* «Ir al paso» lleva al freezer; se tilda; vuelve a la bolsa. */
     const iUst = ps.findIndex((p) => p.id === 'dep:ustariz'), iProv = ps.findIndex((p) => p.id === 'prov:PRUEBA Proveedor');
-    await pg.locator('.mv-falta-box button', { hasText: 'Ir al paso ' + (iUst + 1) }).click(); await T(300);
-    chk('B: «Ir al paso ' + (iUst + 1) + '» lleva al freezer de Tadeo', await pg.evaluate((i) => _mvPaso(_mv.d.dia, 99) === i, iUst));
+    const irTxt = await pg.evaluate((i) => { const b = [].filter.call(document.querySelectorAll('.mv-falta-box button'), (x) => x.getAttribute('onclick') === 'mvIr(' + i + ')')[0]; if (!b) return ''; b.click(); return b.textContent; }, iUst); await T(300);
+    chk('B: «' + irTxt + '» lleva al freezer de Tadeo', /^Ir a /.test(irTxt) && await pg.evaluate((i) => _mvPaso(_mv.d.dia, 99) === i, iUst), irTxt);
+    chk('F: una parada de otro día, abierta a propósito, lo dice y deja volver a la hoja', /Esta parada es del \S+ \d+\/\d+/.test(await pg.evaluate(() => document.getElementById('mvBody').innerText)) && (await pg.locator('#mvBody .mv-lnk', { hasText: 'Volver a la hoja' }).count()) === 1);
     await pg.evaluate(() => [].forEach.call(document.querySelectorAll('.mv-paso li.mv-f[role="checkbox"]'), (li) => { if (li.getAttribute('aria-checked') !== 'true' && /PRUEBA Rep A/.test(li.textContent)) li.click(); }));
     await pg.evaluate((i) => mvIr(i), iA); await T(200);
-    const b1 = await pg.evaluate(() => ({ dis: document.querySelector('.mv-paso .mv-dar').disabled, falta: (document.querySelector('.mv-falta-box') || {}).innerText || '' }));
+    const b1 = await pg.evaluate(() => ({ dis: document.querySelector('.mv-pie .mv-dar').disabled, falta: (document.querySelector('.mv-falta-box') || {}).innerText || '' }));
     chk('B: con el freezer tildado, falta solo el proveedor', b1.dis && !/Pizza/.test(b1.falta) && /Tarta Jamón y Queso/.test(b1.falta), b1);
-    chk('B: tocar el botón deshabilitado no da la bolsa', await pg.evaluate(() => { const q = (window.syncQueue || []).length; document.querySelector('.mv-paso .mv-dar').click(); return (window.syncQueue || []).length === q; }));
+    chk('B: tocar el botón deshabilitado no da la bolsa', await pg.evaluate(() => { const q = (window.syncQueue || []).length; document.querySelector('.mv-pie .mv-dar').click(); return (window.syncQueue || []).length === q; }));
     await pg.evaluate((i) => mvIr(i), iProv); await T(200);
     await pg.evaluate(() => [].forEach.call(document.querySelectorAll('.mv-paso li.mv-f[role="checkbox"]'), (li) => { if (li.getAttribute('aria-checked') !== 'true') li.click(); }));
     await pg.evaluate((i) => mvIr(i), iA); await T(200);
-    const b2 = await pg.evaluate(() => ({ dis: document.querySelector('.mv-paso .mv-dar').disabled, falta: !!document.querySelector('.mv-falta-box') }));
+    const b2 = await pg.evaluate(() => ({ dis: document.querySelector('.mv-pie .mv-dar').disabled, falta: !!document.querySelector('.mv-falta-box') }));
     chk('B: con todo en mano, «Le di la bolsa» se habilita y no hay «te falta»', !b2.dis && !b2.falta, b2);
     /* Rep B: el lomo no tiene pieza (falta sin origen) → se avisa y pregunta; lo suyo del freezer de Tadeo, tildado. */
     await pg.evaluate((i) => mvIr(i), iUst); await T(200);
     await pg.evaluate(() => [].forEach.call(document.querySelectorAll('.mv-paso li.mv-f[role="checkbox"]'), (li) => { if (li.getAttribute('aria-checked') !== 'true') li.click(); }));
     await pg.evaluate((i) => mvIr(i), iB); await T(200);
-    const b3 = await pg.evaluate(() => ({ dis: document.querySelector('.mv-paso .mv-dar').disabled, avisos: [].map.call(document.querySelectorAll('.mv-paso .mv-aviso'), (a) => a.innerText).join(' | ') }));
+    const b3 = await pg.evaluate(() => ({ dis: document.querySelector('.mv-pie .mv-dar').disabled, avisos: [].map.call(document.querySelectorAll('.mv-paso .mv-aviso'), (a) => a.innerText).join(' | ') }));
     chk('B: Rep B (lo que sale de un paso, tildado) se puede dar, y avisa «Va sin» el lomo sin pieza', !b3.dis && /Va sin 1,200 kg Carne Lomo: avisale a PRUEBA/.test(b3.avisos), b3);
     await pg.evaluate(() => { window.__confirms = []; window.__confirmResp = false; });
-    await pg.evaluate(() => document.querySelector('.mv-paso .mv-dar').click()); await T(300);
+    await pg.evaluate(() => document.querySelector('.mv-pie .mv-dar').click()); await T(300);
     const cf = await pg.evaluate(() => window.__confirms.slice());
     chk('B: dar la bolsa de Rep B pregunta «Va sin … ¿Le avisaste?» (y al decir que no, no la da)', cf.some((m) => /^Va sin 1,200 kg Carne Lomo\.[\s\S]*Le avisaste a PRUEBA/.test(m)), cf);
     await pg.evaluate(() => { window.__confirmResp = true; });
@@ -235,6 +249,18 @@ async function textoPasos(pg) {
     chk('C: cargada, dice la compra y cada corte con sus piezas (Lomo 5 piezas, Entraña sin piezas todavía)', /Cargada: CC-PR1/.test(c1.txt) && /Carne Lomo\s*5 piezas cargadas/.test(c1.txt) && /Carne Entraña\s*sin piezas cargadas todavía/.test(c1.txt), c1.txt);
     chk('C: cargada, «Pagás al retirar» con el total ($250.000)', /250\.000/.test(c1.txt), c1.txt);
     chk('C: cargada, ya no dice cuándo se suele buscar', !/se suele buscar/.test(c1.s), c1.s);
+    }
+    /* ── F: «Saqué todo» y la hoja que avanza ── */
+    await pg.evaluate((i) => { [].forEach.call(document.querySelectorAll('.mv-paso li.mv-f[aria-checked="true"]'), () => {}); mvIr(i); }, iUst); await T(200);
+    const kU = await pg.evaluate(() => Object.keys(_mvTics(_mv.d.dia)).filter((k) => /^dep:ustariz\|\|/.test(k)));
+    await pg.evaluate((ks) => { _mvTicSet(ks, false); mvRender(); }, kU); await T(400);
+    const s0 = await pg.evaluate(() => ({ acc: document.querySelector('.mv-pie .mv-accion').textContent, marc: document.querySelectorAll('.mv-paso li.mv-f[aria-checked="true"]').length, tot: document.querySelectorAll('.mv-paso li.mv-f[role="checkbox"]').length }));
+    await pg.locator('.mv-pie .mv-accion').click(); await T(400);
+    const s1 = await pg.evaluate(() => ({ acc: document.querySelector('.mv-pie .mv-accion').textContent, marc: document.querySelectorAll('.mv-paso li.mv-f[aria-checked="true"]').length, tot: document.querySelectorAll('.mv-paso li.mv-f[role="checkbox"]').length }));
+    chk('F: «Saqué todo» tilda la parada entera de una (' + s0.marc + ' → ' + s1.marc + ' de ' + s1.tot + ') y se queda ahí', s0.acc === 'Saqué todo' && s0.marc === 0 && s1.tot > 1 && s1.marc === s1.tot && s1.acc !== 'Saqué todo', { s0, s1 });
+    if (iC >= 0) {
+      const f2 = await pg.evaluate(() => { const ps = _mvPasos(_mv.d), H = _mvHoja(_mv.d, ps, _mvTics(_mv.d.dia)); return { T: H.T, t: document.querySelector('.mv-dia').textContent, carne: H.idx.some((j) => ps[j].tipo === 'carne' && ps[j].dia < H.T) }; });
+      chk('F: hecha la carne, la hoja pasa al día del recorrido (' + f2.t + ')', f2.T === D.dia && /^Próximo recorrido · /.test(f2.t) && !f2.carne, f2);
     }
     chk('cero errores de consola', err.length === 0, err);
     await ctx.close();

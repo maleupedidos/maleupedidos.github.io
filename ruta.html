@@ -1617,6 +1617,12 @@ details.np-mas[open]{padding-bottom:6px}
 .mv-pie{position:sticky;bottom:0;display:flex;gap:10px;padding:10px 0 calc(10px + var(--sab));margin:0 -12px;padding-left:12px;padding-right:12px;background:linear-gradient(to top,var(--bg) 80%,rgba(245,242,235,0));z-index:5}
 .mv-pie .mv-ant{flex:0 0 34%}
 .mv-pie .mv-sig{flex:1}
+/* (F) El pie: una sola acción grande y, a los costados, anterior / siguiente chicos. */
+.mv-pie .mv-flecha{flex:0 0 56px;width:56px;min-height:58px;padding:0;font-size:30px;line-height:1;background:#fff;color:var(--brown);border-color:var(--beige)}
+.mv-pie .mv-flecha[disabled]{opacity:.35}
+.mv-pie .mv-accion{flex:1 1 auto;width:auto;margin:0;min-height:58px;font-size:18px;line-height:1.15;padding:8px 12px}
+.mv-todos-dia{margin:14px 4px 6px;font-size:13px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--brown);opacity:.75}
+.mv-todos-desp .mv-ir{opacity:.8}
 @media (min-width:700px){#viernesView{max-width:620px;margin:0 auto}.mv-pie{bottom:26px}}
 </style>
 </head>
@@ -14403,7 +14409,34 @@ function _mvPasos(d) {
   recorrido.forEach(function (p) { (p.items || []).forEach(function (it) { if (!it.pieza) c.bolsas += (Number(it.q) || 0) - (Number(it.falta) || 0); }); });
   fin.cuadre = c;
   pasos.push(fin);
+  /* (F, 3/12/2026) Cada parada con su día (Tadeo 11:35: «el día lo pone cada proveedor»). El proveedor: el día en que llega
+     lo que falta retirar (`llega` de su OC, si está fijado); si no, el del recorrido. La carne ya trae el suyo. Freezers,
+     bolsas, entregas y el final: el día del recorrido. Adelantado («Salgo hoy»): todo lo que era después, hoy. */
+  var hoyIso = _mvHoyIso(), adelHoy = _mvEsElDia(d);
+  pasos.forEach(function (ps) {
+    if (ps.tipo === 'prov') {
+      var v = (d.provs || []).filter(function (x) { return x.prov === ps.prov; })[0], ll = '';
+      ((v && v.lineas) || []).forEach(function (l) { var x = /^\d{4}-\d{2}-\d{2}/.exec(String(l.llega || '')); if (!l.rec && x && (!ll || x[0] < ll)) ll = x[0]; });
+      ps.dia = ll || d.dia;
+    } else if (!ps.dia) ps.dia = d.dia;
+    if (adelHoy && ps.dia > hoyIso) ps.dia = hoyIso;
+  });
   return pasos;
+}
+/* (F) La hoja de ruta: las paradas del PRÓXIMO día con algo para retirar o entregar (Tadeo 11:35: «el jueves se ve la carne
+   más lo que se adelante, el viernes el resto»). `T` = hoy si queda algo pendiente para hoy o antes; si no, el primer día con
+   algo pendiente. La hoja: las paradas de ese día (hechas o no) y lo que quedó pendiente de antes. `despues`: el resto, por día. */
+function _mvHoja(d, ps, tics) {
+  var hoy = _mvHoyIso(), pend = ps.filter(function (p) { return !_mvPasoListo(p, tics); });
+  var T = pend.some(function (p) { return p.dia <= hoy; }) ? hoy
+    : pend.length ? pend.map(function (p) { return p.dia; }).sort()[0] : d.dia;
+  var idx = [], despues = [];
+  ps.forEach(function (p, j) {
+    if (p.dia > T) despues.push(j);
+    else if (p.dia === T || !_mvPasoListo(p, tics)) idx.push(j);
+  });
+  if (!idx.length) idx = ps.map(function (p, j) { return j; });
+  return { T: T, hoy: T === hoy, idx: idx, despues: despues };
 }
 /* (C, 1012) Un paso por proveedor de carne: el que tiene una compra cargada en la semana del recorrido y, si no, el
    habitual (las últimas 5 semanas). Su día: el de la compra; sin compra, el día en que se suele buscar. Lo comprado por
@@ -14565,10 +14598,10 @@ function _mvContar() {
   try { _mvTabPintar(); } catch (eT) {}
   try {
     var el = document.getElementById('tabViernesCount'); if (!el || !_mv.d) return;
-    var ps = _mvPasos(_mv.d), tics = _mvTics(_mv.d.dia);
-    var falta = ps.filter(function (p) { return !_mvPasoListo(p, tics); }).length;
-    /* (A) El número de pasos pendientes, solo el día del recorrido (o adelantado): el resto de la semana no apura. */
-    el.textContent = _mvEsElDia(_mv.d) && (_mv.d.pedidos || []).some(function (p) { return p.red; }) ? (falta || '') : '';
+    var ps = _mvPasos(_mv.d), tics = _mvTics(_mv.d.dia), H = _mvHoja(_mv.d, ps, tics);
+    var falta = H.idx.filter(function (j) { return !_mvPasoListo(ps[j], tics); }).length;
+    /* (A + F) Las paradas pendientes de la hoja de HOY: el jueves, la carne; otro día sin nada, nada (no apura). */
+    el.textContent = H.hoy ? (falta || '') : '';
   } catch (e) {}
 }
 function mvRender() {
@@ -14578,42 +14611,97 @@ function mvRender() {
     if (!_mv.err) mvPedir(false);
     return;
   }
-  var d = _mv.d, ps = _mvPasos(d), tics = _mvTics(d.dia), i = _mvPaso(d.dia, ps.length), P = ps[i];
+  var d = _mv.d, ps = _mvPasos(d), tics = _mvTics(d.dia), H = _mvHoja(d, ps, tics), i = _mvParada(d, ps, H, tics), P = ps[i];
+  var k = H.idx.indexOf(i), fuera = k < 0;
   if (!(d.pedidos || []).some(function (p) { return p.red; }) && !(d.provs || []).length && !((d.carne && d.carne.compras) || []).length) {
     box.innerHTML = '<div class="mv-cargando"><b>' + _mvE(_mvDiaTxt(d.dia)) + '</b><br>No hay bolsas de representantes ni retiros para ese día.</div>';
     return;
   }
-  var hechos = ps.filter(function (p) { return _mvPasoListo(p, tics); }).length;
-  /* (A) Su día: «Hoy, …». Adelantado: hoy, con el recorrido de su día. Si no: el próximo, con su fecha, y Lucas lo puede
-     adelantar entero a hoy. */
+  var hechos = H.idx.filter(function (j) { return _mvPasoListo(ps[j], tics); }).length;
+  /* (A + F) La hoja de ruta: la de hoy si hoy hay algo («Hoy, jueves 3/12 · tu hoja de ruta»; su día: «tu recorrido»;
+     adelantado: «el recorrido del …, adelantado»); si no, la del próximo día con algo («Próximo recorrido · …»). */
   var hoyIso = _mvHoyIso(), elDia = _mvEsElDia(d), adel = elDia && d.dia !== hoyIso;
   var titulo = d.dia === hoyIso ? 'Hoy, ' + _mvDiaTxt(d.dia).toLowerCase() + ' · tu recorrido'
     : adel ? 'Hoy, ' + _mvDiaTxt(hoyIso).toLowerCase() + ' · el recorrido del ' + _mvDiaTxt(d.dia).toLowerCase() + ', adelantado'
-    : 'Próximo recorrido · ' + _mvDiaTxt(d.dia);
+    : H.hoy ? 'Hoy, ' + _mvDiaTxt(hoyIso).toLowerCase() + ' · tu hoja de ruta'
+    : 'Próximo recorrido · ' + _mvDiaTxt(H.T);
   var h = '<div class="mv-top"><div class="mv-dia">' + _mvE(titulo) + '</div>'
-    + '<div class="mv-prog"><div class="mv-bar"><i style="width:' + Math.round(100 * hechos / ps.length) + '%"></i></div><span>Paso ' + (i + 1) + ' de ' + ps.length + '</span></div></div>';
+    + '<div class="mv-prog"><div class="mv-bar"><i style="width:' + Math.round(100 * hechos / H.idx.length) + '%"></i></div><span>'
+    + (fuera ? _mvE(_mvDiaTxt(P.dia)) : 'Parada ' + (k + 1) + ' de ' + H.idx.length) + '</span></div></div>';
   var quien = adel ? _mvAdelQuien(_mvAdelanto()) : '';
   if (adel) h += '<div class="mv-adel"><span>' + (quien ? 'Lo adelantó ' + _mvE(quien) + ' a hoy.' : 'Lo adelantaste a hoy.') + '</span><button type="button" class="mv-lnk" onclick="mvAdelantar(false)">Deshacer</button></div>';
-  else if (!elDia && d.dia > hoyIso) h += '<div class="mv-adel mv-adel-si"><span>Hoy es ' + _mvE(_mvDiaTxt(hoyIso).toLowerCase()) + '. ¿Salís hoy con este recorrido?</span>'
-    + '<button type="button" class="mv-btn mv-sec" onclick="mvAdelantar(true)">Salgo hoy</button></div>';
+  else if (!elDia && d.dia > hoyIso) {
+    /* Lo que queda para después (el día del recorrido): se puede traer entero a hoy. */
+    var nDesp = H.despues.length, diaDesp = nDesp ? ps[H.despues[0]].dia : d.dia;
+    h += '<div class="mv-adel mv-adel-si"><span>' + (H.hoy && nDesp
+        ? 'Después: ' + _mvE(_mvDiaTxt(diaDesp).toLowerCase()) + ', ' + nDesp + (nDesp === 1 ? ' parada' : ' paradas') + '. ¿Las hacés hoy?'
+        : 'Hoy es ' + _mvE(_mvDiaTxt(hoyIso).toLowerCase()) + '. ¿Salís hoy con este recorrido?')
+      + '</span><button type="button" class="mv-btn mv-sec" onclick="mvAdelantar(true)">Salgo hoy</button></div>';
+  }
   var nCola = _mvTicCola(d.dia).length;
   if (nCola && _mv.ticErr && _mv.ticErrBase) h += '<div class="mv-aviso mv-cola">No pude guardar ' + (nCola === 1 ? 'un tilde' : nCola + ' tildes') + ' (' + _mvE(_mv.ticErr) + '): quedan en este teléfono y lo vuelvo a intentar solo.</div>';
   else if (nCola && _mv.ticErr) h += '<div class="mv-aviso mv-cola">Sin señal: ' + (nCola === 1 ? 'un tilde quedó' : nCola + ' tildes quedaron') + ' guardado' + (nCola === 1 ? '' : 's') + ' en este teléfono y sube' + (nCola === 1 ? '' : 'n') + ' solo' + (nCola === 1 ? '' : 's') + ' cuando vuelva.</div>';
   if (_mv.err) h += '<div class="mv-aviso">No pude actualizar (' + _mvE(_mv.err) + '): ves lo de ' + _mvE(typeof _hace === 'function' ? _hace(_mv.t) : 'antes') + '.</div>';
-  /* Todo el recorrido, plegado: tocar un paso lleva a ese paso. */
-  h += '<details class="mv-todos"><summary>Ver todo el recorrido</summary><ol>' + ps.map(function (p, j) {
-    var ok = _mvPasoListo(p, tics);
-    return '<li><button type="button" class="mv-ir' + (j === i ? ' on' : '') + (ok ? ' ok' : '') + '" onclick="mvIr(' + j + ')"><span class="mv-ir-n">' + (ok ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>' : (j + 1)) + '</span><span><b>' + _mvE(p.t) + '</b><small>' + _mvE(p.s || '') + '</small></span></button></li>';
-  }).join('') + '</ol></details>';
+  /* La hoja entera, plegada: tocar una parada lleva a esa parada. Lo de otro día, abajo, con su día. */
+  var item = function (j, n) {
+    var p = ps[j], ok = _mvPasoListo(p, tics);
+    return '<li><button type="button" class="mv-ir' + (j === i ? ' on' : '') + (ok ? ' ok' : '') + '" onclick="mvIr(' + j + ')"><span class="mv-ir-n">' + (ok ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>' : n) + '</span><span><b>' + _mvE(p.t) + '</b><small>' + _mvE(p.s || '') + '</small></span></button></li>';
+  };
+  h += '<details class="mv-todos"><summary>Ver toda la hoja de ruta</summary><ol>' + H.idx.map(function (j, n) { return item(j, n + 1); }).join('') + '</ol>';
+  if (H.despues.length) {
+    var porDia = {}; H.despues.forEach(function (j) { (porDia[ps[j].dia] = porDia[ps[j].dia] || []).push(j); });
+    Object.keys(porDia).sort().forEach(function (dd) { h += '<div class="mv-todos-dia">' + _mvE(_mvDiaTxt(dd)) + '</div><ol class="mv-todos-desp">' + porDia[dd].map(function (j) { return item(j, '·'); }).join('') + '</ol>'; });
+  }
+  h += '</details>';
+  if (fuera) h += '<div class="mv-adel"><span>Esta parada es del ' + _mvE(_mvDiaTxt(P.dia).toLowerCase()) + '.</span><button type="button" class="mv-lnk" onclick="mvIr(' + H.idx[0] + ')">Volver a la hoja</button></div>';
   h += '<section class="mv-paso" data-paso="' + _mvE(P.id) + '">' + _mvPasoHTML(d, P, i, tics) + '</section>';
-  /* Abajo, al alcance del pulgar. */
-  var ult = i === ps.length - 1;
+  /* (F) Abajo, al alcance del pulgar: UNA acción grande (la de esta parada) y, a los costados, ir a la anterior o a la
+     siguiente de la hoja. Cuando la parada está hecha, la acción grande es seguir. */
+  var A = _mvAccion(d, ps, P, tics, H, i);
+  var kAnt = fuera ? -1 : k - 1, kSig = fuera ? 0 : k + 1;
   h += '<div class="mv-pie">'
-    + '<button type="button" class="mv-btn mv-ant"' + (i === 0 ? ' disabled' : '') + ' onclick="mvIr(' + (i - 1) + ')">Anterior</button>'
-    + (ult ? '<button type="button" class="mv-btn mv-sig" onclick="mvIr(0)">Volver al paso 1</button>'
-           : '<button type="button" class="mv-btn mv-sig" onclick="mvSiguiente()">' + (_mvPasoListo(P, tics) ? 'Listo, sigo' : 'Siguiente') + '</button>')
+    + '<button type="button" class="mv-btn mv-flecha mv-ant" aria-label="Parada anterior"' + (kAnt < 0 ? ' disabled' : '') + ' onclick="mvIr(' + (kAnt < 0 ? i : H.idx[kAnt]) + ')">‹</button>'
+    + '<button type="button" class="mv-btn ' + A.cls + '"' + (A.dis ? ' disabled' : '') + ' onclick="' + A.on + '">' + A.txt + '</button>'
+    + '<button type="button" class="mv-btn mv-flecha mv-sig2" aria-label="Siguiente parada"' + (kSig >= H.idx.length ? ' disabled' : '') + ' onclick="mvSiguiente()">›</button>'
     + '</div>';
   box.innerHTML = h;
+}
+/* (F) La parada que se muestra: la elegida (dentro de la hoja, o una de otro día si se la tocó a propósito); si no, la
+   primera de la hoja que falta hacer. */
+function _mvParada(d, ps, H, tics) {
+  var x = _mvLS('mv_paso_' + d.dia);
+  if (typeof x === 'number' && x >= 0 && x < ps.length && (H.idx.indexOf(x) >= 0 || _mv.irFuera === x)) return x;
+  for (var n = 0; n < H.idx.length; n++) if (!_mvPasoListo(ps[H.idx[n]], tics)) return H.idx[n];
+  return H.idx[0];
+}
+/* (F) La acción grande de cada parada (una sola): freezer «Saqué todo», proveedor «Retiré todo», carne «Cargar la carne»,
+   bolsa «Le di la bolsa a …». Hecha: «Siguiente parada» (o, en la última, volver al principio). */
+function _mvAccion(d, ps, P, tics, H, i) {
+  var listo = _mvPasoListo(P, tics), k = H.idx.indexOf(i), ult = k === H.idx.length - 1;
+  var seguir = ult ? { txt: 'Volver a la primera parada', on: 'mvIr(' + H.idx[0] + ')', cls: 'mv-sec mv-accion' }
+                   : { txt: 'Siguiente parada', on: 'mvSiguiente()', cls: 'mv-sig mv-accion' };
+  /* Una parada de otro día, abierta a propósito: se puede hacer igual (su acción); hecha, vuelve a la hoja. */
+  if (k < 0) seguir = { txt: 'Volver a la hoja de ruta', on: 'mvIr(' + H.idx[0] + ')', cls: 'mv-sig mv-accion' };
+  if (P.tipo === 'bolsa' && !P.dada) {
+    var F = _mvBolsaFalta(ps, P, tics);
+    return { txt: 'Le di la bolsa a ' + _mvE(_mvPrimer(P.rep)), on: 'mvDarBolsa(\'' + _mvE(P.rep).replace(/'/g, "\\'") + '\')', cls: 'mv-dar mv-accion', dis: F.sacar.length > 0 };
+  }
+  if (P.tipo === 'carne' && !listo) return { txt: 'Cargar la carne', on: 'mvCargarCarne()', cls: 'mv-sig mv-accion' };
+  if ((P.tipo === 'dep' || P.tipo === 'prov') && !listo) {
+    return { txt: P.tipo === 'dep' ? 'Saqué todo' : 'Retiré todo', on: 'mvTodo(\'' + _mvE(P.id).replace(/'/g, "\\'") + '\')', cls: 'mv-sig mv-accion' };
+  }
+  return seguir;
+}
+/* «Saqué todo» / «Retiré todo»: tilda de una todos los renglones que faltan de esa parada. Se queda en la parada (que se
+   vea todo tildado) y la acción grande pasa a «Siguiente parada». */
+function mvTodo(pid) {
+  var d = _mv.d; if (!d) return; var ps = _mvPasos(d), tics = _mvTics(d.dia);
+  var P = ps.filter(function (p) { return p.id === pid; })[0]; if (!P) return;
+  var ks = P.filas.filter(function (f) { return !_mvHecha(P, f, tics); }).map(function (f) { return P.id + '||' + f.id; });
+  if (!ks.length && !P.filas.length) ks = [P.id + '||listo'];
+  if (ks.length) _mvTicSet(ks, true);
+  if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
+  mvRender(); _mvContar();
 }
 function _mvFilaHTML(P, f, tics, cuerpo) {
   var ok = _mvHecha(P, f, tics);
@@ -14630,8 +14718,10 @@ function _mvPzHTML(pz) {
   return '<span class="mv-pz">' + pz.map(function (z) { return '<span class="mv-pzi"><b>' + _mvE(z.id) + '</b> ' + _mvE(String(z.corte || '').replace(/^Carne\s+/i, '')) + ' · ' + _mvQ(z.kg, true) + '</span>'; }).join('') + '</span>';
 }
 function _mvPasoHTML(d, P, i, tics) {
-  var tipo = { dep: 'Freezer', prov: 'Proveedor', carne: 'Proveedor de carne', bolsa: 'Representante', equipo: 'Entregas', fin: 'Último paso' }[P.tipo] || '';
-  var h = '<div class="mv-donde"><small>Paso ' + (i + 1) + ' · ' + _mvE(tipo) + '</small><h2>' + _mvE(P.t) + '</h2>' + (P.s ? '<p>' + _mvE(P.s) + '</p>' : '') + '</div>';
+  var tipo = { dep: 'Freezer', prov: 'Proveedor', carne: 'Proveedor de carne', bolsa: 'Representante', equipo: 'Entregas', fin: 'Última parada' }[P.tipo] || '';
+  /* (F) Su número en la hoja de ruta; si es de otro día, su día. */
+  var Hx = _mvHoja(d, _mvPasos(d), tics), kx = Hx.idx.indexOf(i);
+  var h = '<div class="mv-donde"><small>' + (kx >= 0 ? 'Parada ' + (kx + 1) : _mvE(_mvDiaTxt(P.dia || d.dia))) + ' · ' + _mvE(tipo) + '</small><h2>' + _mvE(P.t) + '</h2>' + (P.s ? '<p>' + _mvE(P.s) + '</p>' : '') + '</div>';
   if (P.tipo === 'dep') {
     if (!P.filas.length) return h + '<div class="mv-vacio">' + _mvE(P.vacio) + '</div>';
     h += '<div class="mv-sub">Sacá esto del freezer (' + P.filas.length + (P.filas.length === 1 ? ' renglón' : ' renglones') + '). Tocá cada uno cuando lo tengas.</div><ul class="mv-filas">';
@@ -14668,7 +14758,7 @@ function _mvPasoHTML(d, P, i, tics) {
       h += '</ul>';
     }
     if (!P.cargada) {
-      h += '<div class="mv-sub">La carne no es una orden de compra: cuando la retires, cargala pieza por pieza en Recibir › Carne, en el Depósito Ustariz. Con la compra cargada, este paso queda listo.</div>';
+      h += '<div class="mv-sub">La carne no es una orden de compra: cuando la retires, cargala pieza por pieza en Recibir › Carne, en el Depósito Ustariz. Con la compra cargada, esta parada queda lista.</div>';
     } else {
       h += '<div class="mv-sub">Cargada: ' + P.compras.map(function (c) { return _mvE(c.id) + ' del ' + _mvE(_mvDiaTxt(c.fecha).toLowerCase()); }).join(' · ') + '.</div><ul class="mv-filas">';
       P.filas.forEach(function (f) {
@@ -14677,7 +14767,8 @@ function _mvPasoHTML(d, P, i, tics) {
       });
       h += '</ul>';
     }
-    return h + '<button type="button" class="mv-btn mv-sig mv-full" onclick="mvCargarCarne()">' + (P.cargada ? 'Ver la carne en Recibir' : 'Cargar la carne') + '</button>';
+    /* (F) «Cargar la carne» es la acción grande del pie; cargada, queda acá como algo para mirar. */
+    return h + (P.cargada ? '<button type="button" class="mv-btn mv-sec mv-full" onclick="mvCargarCarne()">Ver la carne en Recibir</button>' : '');
   }
   if (P.tipo === 'bolsa') {
     /* (879) Lo que el representante ya marcó entregado sin tener la bolsa: va igual, y se avisa. */
@@ -14685,12 +14776,14 @@ function _mvPasoHTML(d, P, i, tics) {
     if (yaEnt.length) h += '<div class="mv-aviso">' + _mvE(_mvPrimer(P.rep)) + ' ya ' + (yaEnt.length === 1 ? 'lo marcó entregado' : 'los marcó entregados') + ' sin tener la bolsa: '
       + yaEnt.map(function (p) { return _mvE(p.c) + ' (#' + _mvE(p.n) + ')'; }).join(' · ') + '. Va igual en la bolsa.</div>';
     /* (B) Qué falta tener en mano: lo que sale de un paso y no se tildó, con el botón para ir a ese paso. */
-    var F = P.dada ? { sacar: [], sin: [] } : _mvBolsaFalta(_mvPasos(d), P, tics);
+    var psB = _mvPasos(d), F = P.dada ? { sacar: [], sin: [] } : _mvBolsaFalta(psB, P, tics);
     if (F.sacar.length) {
+      /* (F) Con el número de parada de la hoja; si es de otro día, con su día. */
+      var HB = _mvHoja(d, psB, tics), nParada = function (j) { var n = HB.idx.indexOf(+j); return n >= 0 ? 'parada ' + (n + 1) : 'del ' + _mvDiaTxt(psB[j].dia).toLowerCase(); };
       var pasosF = {}; F.sacar.forEach(function (x) { if (x.paso >= 0) pasosF[x.paso] = 1; });
       h += '<div class="mv-aviso mv-falta-box"><b>Para darla te falta:</b><ul>' + F.sacar.map(function (x) {
-        return '<li>' + _mvQ(x.q, x.kg) + ' ' + _mvE(x.nom) + ': ' + _mvE(x.que) + (x.pend ? ' (todavía no se le pidió)' : '') + (x.paso >= 0 ? ' · paso ' + (x.paso + 1) : '') + '</li>';
-      }).join('') + '</ul>' + Object.keys(pasosF).slice(0, 3).map(function (j) { return '<button type="button" class="mv-btn mv-sec" onclick="mvIr(' + j + ')">Ir al paso ' + (+j + 1) + '</button>'; }).join(' ') + '</div>';
+        return '<li>' + _mvQ(x.q, x.kg) + ' ' + _mvE(x.nom) + ': ' + _mvE(x.que) + (x.pend ? ' (todavía no se le pidió)' : '') + (x.paso >= 0 ? ' · ' + nParada(x.paso) : '') + '</li>';
+      }).join('') + '</ul>' + Object.keys(pasosF).slice(0, 3).map(function (j) { var n = HB.idx.indexOf(+j); return '<button type="button" class="mv-btn mv-sec" onclick="mvIr(' + j + ')">' + (n >= 0 ? 'Ir a la parada ' + (n + 1) : 'Ir a ' + _mvE(psB[j].t)) + '</button>'; }).join(' ') + '</div>';
     }
     h += '<div class="mv-sub">La bolsa completa: todo esto va junto. ' + P.peds.map(function (p) { return _mvE(p.c); }).join(' · ') + '</div><ul class="mv-filas mv-bolsa">';
     P.filas.forEach(function (f) {
@@ -14703,7 +14796,8 @@ function _mvPasoHTML(d, P, i, tics) {
     h += '</ul>';
     if (P.dada) return h + '<div class="mv-listo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg> Ya le diste la bolsa a ' + _mvE(_mvPrimer(P.rep)) + '</div>';
     if (F.sin.length && !F.sacar.length) h += '<div class="mv-aviso">Va sin ' + F.sin.map(function (x) { return _mvQ(x.q, x.kg) + ' ' + _mvE(x.nom); }).join(', ') + ': avisale a ' + _mvE(_mvPrimer(P.rep)) + ' antes de dársela.</div>';
-    return h + '<button type="button" class="mv-btn mv-dar"' + (F.sacar.length ? ' disabled' : '') + ' onclick="mvDarBolsa(\'' + _mvE(P.rep).replace(/'/g, "\\'") + '\')">Le di la bolsa a ' + _mvE(_mvPrimer(P.rep)) + '</button>';
+    /* (F) «Le di la bolsa» es la acción grande del pie. */
+    return h;
   }
   if (P.tipo === 'equipo') {
     h += '<ul class="mv-filas">';
@@ -14745,18 +14839,23 @@ function _mvPasoHTML(d, P, i, tics) {
     + (Math.abs(c.salio + c.retiro - c.bolsas - c.dejas) < 0.01 ? ' · cierra' : ' · <b>no cierra</b>: avisale a Tadeo') + '</div><small>Sin la carne, que va por pieza.</small></details>';
   return h;
 }
-function mvIr(j) { if (!_mv.d) return; var n = _mvPasos(_mv.d).length; _mvLSset('mv_paso_' + _mv.d.dia, Math.max(0, Math.min(n - 1, j))); mvRender(); try { (document.getElementById('viernesView') || document.body).scrollIntoView({ block: 'start' }); window.scrollTo(0, 0); } catch (e) {} }
+function mvIr(j) { if (!_mv.d) return; var ps = _mvPasos(_mv.d), n = ps.length; j = Math.max(0, Math.min(n - 1, j));
+  /* (F) Una parada de otro día se puede mirar si se la toca a propósito. */
+  _mv.irFuera = _mvHoja(_mv.d, ps, _mvTics(_mv.d.dia)).idx.indexOf(j) < 0 ? j : -1;
+  _mvLSset('mv_paso_' + _mv.d.dia, j); mvRender(); try { (document.getElementById('viernesView') || document.body).scrollIntoView({ block: 'start' }); window.scrollTo(0, 0); } catch (e) {} }
 function mvSiguiente() {
-  var d = _mv.d; if (!d) return; var ps = _mvPasos(d), tics = _mvTics(d.dia), i = _mvPaso(d.dia, ps.length), P = ps[i];
+  var d = _mv.d; if (!d) return; var ps = _mvPasos(d), tics = _mvTics(d.dia), H = _mvHoja(d, ps, tics), i = _mvParada(d, ps, H, tics), P = ps[i];
   var falta = (P.tipo === 'dep' || P.tipo === 'prov') ? P.filas.filter(function (f) { return !_mvHecha(P, f, tics); }).length : 0;
-  if (falta && !confirm('Te ' + (falta === 1 ? 'falta 1 renglón' : 'faltan ' + falta + ' renglones') + ' sin tildar en este paso.\n\n¿Seguís igual?')) return;
+  if (falta && !confirm('Te ' + (falta === 1 ? 'falta 1 renglón' : 'faltan ' + falta + ' renglones') + ' sin tildar en esta parada.\n\n¿Seguís igual?')) return;
   if (P.tipo === 'bolsa' && !P.dada && !confirm('Todavía no le diste la bolsa a ' + _mvPrimer(P.rep) + '.\n\n¿Pasás al siguiente igual?')) return;
   if (P.tipo === 'carne' && !_mvPasoListo(P, tics)) {
     if (!confirm('Todavía no cargaste la carne de ' + P.prov + '.\n\n¿La cargás después y seguís?')) return;
     _mvTicSet([P.id + '||listo'], true);
   }
   if (!P.filas.length && (P.tipo === 'dep' || P.tipo === 'prov') && !tics[P.id + '||listo']) _mvTicSet([P.id + '||listo'], true);
-  mvIr(i + 1); _mvContar();
+  /* (F) La siguiente de la hoja (desde una parada de otro día, la primera de la hoja). */
+  var H2 = _mvHoja(d, ps, _mvTics(d.dia)), k = H2.idx.indexOf(i);
+  mvIr(k < 0 ? H2.idx[0] : H2.idx[Math.min(H2.idx.length - 1, k + 1)]); _mvContar();
 }
 function mvTic(pid, fid) {
   var d = _mv.d; if (!d) return; var t = _mvTics(d.dia), key = pid + '||' + fid;
