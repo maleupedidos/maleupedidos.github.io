@@ -1,6 +1,6 @@
 /* COMPRAS › LA CATEGORÍA DE CADA PROVEEDOR Y LA HORA DE LA BÚSQUEDA (3/12/2026, 1020).
 
-   SBSES=<sesión admin de solo lectura> ANCHO=390|1440 [FOTOS=<carpeta>] node _tools/pruebas/probar_categoria_proveedor.js [base]
+   SBSES=<sesión admin de solo lectura> ANCHO=390|1440 [FOTOS=<carpeta>] [VIVO=1: la categoría la lee de la base de verdad] node _tools/pruebas/probar_categoria_proveedor.js [base]
 
    Simula `prov_compra_pantalla` y `prov_compra_fijar` (la prueba no depende de que la 1020 esté aplicada) y mira, con toques:
      1. La tarjeta de Claudia Polito dice «Categoría B»; la de Le Unike además avisa «Ya no encaja en B … es de A» con Revisar.
@@ -47,7 +47,7 @@ const MAR = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth(), hoy.getUT
         {n:'Bernardo Pisano',clase:'A',propuesta:'A',semanas:12,de:12,encaja:true,cierreDow:4,cierreHora:'12:00',buscaDow:5},
         {n:'Sevuchitas',clase:'A',propuesta:'A',semanas:12,de:12,encaja:true,cierreDow:4,cierreHora:'12:00',buscaDow:5}]};
       window._baseRpc=function(rpc,a){
-        if(rpc==='prov_compra_pantalla')return Promise.resolve(JSON.parse(JSON.stringify(P)));
+        if(rpc==='prov_compra_pantalla'&&!${JSON.stringify(!!process.env.VIVO)})return Promise.resolve(JSON.parse(JSON.stringify(P)));
         if(rpc==='prov_compra_fijar'){window.__fijar.push(a&&a.p);return Promise.resolve({ok:true,proveedor:a.p.proveedor,clase:a.p.clase});}
         if(rpc==='prov_llegada_pantalla')return Promise.resolve({ok:true,fecha:${JSON.stringify(MAR)},por:'programado',texto:'el retiro programado (prueba)'});
         return o.apply(this,arguments);};
