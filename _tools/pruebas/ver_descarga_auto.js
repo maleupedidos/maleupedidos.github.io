@@ -211,7 +211,7 @@ const RESP = {
   const html = await evaluar(cli, `document.body.innerHTML`);
   const texto = await evaluar(cli, `(document.body.innerText||'')`);
   chk('la card se dibuja y dice «Descargar el auto»', texto.indexOf('Descargar el auto') >= 0);
-  chk('muestra el bloque del freezer', html.indexOf('Al freezer') >= 0);
+  chk('muestra el bloque del depósito', html.indexOf('Al depósito') >= 0);
   chk('y el de lo que hay que separar', /ya tienen due/i.test(html));
   chk('nombra al cliente y su pedido', html.indexOf('Cliente Uno') >= 0 && html.indexOf('#85') >= 0);
   chk('muestra los productos del freezer', html.indexOf('Carne a Cuchillo') >= 0);

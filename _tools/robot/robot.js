@@ -518,7 +518,7 @@ const rpc = (fn, p) => ev(`(async function(){ var sb=await _sbPermiso(true); if(
      16 al 22/11 (el #2512 salió de su freezer). Rehecha: dice de quién es cada freezer, en columna, nada marcado, sin «la
      última vez salió de…», con lo que hay según el ERP, y avisa si en el elegido no alcanza. Solo pantalla: un pedido y un
      stock de prueba pasados a la hoja, el confirm respondido «no» y la elección anotada; no se entrega nada. */
-  await paso('la hoja «¿De qué freezer lo sacaste?»: de quién es, nada marcado, avisa si no alcanza', async () => {
+  await paso('la hoja «¿De qué depósito lo sacaste?»: de quién es, nada marcado, avisa si no alcanza', async () => {
     const r = JSON.parse(await ev(`(async function(){ try{ go('ruta'); for(var i=0;i<40&&typeof rutPreguntarFreezer!=='function';i++) await new Promise(function(z){setTimeout(z,500);});
       var dlg=[], cf=window.confirm; window.confirm=function(m){ dlg.push(String(m)); return false; }; window.__frzRobot=null;
       rutPreguntarFreezer([{h:'Pilar',id:'999998',c:'PRUEBA',p:[{a:'PCC',q:2}]}],function(d){ window.__frzRobot=d; },{principal:'ustariz',otro:'moresco',stock:{PCC:{pd:{ustariz:0,moresco:3}}}});
@@ -532,7 +532,7 @@ const rpc = (fn, p) => ev(`(async function(){ var sb=await _sbPermiso(true); if(
       window.confirm=cf; var o2=document.getElementById('rutFrzOv'); if(o2)o2.remove();
       return JSON.stringify({bs:bs,marcado:marcado,st:st,ult:ult,avisa:avisa,sigue:sigue,elige:elige}); }catch(e){ return JSON.stringify({err:String(e.message||e)}); } })()`, 40000).catch((e) => JSON.stringify({ err: e.message })));
     if (r.err) return { ok: false, detalle: 'reventó: ' + r.err };
-    const ok = r.bs[0] === 'Freezer de Tadeo (Estancias)' && r.bs[1] === 'Freezer de Lucas' && !r.marcado && !r.ult && r.st.indexOf('Tadeo: 0 de 2') >= 0 && r.avisa && r.sigue && r.elige === 'moresco';
+    const ok = r.bs[0] === 'Depósito Ustariz (principal)' && r.bs[1] === 'Depósito Moresco (secundario)' && !r.marcado && !r.ult && r.st.indexOf('Ustariz: 0 de 2') >= 0 && r.avisa && r.sigue && r.elige === 'moresco';
     return { ok, detalle: '«' + r.bs.join('» / «') + '»' + (r.marcado ? ' · ¡UNO MARCADO!' : '') + (r.ult ? ' · ¡con «la última vez»!' : '') + ' · «' + r.st + '» · no alcanza: ' + (r.avisa ? 'avisa' : 'NO AVISA') + (r.sigue ? ' y espera' : ' y SIGUE') + ' · elige ' + r.elige };
   }, { topeMs: 45000 });
 
@@ -1190,6 +1190,15 @@ const rpc = (fn, p) => ev(`(async function(){ var sb=await _sbPermiso(true); if(
     const fotos = (li && li.fotos) || {}; if (Object.keys(fotos).length) hallazgos.push('fotos de Apps Script con lo del robot: ' + JSON.stringify(fotos).slice(0, 200));
     console.log('  limpieza: ' + JSON.stringify(li).slice(0, 200));
   }
+  /* UN RENGLÓN EN OC SIN OC QUE LO CUBRA (3/12/2026, 1019). El «Todo: OC» dejó la Tarta Pollo del #2645 (solo stock: nunca
+     tiene OC) sin depósito y sin compra, y nadie se enteró. `origen_sin_oc` mira los pedidos pendientes REALES (no los del
+     robot). De noche es hallazgo; en un deploy solo se anota, para que un dato de la base no frene una publicación del front. */
+  await paso('ningún renglón va por OC sin una OC que lo cubra', async () => {
+    const so = await rpc('origen_sin_oc', {}).catch((e) => ({ ok: false, error: e.message }));
+    if (!(so && so.ok)) return { ok: true, salteado: true, detalle: 'no se pudo mirar: ' + JSON.stringify(so).slice(0, 120) };
+    if (so.n > 0 && process.env.GITHUB_EVENT_NAME) hallazgos.push('renglón en OC sin OC: ' + so.lista.slice(0, 5).join(' · '));
+    return { ok: true, detalle: so.n ? so.n + ' sin cubrir: ' + so.lista.slice(0, 5).join(' · ') : 'ninguno' };
+  });
   /* LAS ESCRITURAS QUE TODAVÍA LLEGAN A APPS SCRIPT (4/11/2026, Organizador; meta 0). Los pasos del robot ya van con 0
      (cada uno sale rojo si intenta ir a Apps Script). Esto es lo de la GENTE: Apps Script cuenta por día y por acción lo
      que le entra por el web app (`postsFront`, sin el aplicador). Hoy es informativo: sale gris con el número y las
