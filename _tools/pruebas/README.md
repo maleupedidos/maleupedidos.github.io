@@ -184,6 +184,7 @@ Todas con `SBSES=<sesion_prueba.json>` (sesión real de la base en solo lectura:
 
 | Prueba | Qué sostiene |
 |---|---|
+| `probar_precio_acordado.js` | **+ PEDIDO › precio acordado (2/12/2026, 1003).** Como admin en Clubes: «Cambiar precio» solo aparece con el producto en el pedido, a 44 px; 8 packs a $13.200 (lista $13.000) dan $105.600, «Volver a lista» baja $600, y GUARDAR manda `items[].precioAcordado`/`precioLista` (el alta la contesta la prueba). Centra cada toque: el pie fijo de + PEDIDO tapa lo de abajo. 44/0 a 390 y 1440; contra v1442, MAL. |
 | `probar_tab_sucia.js` | Después de una escritura o de una señal de la base, entrar a Ventas, Inicio, Clientes o Equipo relee aunque no pasaron 90 s. Ojo: con operación real llegan señales de verdad, y releer también es lo correcto (la prueba lo distingue con `__tabSucia`). Ventas y Clientes ya releían siempre al entrar |
 | `probar_ficha_al_instante.js` | Entregado de Red, devolución, «no se entregó» y «se entregó otro día» cambian el pedido con la respuesta, con las relecturas anuladas a propósito |
 | `probar_ficha_casa_juntada.js` | «Paga en … · falta cobrar» en un pedido sin cobrar; Casa / Juntada o evento en la ficha y en el alta (Ruta arranca al abrirla: `go('ruta')` antes) |
