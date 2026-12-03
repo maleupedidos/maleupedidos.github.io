@@ -16500,6 +16500,9 @@ function npCopiarResumen(){
    (se puede comprar mas, o la entrega es para mas adelante). Lo que no puede
    pasar es que ocurra sin que nadie se entere. */
 var NP_STOCK=null;        // { abbr: {f: fisico, p: proyectado} }
+/* (3/12/2026, 1021) Los productos de proveedores B y C: { abbr: {c:'B', l:[[ms, cantidad libre], …]} }. La misma lectura
+   que la tienda (`tienda_llegadas`). Vacío = la regla de siempre. */
+var NP_LLEGADAS={};
 var NP_STOCK_TS=0;
 /* ══ El stock abre de la copia guardada (13/9/2026) ══
    Tadeo: "Entro a la app desde el celu y en AUTOPEDIDO me tarda 10 segundos en
@@ -16691,6 +16694,9 @@ function npFetchStock(force){
        Compra aunque estuviera en el freezer (11/9/2026). */
     .then(function(d){ if(version!==_npInvVersion)return false; if(d&&typeof d==='object'&&d.ok===undefined){ NP_STOCK=d; NP_STOCK_TS=Date.now(); NP_STOCK_COPIA=0; _npCopiaGuardar('mc_np_stock',d); npDepRender(); npRenderCatalogo(); npUpdateTotal(); return true; }return false; })
     .catch(function(){return false;}).then(function(ok){if(_npStVuelo===vuelo){_npStVuelo=null;_npStError=!ok&&version===_npInvVersion;}_npInvEstadoRender();return ok;});
+  /* (1021) Lo que llega de los B y C, en paralelo. Si falla, queda lo que había. */
+  if(typeof _baseRpc==='function')Promise.resolve().then(function(){return _baseRpc('tienda_llegadas',{});})
+    .then(function(d){ if(d&&typeof d==='object'&&!Array.isArray(d)){ NP_LLEGADAS=d; try{ npRenderCatalogo(); npUpdateTotal(); }catch(e){} } }).catch(function(){});
   return Promise.all([piezas,vuelo.p]).then(function(r){return r.every(Boolean);});
 }
 function _npHoyAR(){
@@ -17075,8 +17081,30 @@ function npAfueraTxt(afuera,ids){
     return l.join(', ')+' '+(l.length>1?'están':'está')+' en lo de '+npDepNombre(id);
   }).join(' · ');
 }
+/* (3/12/2026, 1021) LOS PROVEEDORES B Y C NO TIENEN «SIN TOPE»: el freezer + lo que llega antes de que arranque la
+   franja de esa entrega, para cualquier fecha (Tadeo, 3/12: «con 0 en los depósitos, sin stock hasta que haya una
+   búsqueda fijada; desde esa fecha y hora, ofrece lo que llega»). Es la misma regla que la tienda (_stockModoDe);
+   npStockMode, la de A, no cambia. Clubes queda como estaba. null = no es B ni C (o no hay dato). */
+function npEsLlega(abbr){ return !!(NP_LLEGADAS&&NP_LLEGADAS[abbr]&&npZona!=='Clubes'&&NP_STOCK&&NP_STOCK[abbr]&&typeof NP_STOCK[abbr].f==='number'); }
+function _npInicioEntrega(iso){
+  var d=_npIsoUTC(iso); if(d==null)return null;
+  var dow=new Date(d).getUTCDay();
+  return d+((dow===1?18:dow===0?11:19)+3)*3600000;   // lun 18 h, dom 11 h, el resto 19 h (como la tienda)
+}
+function npCapLlega(abbr){
+  if(!npEsLlega(abbr))return null;
+  var v=NP_STOCK[abbr].f, hasta=Infinity;
+  if(npFechaSel){
+    var d=_npIsoUTC(npFechaSel);
+    if(d!=null&&d<_npHoyAR())return Math.round(v*1000)/1000;
+    var ini=_npInicioEntrega(npFechaSel); if(ini!=null)hasta=ini;
+  }
+  (NP_LLEGADAS[abbr].l||[]).forEach(function(x){ if(Number(x[0])<=hasta)v+=Number(x[1])||0; });
+  return Math.round(v*1000)/1000;
+}
 /* Cuanto se puede vender de ese producto hoy. null = sin tope. */
 function npCap(abbr){
+  if(npEsLlega(abbr))return npCapLlega(abbr);
   var m=npStockMode();
   if(m==='ilimitado')return null;
   /* LA CARNE POR PIEZAS: EL TOPE SON LAS PIEZAS (24/10/2026). Tadeo cargo las 2
@@ -17335,6 +17363,7 @@ function npGuardar(){
     var _m=npStockMode();
     var _msg=''+_exc.length+(_exc.length===1?' producto se pasa del stock':' productos se pasan del stock')+'\n\n';
     _exc.forEach(function(e){ var _u=npUni(e.abbr); _msg+='\u2022 '+e.n+': ped\u00eds '+npFmtCant(e.pide,_u)+', hay '+npFmtCant(e.hay,_u)+'\n'; });
+    if(_exc.some(function(e){return npEsLlega(e.abbr);}))_msg+='\nLos de proveedores B o C cuentan lo del freezer y lo que llega con la b\u00fasqueda fijada antes de la entrega.';
     _msg+='\n'+(_m==='real'
       ? 'Es el stock del freezer y la entrega es antes del pr\u00f3ximo viernes: no hay reposici\u00f3n en el medio.'
       : 'Ya cont\u00e1ndole lo que viene del proveedor. El cutoff de compra fue el jueves 12:00, as\u00ed que esta entrega se sirve con lo que ya est\u00e1 comprado.');
