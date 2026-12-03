@@ -552,6 +552,20 @@
     .ent-card, .venc-card { background: #fff; border-radius: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.06); padding: .9rem .9rem .3rem; margin-bottom: .8rem; }
     .venc-card { border-left: 4px solid #c62828; }
     .venc-card .hy-h span { color: #b71c1c; }
+    /* (1044, 3/12/2026) Un pedido de otro canal que te pasaron para entregar. */
+    .pas-card { background: #fff; border-radius: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.06); padding: .9rem .9rem .5rem; margin-bottom: .8rem; border-left: 4px solid #e65100; }
+    .pas-p { border-top: 1px solid #f0ebe3; padding: .7rem 0 .55rem; }
+    .pas-p:first-of-type { border-top: 0; }
+    .pas-cab { display: flex; justify-content: space-between; align-items: flex-start; gap: .6rem; }
+    .pas-n { font-weight: 800; font-size: .98rem; overflow-wrap: anywhere; }
+    .pas-s { font-size: .8rem; color: #8a7a70; margin-top: 2px; }
+    .pas-dir { font-size: .9rem; font-weight: 700; color: #2b211d; margin-top: .35rem; overflow-wrap: anywhere; }
+    .pas-items { list-style: none; margin: .4rem 0 0; padding: .45rem .6rem; background: #faf6f0; border-radius: 10px; font-size: .86rem; }
+    .pas-items li { display: flex; justify-content: space-between; gap: .6rem; padding: 2px 0; }
+    .pas-items b { white-space: nowrap; }
+    .pas-pie { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin-top: .55rem; flex-wrap: wrap; }
+    .pas-pie small { font-size: .78rem; color: #8a7a70; }
+    .pas-tel { display: inline-flex; align-items: center; min-height: 44px; padding: 0 .3rem; font-weight: 800; font-size: .9rem; color: #e65100; text-decoration: none; }
     /* (24/11/2026) Tus clientes que todavía no pagaron: «Me pagó en efectivo» y «Me dijo que transfirió» desde Hoy. */
     .cb-card { background: #fff; border-radius: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.06); padding: .9rem .9rem .5rem; margin-bottom: .8rem; border-left: 4px solid #e65100; }
     .cb-fila { border-top: 1px solid #f0ebe3; padding: .5rem 0 .55rem; }
@@ -1209,6 +1223,7 @@
       <div class="cb-card fl-card hidden" id="fl-card"></div>
       <div class="cons-card hidden" id="cons-card"></div>
       <div class="venc-card hidden" id="venc-card"></div>
+      <div class="pas-card hidden" id="pas-card"></div>
       <div class="ent-card hidden" id="ent-card"></div>
       <div class="hoy-links" id="hoy-links"></div>
       <div class="tg-card hidden" id="tg-card"></div>
@@ -2146,7 +2161,7 @@ function setMainTab(tab) {
   });
   window.scrollTo(0, 0);
   if (tab === 'pedidos') renderRuta();
-  if (tab === 'hoy') { renderEntregasHoy(); renderCobHoy(); try { redFlHoy(); } catch (e) {} }
+  if (tab === 'hoy') { renderEntregasHoy(); redPintarPasados(); renderCobHoy(); try { redFlHoy(); } catch (e) {} }
   if (tab === 'plata') setPlataSub(plataSub);
 }
 /* PLATA EN UNA PANTALLA (18/11/2026). Ya no hay «Caja | Pagos a Maleu»: las dos se arman igual (sus números siguen
@@ -2717,6 +2732,7 @@ function renderDashboard(d) {
   // Lo vencido sin marcar (5/10/2026) y las entregas de esta semana con «Entregado» de un toque (18/11/2026)
   renderVencidos(d.pedidos);
   renderEntregasHoy();
+  redCargarPasados();   // (1044, 3/12/2026) los pedidos de otro canal que te pasaron para entregar
   renderCobHoy();   // (24/11/2026) lo entregado y sin pagar, arriba de todo
   try { redFlHoy(); } catch (e) {}   // (922) lo que les debés a tus clientes
   // Tu escalon del mes
@@ -4291,6 +4307,68 @@ function redDeshacerEntregado(n, row) {
   currentPedido = p;
   updatePedido({ entrega: false });
   renderVencidos(lastDashboardData.pedidos); renderEntregasHoy(); updateMainBadges();
+}
+/* ═══ TE PASARON PARA ENTREGAR (1044, 3/12/2026) ═════════════════════════════════════════════════════════════
+   Un pedido de otro canal que Maleu le pasa al representante («la lleva X» en el ERP, entrega_quien = su nombre). Hasta
+   hoy lo veía solo en «Mi liquidación», sin dirección ni productos. Acá: a quién, dónde, qué lleva y «Entregado».
+   La base solo deja marcarlo si el pedido es suyo (red_entregue_directo). El cobro no es del representante: lo ve Maleu. */
+let _redPas = { lista: [], t: 0 };
+function redCargarPasados() {
+  if (typeof _sbPermiso !== 'function') return;
+  _redEfRpc('red_mis_entregas_pantalla', {}).then(function (d) {
+    _redPas = { lista: (d && d.ok && Array.isArray(d.lista)) ? d.lista : [], t: Date.now() };
+    redPintarPasados();
+  }).catch(function () { /* sin la base no se muestra: no se inventa una lista vacía */ });
+}
+function _redPasCant(it) {
+  const q = Number(it.q) || 0, u = String(it.u || '').trim();
+  const n = q.toLocaleString('es-AR', { maximumFractionDigits: 3 });
+  return u && u.toLowerCase() !== 'u' && u.toLowerCase() !== 'unidad' ? n + ' ' + u : '×' + n;
+}
+function redPintarPasados(lista) {
+  if (Array.isArray(lista)) _redPas = { lista: lista, t: Date.now() };   // (para probar la tarjeta sin la base)
+  const box = $id('pas-card');
+  if (!box) return;
+  const l = _redPas.lista || [];
+  if (!l.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  const nOk = l.filter(function (p) { return p.es === 'Entregado'; }).length;
+  let h = '<div class="hy-h"><span>Te pasaron para entregar</span><small>' + nOk + ' de ' + l.length + '</small></div>';
+  l.forEach(function (p, i) {
+    const ok = p.es === 'Entregado';
+    const donde = p.dir || [p.sub || p.b, p.l ? 'Lote ' + p.l : ''].filter(Boolean).join(' · ');
+    const cuando = [p.fe ? (p.fe === redHoyIso() ? 'hoy' : _hoyDia(p.fe)) : '', p.hora || ''].filter(Boolean).join(' · ');
+    h += '<div class="pas-p"><div class="pas-cab"><div><div class="pas-n">' + redEsc(p.c || ('Pedido ' + p.n)) + '</div>'
+      + '<div class="pas-s">' + redEsc(['Pedido #' + p.n + ' de Maleu', cuando].filter(Boolean).join(' · ')) + '</div></div>'
+      + (ok ? '<span class="hy-bt ok"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>Entregado</span>'
+            : '<button type="button" class="hy-bt" onclick="redPasEntregado(' + i + ',this)">Entregado</button>')
+      + '</div>';
+    if (donde) h += '<div class="pas-dir">' + redEsc(donde) + '</div>';
+    if (p.items && p.items.length) {
+      h += '<ul class="pas-items">';
+      p.items.forEach(function (it) { h += '<li><span>' + redEsc(it.p) + '</span><b>' + redEsc(_redPasCant(it)) + '</b></li>'; });
+      h += '</ul>';
+    }
+    h += '<div class="pas-pie"><small>' + (p.cobrado ? 'Ya está pagado' : 'El cobro lo ve Maleu') + '</small>'
+      + (p.tel && !ok ? '<a class="pas-tel" href="tel:' + redEsc(p.tel) + '">Llamar</a>' : '') + '</div></div>';
+  });
+  box.innerHTML = h;
+  box.classList.remove('hidden');
+}
+function redPasEntregado(i, btn) {
+  const p = (_redPas.lista || [])[i];
+  if (!p || p.es === 'Entregado') return;
+  if (!confirm('¿Le entregaste el pedido a ' + (p.c || 'tu cliente') + '?')) return;
+  if (btn) { btn.disabled = true; btn.textContent = 'Guardando…'; }
+  _redEfRpc('red_entregue_directo', { p: { hoja: p.hoja, id: String(p.n), clientOpId: 'pas_' + p.hoja + '_' + p.n + '_' + Date.now().toString(36) } })
+    .then(function (r) {
+      if (!r || r.ok === false) throw new Error((r && (r.err || r.message)) || 'no se pudo');
+      p.es = 'Entregado';
+      redPintarPasados();
+      redToast('Entregado a ' + (p.c || 'tu cliente'));
+    }).catch(function (e) {
+      if (btn) { btn.disabled = false; btn.textContent = 'Entregado'; }
+      redToast('No se guardó: ' + ((e && e.message) || 'error'));
+    });
 }
 /* Lleva a la parada de ese pedido en Ruta, que es donde ya estan Entregado y
    Cobrado con sus confirmaciones. No se duplica ese flujo aca. */
