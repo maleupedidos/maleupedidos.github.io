@@ -6827,6 +6827,19 @@ function _bolsaOcFaltan(keys){
 }
 function _bolsaOcTxt(f){return (f.n===1?'Falta ':'Faltan ')+f.n+(f.n===1?' producto':' productos')+' de OC por recibir'+(f.nombres.length?': '+f.nombres.join(', '):'');}
 var _rutOcEnManoK={};
+/* (3/12/2026) La bolsa con OC sin recibir se da desde el RECORRIDO (ahí se retira del proveedor): este botón lleva a la
+   parada de la bolsa de ese representante; si no la encuentra, deja el Recorrido abierto en la parada en curso. */
+function rutIrRecorrido(rep){
+  try{ switchTab('viernes'); window.scrollTo(0,0); }catch(e){ return; }
+  var n=0, t=setInterval(function(){
+    n++; try{
+      if(typeof _mv==='undefined'||!_mv.d){ if(n>40) clearInterval(t); return; }
+      clearInterval(t);
+      var ps=_mvPasos(_mv.d);
+      for(var j=0;j<ps.length;j++){ if(ps[j].tipo==='bolsa'&&String(ps[j].rep||'')===String(rep||'')){ mvIr(j); window.scrollTo(0,0); return; } }
+    }catch(e){ clearInterval(t); }
+  },150);
+}
 function entregarAVendedor(keysCsv,dayKey,vendedorNombre,carneNoVa,ocEnMano){
   var keys=(keysCsv||'').split(',').filter(Boolean);
   if(keys.length===0)return;
@@ -6836,7 +6849,7 @@ function entregarAVendedor(keysCsv,dayKey,vendedorNombre,carneNoVa,ocEnMano){
   if(ocEnMano===true)_rutOcEnManoK[keysCsv]=Date.now();
   var _enMano=ocEnMano===true||(_rutOcEnManoK[keysCsv]&&Date.now()-_rutOcEnManoK[keysCsv]<600000);
   var _fOc=_enMano?{n:0,nombres:[]}:_bolsaOcFaltan(keys);
-  if(_fOc.n>0){alert(_bolsaOcTxt(_fOc)+'.\n\nRecibilos en Abastecimiento y después despachás: si no, sale incompleto.');return;}
+  if(_fOc.n>0){alert(_bolsaOcTxt(_fOc)+'.\n\n'+(_fOc.n===1?'Retiralo':'Retiralos')+' en el Recorrido, en la parada del proveedor, y dale la bolsa desde ahí: si no, sale incompleta.');return;}
   /* LA CARNE DE LA BOLSA (16/10/2026, caso #121): si la bolsa lleva carne, se
      dice pieza por pieza si va o no va antes de marcarla. Lo que no va queda
      apartado en el freezer. Solo si el backend ya lo conoce (`carnePend`
@@ -7739,7 +7752,8 @@ function rutRenderRuta(){
        partiendo `fe` por "/", pero `fe` viene "aaaa-mm-dd": salia vacio igual.) */
     var _fOcB=_bolsaOcFaltan(e._keys||[]);
     actions.innerHTML=_fOcB.n>0
-      ? '<div class="rtc-bar"><div class="rtc-nota" style="color:#B71C1C;font-weight:800">'+_rtcEsc(_bolsaOcTxt(_fOcB))+'. Recibilos en Abastecimiento y después despachás.</div></div>'
+      ? '<div class="rtc-bar" style="flex-direction:column"><div class="rtc-nota" style="color:#B71C1C;font-weight:800">'+_rtcEsc(_bolsaOcTxt(_fOcB))+'. '+(_fOcB.n===1?'Retiralo':'Retiralos')+' en el Recorrido, en la parada del proveedor, y dale la bolsa desde ahí.</div>'
+        +'<button type="button" class="rtc-cta red" style="min-height:52px;flex:none" onclick="rutIrRecorrido(\''+_rtcArg(nom)+'\')"><b>Ir al Recorrido</b></button></div>'
       : '<div class="rtc-bar"><button type="button" class="rtc-cta red" onclick="entregarAVendedor(\''+keysCsv+'\',\'\',\''+_rtcArg(nom)+'\')">'+_rtcIco('ok',22)+'<b>Le di la bolsa a '+_rtcEsc(pila)+'</b></button></div>';
     _rtcPoderPintar(body, nom);
     return;
@@ -13835,6 +13849,14 @@ function cobrarVendedorRed(vendedor,ef,tr,esTotal,cuenta,quien,persona,pedidosMa
 // Si el backend respondió ok:false (o hubo error de red), reintentamos con backoff.
 var syncBusy=false;
 var syncBackoffMs=2000;
+/* (3/12/2026) Fallas de RED seguidas de la cola (sin respuesta, timeout). Desde la 3ª el cartel deja de decir «Guardando…»
+   para siempre: dice que no se pudo, que se reintenta solo, y con un toque se reintenta ya. Vuelve a 0 con un guardado. */
+var _rutNetFail=0;
+function rutReintentarYa(){
+  syncBackoffMs=2000;
+  if(typeof showToast==='function')showToast('Reintentando…',2500);
+  if(!syncBusy)processSyncQueue();
+}
 /* Guard global del loader de la cola de sync. Seis flujos distintos hacen
    showLoader(...)+processSyncQueue() sin ningún tope de tiempo: si el backend
    tarda, o si el fetch aborta a los 25s y entra al backoff, el loader se queda
@@ -13994,6 +14016,11 @@ function _rutPintarBanner(){
     var q0=syncQueue[0], qn=syncQueue.length;
     /* (721) Sin señal no está «guardando»: está esperando. Que se vea en el encabezado. */
     if(!isOnline&&qn>0)b.textContent='Sin señal · '+qn+(qn===1?' cosa sin guardar':' cosas sin guardar')+' · se manda sola cuando vuelva';
+    else if(qn>0&&_rutNetFail>=3){
+      b.className='sync-banner visible sync-rechazo';
+      b.textContent='No se pudo guardar: '+(q0?(_RUT_ACC_TXT[q0.action]||'un cambio'):'')+(qn>1?' y '+(qn-1)+' más':'')+' · se reintenta solo · tocá para reintentar ya';
+      b.onclick=rutReintentarYa; return;
+    }
     else b.textContent='Guardando… '+(q0?(_RUT_ACC_TXT[q0.action]||'un cambio'):'')+(qn>1?' y '+(qn-1)+' más':'');
     b.onclick=null;
   }
@@ -14155,7 +14182,7 @@ function processSyncQueue(){
           (rutHechas||[]).forEach(function(x){if(x&&x.key===_kc)x.conf=Date.now();});
         }
         saveLocal();
-        syncBackoffMs=2000;
+        syncBackoffMs=2000;_rutNetFail=0;
         _rutPintarBanner();
         if(syncQueue.length>0)setTimeout(processSyncQueue,800);
         else {_limpiarGuardLoaderSync();rutHideLoader(true);}
@@ -14204,6 +14231,7 @@ function processSyncQueue(){
       clearTimeout(_abortTimer);
       syncBusy=false;
       console.warn('sync network fail',err);
+      _rutNetFail++;try{_rutPintarBanner();}catch(eNf){}
       // Red caída o timeout (AbortError) → reintento con backoff
       setTimeout(processSyncQueue,Math.min(30000,syncBackoffMs));
       syncBackoffMs=Math.min(syncBackoffMs*2,30000);

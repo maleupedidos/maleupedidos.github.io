@@ -33,6 +33,8 @@ chk('sin la lista de OC (Ruta suelta): no frena', G._bolsaOcFaltan(['k1', 'k2'])
 G.window.D.oc = { lista: lista({ SCo: 'Pedido', WPo: 'Recibido', ECaC: 'Recibido' }) };
 G.entregarAVendedor('k1,k2', '', "Federico D'Andrea", []);
 chk('«Le di la bolsa» con una OC sin recibir: avisa y no manda nada', G.alerts.length === 1 && /Falta 1 producto de OC por recibir/.test(G.alerts[0]) && G.syncQueue.length === 0, { alerts: G.alerts, cola: G.syncQueue });
-chk('la tarjeta muestra el aviso en vez del botón', /_fOcB\.n>0\s*\?\s*'<div class="rtc-bar"><div class="rtc-nota"/.test(SRC), '');
+chk('la tarjeta muestra el aviso en vez del botón', /_fOcB\.n>0\s*\?\s*'<div class="rtc-bar"[^>]*><div class="rtc-nota"/.test(SRC), '');
+/* (3/12/2026) Lo de OC se retira en el RECORRIDO, no en Abastecimiento: el aviso lo dice y ofrece «Ir al Recorrido». */
+chk('   el aviso manda al Recorrido, con su botón', /en el Recorrido, en la parada del proveedor/.test(SRC) && /rutIrRecorrido\(/.test(SRC) && !/Recibilos en Abastecimiento/.test(SRC), '');
 console.log('\n' + ok + ' ok · ' + mal + ' mal');
 process.exit(mal ? 1 : 0);
