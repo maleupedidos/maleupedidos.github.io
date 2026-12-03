@@ -206,6 +206,8 @@ if (require.main === module) (async () => {
     await pg.evaluate((t) => go(t), tab);
     await pg.waitForFunction(() => typeof eerrKpisListo === 'function' && eerrKpisListo(), null, { timeout: 60000 }).catch(() => {});
     await pg.waitForTimeout(5000);
+    /* Las semanas de Inicio vienen plegadas: se abre la primera para ver «Clientes domiciliarios» (1011). */
+    if (tab === 'inicio') { await pg.evaluate(() => { Array.from(document.querySelectorAll('[onclick^="toggleSem("]')).slice(0, 3).forEach((e) => e.click()); }); await pg.waitForTimeout(800); }
     const r = await pg.evaluate(() => {
       const h = _vHoyAR(), k = eerrKpisMes(h.getMonth() + 1, h.getFullYear());
       const vis = (e) => e.checkVisibility ? e.checkVisibility() : !!e.offsetParent;
@@ -216,9 +218,15 @@ if (require.main === module) (async () => {
         if (/^margen bruto$/i.test(t)) rot.push({ txt: (e.parentElement || e).textContent.replace(/\s+/g, ' ').trim() });
         if (/^margen de lo vendido$/i.test(t)) vend.push(1);
       });
-      return { libro: k ? Math.round(k.totMB) : null, rot, vend: vend.length };
+      /* (1011) La tarjeta «Clientes domiciliarios» dice de cuándo es la copia de salud (se arma a los :07 de cada hora). */
+      const cli = Array.from(document.querySelectorAll('.rt-cli > div:first-child')).filter(vis).map((e) => e.textContent.replace(/\s+/g, ' ').trim());
+      return { libro: k ? Math.round(k.totMB) : null, rot, vend: vend.length, cli, ts: (window.D && D.saludTs) || null, nCli: document.querySelectorAll('.rt-cli').length, hCaja: ((document.getElementById('hCaja') || {}).innerHTML || '').length, semM: window.D && D.saludSemM ? Object.keys(D.saludSemM).slice(0, 3) : null };
     });
     MB.libro = r.libro; r.rot.forEach((x) => MB.rot.push({ tab, txt: x.txt })); if (tab === 'ventas') MB.vendido = r.vend;
+    if (tab === 'inicio') {
+      if (!r.cli.length) console.log('       (Inicio no muestra «Clientes domiciliarios» en esta vista · saludTs ' + r.ts + ' · rt-cli ' + r.nCli + ' · hCaja ' + r.hCaja + ' · semM ' + JSON.stringify(r.semM) + ')');
+      else chk('Inicio › «' + r.cli[0] + '» dice de cuándo es la copia (saludTs ' + r.ts + ')', !!r.ts && /recién|hace|ayer|de las/i.test(r.cli[0]), r);
+    }
   }
   console.log('       Margen bruto del libro (Resultados) del mes: $' + MB.libro + ' · rótulos «Margen bruto» a la vista: ' + MB.rot.length);
   chk('Ventas dice «Margen de lo vendido» (la pantalla pintó)', MB.vendido > 0, MB);
