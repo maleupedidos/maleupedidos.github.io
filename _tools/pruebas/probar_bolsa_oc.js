@@ -15,7 +15,7 @@ const ENT = { 'k1': { h: 'Red', id: 2103, r: 141, c: 'Francisco Hock' }, 'k2': {
 const OCS = { 'k1': [{ a: 'SCo', q: 2 }, { a: 'WPo', q: 1 }], 'k2': [{ a: 'ECaC', q: 2 }] };
 const G = { window: { D: { oc: { lista: [] } } }, PROD_NAMES: { SCo: 'Sorrentinos Cordero', WPo: 'Wrap Pollo', ECaC: 'Empanadas Carne' },
   findByKey: (k) => ENT[k] || null, _itemsOCDe: (e) => OCS[Object.keys(ENT).find((k) => ENT[k] === e)] || [],
-  alerts: [], enviados: [], alert(m) { G.alerts.push(m); }, confirm() { return true; }, syncQueue: [], saveLocal() {}, processSyncQueue() {}, rutCarnePend: null, _rutaUser: () => 'x' };
+  alerts: [], enviados: [], alert(m) { G.alerts.push(m); }, confirm() { return true; }, syncQueue: [], saveLocal() {}, processSyncQueue() {}, rutCarnePend: null, _rutaUser: () => 'x', _rutOcEnManoK: {} };
 G.window.D.oc.lista = [];
 vm.createContext(G); vm.runInContext(fns.join('\n'), G);
 const lista = (rec) => [{ canal: 'Red', pedido: '2103', abbr: 'SCo', q: 2, estado: rec.SCo }, { canal: 'Red', pedido: '2103', abbr: 'WPo', q: 1, estado: rec.WPo },
@@ -32,7 +32,7 @@ delete G.window.D.oc;
 chk('sin la lista de OC (Ruta suelta): no frena', G._bolsaOcFaltan(['k1', 'k2']).n === 0, G._bolsaOcFaltan(['k1', 'k2']));
 G.window.D.oc = { lista: lista({ SCo: 'Pedido', WPo: 'Recibido', ECaC: 'Recibido' }) };
 G.entregarAVendedor('k1,k2', '', "Federico D'Andrea", []);
-chk('«Le di la bolsa» con una OC sin recibir: avisa y no manda nada', G.alerts.length === 1 && /Faltan 1 producto de OC por recibir/.test(G.alerts[0]) && G.syncQueue.length === 0, { alerts: G.alerts, cola: G.syncQueue });
+chk('«Le di la bolsa» con una OC sin recibir: avisa y no manda nada', G.alerts.length === 1 && /Falta 1 producto de OC por recibir/.test(G.alerts[0]) && G.syncQueue.length === 0, { alerts: G.alerts, cola: G.syncQueue });
 chk('la tarjeta muestra el aviso en vez del botón', /_fOcB\.n>0\s*\?\s*'<div class="rtc-bar"><div class="rtc-nota"/.test(SRC), '');
 console.log('\n' + ok + ' ok · ' + mal + ' mal');
 process.exit(mal ? 1 : 0);

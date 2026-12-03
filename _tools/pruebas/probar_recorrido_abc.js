@@ -211,7 +211,7 @@ async function textoPasos(pg) {
     const b0 = await pg.evaluate(() => ({ dis: document.querySelector('.mv-pie .mv-dar').disabled, falta: (document.querySelector('.mv-falta-box') || {}).innerText || '', ir: [].map.call(document.querySelectorAll('.mv-falta-box button'), (b) => b.textContent) }));
     chk('B: sin nada tildado, «Le di la bolsa» está deshabilitado', b0.dis === true, b0);
     if (process.env.OUT) { await pg.evaluate(() => { const b = document.querySelector('.mv-falta-box'); if (b) b.scrollIntoView({ block: 'start' }); }); await pg.screenshot({ path: require('path').join(process.env.OUT, 'abc_' + ancho + '_bolsa_falta.png') }); await pg.evaluate(() => window.scrollTo(0, 0)); }
-    chk('B + F: dice qué falta y de qué parada o de qué día (Pizza del freezer de Tadeo, Tarta de PRUEBA Proveedor)', /Pizza Margarita: sacar del Depósito Ustariz · (parada \d|del \S+ \d+\/\d+)/.test(b0.falta) && /Tarta Jamón y Queso: retirar de PRUEBA Proveedor · (parada \d|del \S+ \d+\/\d+)/.test(b0.falta), b0.falta);
+    chk('B + F: dice qué falta y de qué parada o de qué día (Pizza del freezer de Tadeo, Tarta de PRUEBA Proveedor)', /Sacar del Depósito Ustariz · (parada \d|del \S+ \d+\/\d+):[^\n]*Pizza Margarita/.test(b0.falta) && /Retirar de PRUEBA Proveedor · (parada \d|del \S+ \d+\/\d+):[^\n]*Tarta Jamón y Queso/.test(b0.falta), b0.falta);
     const nTam = await pg.evaluate(() => { const b = document.querySelector('.mv-pie .mv-dar').getBoundingClientRect(); return Math.round(b.height); });
     chk('B: el botón deshabilitado sigue grande (' + nTam + ' px)', nTam >= 44);
     /* «Ir al paso» lleva al freezer; se tilda; vuelve a la bolsa. */
@@ -294,7 +294,7 @@ async function textoPasos(pg) {
     const c0 = await pg.evaluate(() => ({ txt: document.querySelector('.mv-paso').innerText, filas: [].map.call(document.querySelectorAll('.mv-paso .mv-num input'), (x) => x.getAttribute('data-a') + '=' + x.value), acc: document.querySelector('.mv-pie .mv-accion').textContent }));
     chk('LL contar: «Contá lo que hay», 1 de 3, antes de bajar lo del auto', /Al llegar a lo de Tadeo · 1 de 3/i.test(c0.txt) && /Contá lo que hay/.test(c0.txt) && /antes de bajar lo del auto/.test(c0.txt), c0.txt.slice(0, 300));
     chk('LL contar: lo que tocó el recorrido (Pizza y Tarta Verdura del depósito, Tarta JyQ del proveedor), sin la carne (' + c0.filas.join(' ') + ')', c0.filas.length === 3 && c0.filas.indexOf('PMa=10') >= 0 && c0.filas.indexOf('TV=4') >= 0 && c0.filas.indexOf('TJyQ=3') >= 0, c0.filas);
-    chk('LL contar: el ERP espera sin lo de la bolsa sin dar, y lo dice', /El ERP dice 10 \(sin 2 de las bolsas sin dar\)/.test(c0.txt) && /todavía no diste ya salió del depósito/.test(c0.txt), c0.txt);
+    chk('LL contar: el ERP espera sin lo de la bolsa sin dar, y lo dice', /El ERP dice 10 \(2 más ya van en una bolsa\)/.test(c0.txt) && /todavía no diste ya salió del depósito/.test(c0.txt), c0.txt);
     chk('LL contar: la acción del pie es «Guardar el conteo»', c0.acc === 'Guardar el conteo', c0.acc);
     /* Escribiendo, un repintado de atrás no le saca el teclado. */
     await pg.locator('.mv-paso input[data-a="TV"]').fill('3');
