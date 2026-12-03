@@ -211,7 +211,7 @@ async function textoPasos(pg) {
     const b0 = await pg.evaluate(() => ({ dis: document.querySelector('.mv-pie .mv-dar').disabled, falta: (document.querySelector('.mv-falta-box') || {}).innerText || '', ir: [].map.call(document.querySelectorAll('.mv-falta-box button'), (b) => b.textContent) }));
     chk('B: sin nada tildado, «Le di la bolsa» está deshabilitado', b0.dis === true, b0);
     if (process.env.OUT) { await pg.evaluate(() => { const b = document.querySelector('.mv-falta-box'); if (b) b.scrollIntoView({ block: 'start' }); }); await pg.screenshot({ path: require('path').join(process.env.OUT, 'abc_' + ancho + '_bolsa_falta.png') }); await pg.evaluate(() => window.scrollTo(0, 0)); }
-    chk('B + F: dice qué falta y de qué parada o de qué día (Pizza del freezer de Tadeo, Tarta de PRUEBA Proveedor)', /Sacar del Depósito Ustariz · (parada \d|del \S+ \d+\/\d+):[^\n]*Pizza Margarita/.test(b0.falta) && /Retirar de PRUEBA Proveedor · (parada \d|del \S+ \d+\/\d+):[^\n]*Tarta Jamón y Queso/.test(b0.falta), b0.falta);
+    chk('B + F: dice qué falta y de qué parada o de qué día (Pizza del freezer de Tadeo, Tarta de PRUEBA Proveedor)', /Sacar del Depósito Ustariz · (parada \d|del \S+ \d+\/\d+):\s*(\d+ [^\n]*\n)*\d+ Pizza Margarita/.test(b0.falta) && /Retirar de PRUEBA Proveedor · (parada \d|del \S+ \d+\/\d+):\s*(\d+ [^\n]*\n)*\d+ Tarta Jamón y Queso/.test(b0.falta), b0.falta);
     const nTam = await pg.evaluate(() => { const b = document.querySelector('.mv-pie .mv-dar').getBoundingClientRect(); return Math.round(b.height); });
     chk('B: el botón deshabilitado sigue grande (' + nTam + ' px)', nTam >= 44);
     /* «Ir al paso» lleva al freezer; se tilda; vuelve a la bolsa. */
