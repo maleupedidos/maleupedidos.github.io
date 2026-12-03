@@ -231,7 +231,8 @@ if (require.main === module) (async () => {
   console.log('       Margen bruto del libro (Resultados) del mes: $' + MB.libro + ' · rótulos «Margen bruto» a la vista: ' + MB.rot.length);
   chk('Ventas dice «Margen de lo vendido» (la pantalla pintó)', MB.vendido > 0, MB);
   if (MB.libro === null) console.log('       (el libro del mes no llegó: los rótulos no se pueden comparar)');
-  else MB.rot.forEach((x) => { const v = pesos(x.txt.replace(/^margen bruto/i, ''));
+  /* El primer monto con $ y nada más: `pesos()` saca los espacios y «$99.242 29%↗ 4%» se leía $9.924.229 (MAL falso del 2/12, 23:20). */
+  else MB.rot.forEach((x) => { const m1 = String(x.txt.replace(/^margen bruto/i, '')).match(/\$\s?(-?[\d.]+)/), v = m1 ? Math.round(Number(m1[1].replace(/\./g, ''))) : null;
     chk(x.tab + ' › «' + x.txt.slice(0, 60) + '» = el margen bruto de Resultados ($' + MB.libro + ')', v !== null && Math.abs(v - MB.libro) <= 1, x); });
   chk('sin errores de página', !errs.length, errs);
   await br.close();
