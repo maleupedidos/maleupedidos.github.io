@@ -820,6 +820,13 @@ body{font-family:'Montserrat',-apple-system,'Segoe UI',system-ui,sans-serif;back
 .pf-b.last .pf-bv{color:var(--o)}
 .pf-bl{font-size:9.5px;color:var(--ink3);white-space:nowrap}
 .pf-nota{font-size:11.5px;color:var(--ink3);margin-top:6px;line-height:1.4}
+/* (1026, 3/12/2026) El «Ideal» total del producto, editable en la ficha. */
+.pf-ideal{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pf-ideal input{width:96px;height:44px;border:2px solid var(--border);border-radius:10px;background:#fff;color:var(--ink);font:inherit;font-size:18px;font-weight:800;text-align:center;padding:0 6px}
+.pf-ideal input:focus{outline:none;border-color:var(--o)}
+.pf-ideal .u{font-size:13px;color:var(--ink3)}
+.pf-ideal button{height:44px;padding:0 16px;border:0;border-radius:10px;background:var(--o);color:#fff;font:inherit;font-size:14px;font-weight:800;cursor:pointer}
+.pf-ideal button:disabled{opacity:.55;cursor:default}
 .pf-mes{display:grid;grid-template-columns:96px 1fr auto;gap:8px;align-items:center;font-size:12.5px;margin-bottom:6px}
 .pf-mes .bar{height:12px;background:var(--cr);border-radius:3px;overflow:hidden}
 .pf-mes .bar i{display:block;height:100%;background:var(--o)}
@@ -62002,8 +62009,52 @@ if('serviceWorker' in navigator){
     el('crmDrawerBody').innerHTML = '<div class="pf-cab"><div class="crm-ficha-name">' + escHtml(p.nombre)
         + (sx && sx.baja ? ' <span class="st-baja">de baja</span>' : '') + '</div>'
       + '<div class="pf-sub">' + escHtml(p.abrev) + '</div></div>'
-      + franja + semHtml + mesHtml + canHtml + comHtml + topHtml;
+      + franja + '<div id="pfIdeal" data-sku="' + escHtml(p.abrev) + '"></div>' + semHtml + mesHtml + canHtml + comHtml + topHtml;
+    pfIdealCargar(p.abrev);
   }
+
+  /* (1026, 3/12/2026) EL «IDEAL» DEL PRODUCTO, EDITABLE ACÁ. Encargo del Organizador: el ideal es UNO, el total de Maleu
+     (Ustariz + Moresco), y vive en la fila de Ustariz (producto_ideal_directo). Lo usan el pedido al ideal, el reparto de
+     la carga y «¿Qué te llevás a tu casa?» del RECORRIDO. Quien no tiene la tab Productos no ve la sección. */
+  var _pfIdeal = {};
+  function _pfIdealPintar(sku, txt){
+    var box = el('pfIdeal'); if (!box || box.getAttribute('data-sku') !== sku) return;
+    if (txt === null) { box.innerHTML = ''; return; }
+    if (typeof txt === 'string') { box.innerHTML = '<div class="crm-section"><div class="crm-section-h">Ideal</div><div class="pf-nota" style="margin-top:0">' + escHtml(txt) + '</div></div>'; return; }
+    var x = _pfIdeal[sku] || {}, kg = x.u === 'kg', v = x.ideal === null || x.ideal === undefined ? '' : String(x.ideal).replace('.', ',');
+    box.innerHTML = '<div class="crm-section"><div class="crm-section-h">Ideal</div>'
+      + '<div class="pf-ideal"><input id="pfIdealIn" type="text" inputmode="decimal" autocomplete="off" value="' + escHtml(v) + '" placeholder="sin ideal"'
+      + ' onkeydown="if(event.key===\'Enter\'){event.preventDefault();pfIdealGuardar();}">'
+      + '<span class="u">' + (kg ? 'kg' : 'unidades') + '</span>'
+      + '<button type="button" id="pfIdealBtn" onclick="pfIdealGuardar()">Guardar</button></div>'
+      + '<div class="pf-nota">Cuánto querés tener entre los dos depósitos (Ustariz + Moresco). Con esto se arma el pedido al ideal y se sugiere qué llevar al Depósito Moresco. Vacío = sin ideal.</div></div>';
+  }
+  function pfIdealCargar(sku){
+    if (!sku) return;
+    _pfIdealPintar(sku, 'Buscando el ideal…');
+    _baseRpc('producto_ideal_directo', {p: {sku: sku}}).then(function(r){
+      _pfIdeal[sku] = {u: r.u, ideal: r.ideal}; _pfIdealPintar(sku);
+    }).catch(function(e){
+      var m = (e && e.message) || '';
+      _pfIdealPintar(sku, /permiso|403|42501/i.test(m) ? null : 'No pude traer el ideal: ' + m);
+    });
+  }
+  window.pfIdealGuardar = function(){
+    var box = el('pfIdeal'), inp = el('pfIdealIn'), btn = el('pfIdealBtn'); if (!box || !inp) return;
+    var sku = box.getAttribute('data-sku'), raw = String(inp.value || '').trim(), n = null;
+    if (raw !== '') {
+      n = typeof numAR === 'function' ? numAR(raw, true) : Number(raw.replace(',', '.'));
+      if (!isFinite(n) || n < 0 || n > 9999) { toast('El ideal va de 0 a 9999'); inp.focus(); return; }
+    }
+    inp.disabled = true; if (btn) { btn.disabled = true; btn.textContent = 'Guardando…'; }
+    _baseRpc('producto_ideal_directo', {p: {sku: sku, ideal: raw === '' ? '' : n}}).then(function(r){
+      _pfIdeal[sku] = {u: r.u, ideal: r.ideal}; _pfIdealPintar(sku);
+      toast(r.ideal === null || r.ideal === undefined ? 'Listo: queda sin ideal' : 'Ideal guardado: ' + String(r.ideal).replace('.', ',') + (r.u === 'kg' ? ' kg' : ' u'));
+    }).catch(function(e){
+      inp.disabled = false; if (btn) { btn.disabled = false; btn.textContent = 'Guardar'; }
+      toast('No se guardó: ' + ((e && e.message) || 'error'), 6000);
+    });
+  };
 
   // Cerrar drawer con ESC
   document.addEventListener('keydown', function(e){
