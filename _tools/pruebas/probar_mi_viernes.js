@@ -297,7 +297,9 @@ async function sesionRobot() {
           const prov = await pg.locator('.mv-paso button', { hasText: 'Recibir de' }).first().textContent();
           const r = await tocar(pg, '.mv-paso button.mv-full', await idxDe('Recibir de'));
           chk('«' + prov.trim() + '» se toca', r.ok, r);
-          const sel = await pg.waitForFunction(() => { const b = document.querySelector('#pg-abast .hj-prov.on, #pg-abast .hj h3, #pg-abast #recibirList'); return b && b.getClientRects().length ? (document.querySelector('#pg-abast .hj-prov.on') || {}).textContent || 'abierta' : null; }, null, { timeout: 30000 }).then((h) => h.jsonValue()).catch(() => null);
+          const sel = await pg.waitForFunction(() => { const b = document.querySelector('#pg-abast .hj-prov.on, #pg-abast .hj h3, #pg-abast #recibirList'); return b && b.getClientRects().length ? (document.querySelector('#pg-abast .hj-prov.on') || {}).textContent || (/Recibir de ([^·\n]+?)\s*·/.exec((document.querySelector('#pg-abast #recibirList') || document.querySelector('#pg-abast')).innerText) || [])[1] || 'abierta' : null; }, null, { timeout: 30000 }).then((h) => h.jsonValue()).catch(() => null);
+          /* (3/12/2026) Con UN solo proveedor para recibir, Compras no muestra los botones `.hj-prov`: se lee «Recibir de X ·». */
+          if (sel === 'abierta') console.log('         Recibir muestra: ' + JSON.stringify(await pg.evaluate(() => { const b = document.querySelector('#pg-abast #recibirList') || document.querySelector('#pg-abast'); return b ? b.innerText.replace(/\s+/g, ' ').slice(0, 400) : ''; })));
           chk('lleva a Compras › Recibir con ese proveedor (' + sel + ')', !!sel && (MODO === 'prueba' || prov.indexOf(String(sel).split(' · ')[0].trim()) >= 0), sel);   /* (27/11, 878) el botón dice «· llega hoy» */
         }
       } else {

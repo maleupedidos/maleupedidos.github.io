@@ -14166,8 +14166,9 @@ var _rutTabGen=0;
    dejás.
    (3/12/2026, se llama RECORRIDO; flujos recorrido-negocio y recorrido-pantalla, decisiones de Tadeo 9:11 «sí a las tres»)
      A) Fuera del día muestra el PRÓXIMO recorrido con su fecha y ningún texto dice «hoy». Lucas lo puede adelantar entero a
-        hoy («Salgo hoy con este recorrido», `mv_adel`): qué decide el día sigue abierto (pregunta 1 del flujo), así que el
-        adelanto vive en el teléfono y la base solo lo usa para no perder lo recibido ese día (`desde`, 1012).
+        hoy («Salgo hoy con este recorrido»). Desde la 1013 (pregunta E, Tadeo 11:35: sale Lucas, Tadeo o los dos) el
+        adelanto vive en la BASE (`recorrido_adelanto`, `mv_adelantar`) y se ve en cualquier teléfono; la base lo usa
+        también para no perder lo recibido ese día. Hasta la v1450 vivía en el teléfono (`mv_adel`, ya se borra).
      B) «Le di la bolsa» lo decide el contenido: se habilita cuando todo lo que sale de un paso del recorrido (freezer o
         proveedor) está tildado. Lo que no tiene de dónde salir se avisa y va con confirmación (N07: Lucas le avisa al
         representante).
@@ -14197,8 +14198,7 @@ function mvPedir(forzar) {
   if (typeof _baseRpc !== 'function') { _mv.err = 'Esta pantalla necesita el ERP completo'; if (rutCurrentTab === 'viernes') mvRender(); return Promise.resolve(false); }
   _mv.pidiendo = true;
   var p = {}; try { if (localStorage.getItem('mv_solo_prueba') === '1') p.solo_prueba = true; if (window.__mvDia) p.dia = window.__mvDia; } catch (e) {}
-  /* (1012) Adelantado: lo recibido desde el día en que salió sigue siendo de este recorrido. */
-  var adel = _mvAdelanto(); if (adel && adel.dia >= _mvHoyIso()) p.desde = adel.hoy;
+  /* (1013) El adelanto lo resuelve la base (lo recibido desde el día en que se salió sigue en el recorrido). */
   /* El catálogo de Compras: lo de proveedor se nombra y se ordena como en Compras › Recibir (familia, nombre del proveedor,
      orden de su tarjeta). Si no llega, quedan los nombres del ERP. */
   var pCat = _mv.cat ? Promise.resolve(_mv.cat) : _baseRpc('catalogo_pantalla', {}).then(function (c) { _mv.cat = (c && c.productos) ? c : null; return _mv.cat; }, function () { return null; });
@@ -14206,6 +14206,8 @@ function mvPedir(forzar) {
     var d = rr[0];
     _mv.pidiendo = false;
     if (!d || !d.ok) throw new Error((d && (d.err || d.message)) || 'la base no contestó');
+    /* Un «Salgo hoy» que todavía está viajando a la base le gana a una respuesta que salió antes. */
+    if (_mv.adelando && _mv.d && _mv.d.dia === d.dia) d.adel = _mv.d.adel;
     _mv.d = _mvMezclar(d); _mv.t = Date.now(); _mv.err = '';
     if (rutCurrentTab === 'viernes') mvRender();
     _mvContar();
@@ -14247,8 +14249,8 @@ function _mvMezclar(d) {
   });
   _mvLSset(kc, c);
   try { for (var i = localStorage.length - 1; i >= 0; i--) { var k = localStorage.key(i); if (k && /^mv_(plan|tic|paso)_/.test(k) && k.slice(-10) !== d.dia) localStorage.removeItem(k); } } catch (e) {}
-  /* El adelanto de un recorrido que ya pasó no vale más. */
-  var a = _mvAdelanto(); if (a && a.dia !== d.dia && a.dia < _mvHoyIso()) try { localStorage.removeItem('mv_adel'); } catch (e) {}
+  /* (1013) El adelanto ya no vive en el teléfono: se borra la copia vieja (v1449–v1450). */
+  try { localStorage.removeItem('mv_adel'); } catch (e) {}
   return d;
 }
 function _mvYo() { return { u: _mvNorm((typeof SESSION !== 'undefined' && SESSION && SESSION.usuario) || ''), n: _mvNorm((typeof SESSION !== 'undefined' && SESSION && SESSION.nombre) || '') }; }
@@ -14463,8 +14465,8 @@ function _mvPasoListo(ps, tics) {
    ofrecerse en la barra. `mv_siempre` (las pruebas) o `mv_solo_prueba` la dejan siempre. */
 function _mvHoyIso() { return new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' }); }
 function _mvHoyEsViernes() { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(_mvHoyIso()); return !!m && new Date(+m[1], +m[2] - 1, +m[3]).getDay() === 5; }
-/* (A, 3/12/2026) El adelanto: {dia: el día del recorrido, hoy: el día en que Lucas sale}. */
-function _mvAdelanto() { var a = _mvLS('mv_adel'); return a && typeof a.dia === 'string' && typeof a.hoy === 'string' ? a : null; }
+/* (A, 3/12/2026; 1013) El adelanto, de la base: {dia: el día del recorrido, hoy: el día en que se sale, por, porNom}. */
+function _mvAdelanto() { var a = _mv.d && _mv.d.adel; return a && typeof a.dia === 'string' && typeof a.hoy === 'string' ? a : null; }
 /* ¿Hoy es el día de este recorrido? Su día, o el día en que se adelantó (hasta que llega su día). */
 function _mvEsElDia(d) {
   if (!d || !d.dia) return false;
@@ -14472,10 +14474,28 @@ function _mvEsElDia(d) {
   return d.dia === h || !!(a && a.dia === d.dia && a.hoy <= h && h <= a.dia);
 }
 function _mvEsHoyPropio(d) { return !!d && d.dia === _mvHoyIso(); }
+/* (1013) «Salgo hoy» / «Deshacer» van a la base: se ve en el acto y, si la base no lo toma, vuelve como estaba y avisa. */
 function mvAdelantar(si) {
-  var d = _mv.d; if (!d) return;
-  if (si) _mvLSset('mv_adel', { dia: d.dia, hoy: _mvHoyIso() }); else { try { localStorage.removeItem('mv_adel'); } catch (e) {} }
-  mvRender(); _mvContar(); mvPedir(true);
+  var d = _mv.d; if (!d || _mv.adelando) return;
+  if (typeof _baseRpc !== 'function') { if (typeof showToast === 'function') showToast('Esta pantalla necesita el ERP completo'); return; }
+  var antes = d.adel || null, y = _mvYo();
+  d.adel = si ? { dia: d.dia, hoy: _mvHoyIso(), por: y.u, porNom: '' } : null;
+  _mv.adelando = true; mvRender(); _mvContar();
+  _baseRpc('mv_adelantar', { p: { dia: d.dia, si: !!si } }).then(function (r) {
+    if (!r || !r.ok) throw new Error((r && (r.err || r.message)) || 'la base no lo tomó');
+    _mv.adelando = false; if (_mv.d && _mv.d.dia === d.dia) _mv.d.adel = r.adel || null;
+    mvRender(); _mvContar(); mvPedir(true);
+  }).catch(function (e) {
+    _mv.adelando = false; if (_mv.d && _mv.d.dia === d.dia) _mv.d.adel = antes;
+    mvRender(); _mvContar();
+    if (typeof showToast === 'function') showToast('No se pudo ' + (si ? 'adelantar el recorrido' : 'deshacer') + ': ' + ((e && e.message) || e));
+  });
+}
+/* Quién lo adelantó, si no fui yo: «Lo adelantó Tadeo a hoy». */
+function _mvAdelQuien(a) {
+  if (!a || !a.por || _mvNorm(a.por) === _mvYo().u) return '';
+  var n = String(a.porNom || a.por).trim().split(/\s+/)[0];
+  return n.charAt(0).toUpperCase() + n.slice(1);
 }
 function _mvTerminado(d) {
   if (!d || !d.ok || !_mvEsElDia(d)) return false;
@@ -14526,7 +14546,8 @@ function mvRender() {
     : 'Próximo recorrido · ' + _mvDiaTxt(d.dia);
   var h = '<div class="mv-top"><div class="mv-dia">' + _mvE(titulo) + '</div>'
     + '<div class="mv-prog"><div class="mv-bar"><i style="width:' + Math.round(100 * hechos / ps.length) + '%"></i></div><span>Paso ' + (i + 1) + ' de ' + ps.length + '</span></div></div>';
-  if (adel) h += '<div class="mv-adel"><span>Lo adelantaste a hoy.</span><button type="button" class="mv-lnk" onclick="mvAdelantar(false)">Deshacer</button></div>';
+  var quien = adel ? _mvAdelQuien(_mvAdelanto()) : '';
+  if (adel) h += '<div class="mv-adel"><span>' + (quien ? 'Lo adelantó ' + _mvE(quien) + ' a hoy.' : 'Lo adelantaste a hoy.') + '</span><button type="button" class="mv-lnk" onclick="mvAdelantar(false)">Deshacer</button></div>';
   else if (!elDia && d.dia > hoyIso) h += '<div class="mv-adel mv-adel-si"><span>Hoy es ' + _mvE(_mvDiaTxt(hoyIso).toLowerCase()) + '. ¿Salís hoy con este recorrido?</span>'
     + '<button type="button" class="mv-btn mv-sec" onclick="mvAdelantar(true)">Salgo hoy</button></div>';
   if (_mv.err) h += '<div class="mv-aviso">No pude actualizar (' + _mvE(_mv.err) + '): ves lo de ' + _mvE(typeof _hace === 'function' ? _hace(_mv.t) : 'antes') + '.</div>';

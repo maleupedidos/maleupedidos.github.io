@@ -13,8 +13,11 @@
 const SB_URL = 'https://xhaxmyvhygxynwjqrarm.supabase.co';
 const SB_PUB = 'sb_publishable_IVIVgOV-t_ugcQz1zQNwsw_U-4yOMZG';
 
-function sbses(archivo, usuario) {
+/* `deja` (3/12/2026): RPC que escriben y que la prueba SIRVE ELLA con `ctx.route` (nunca llegan a la base). Solo pasarlas
+   si la ruta está instalada antes de abrir la página: si no, irían a la base con la sesión de prueba. */
+function sbses(archivo, usuario, deja) {
   if (!archivo) return '';
+  const dejaRe = (deja || []).filter((n) => /^[a-z0-9_]+$/.test(n)).join('|');
   const j = JSON.parse(require('fs').readFileSync(archivo, 'utf8'));
   const g = { u: usuario || j.usuario || '', url: j.url || SB_URL, key: j.key || SB_PUB,
     access: j.access_token || j.access, refresh: j.refresh_token || j.refresh,
@@ -23,6 +26,7 @@ function sbses(archivo, usuario) {
     + `;(function(){var f=window.fetch;window.__bloqueados=[];window.fetch=function(u,x){var s=String(u&&u.url||u),m=String((x&&x.method)||(u&&u.method)||'GET').toUpperCase();
       if(m!=='GET'&&m!=='HEAD'){var r=/\\/rest\\/v1\\/rpc\\/([a-z0-9_]+)/.exec(s);
         var lee=(r&&(/_(pantalla|datos)$/.test(r[1])||r[1]==="permiso_base"||r[1]==="tienda_vendedores"||r[1]==="conteo_ultimo_base"||r[1]==="carne_remito_avance"||r[1]==="prov_costos_previa"||r[1]==="facturas_de_pedido")&&!/directo/.test(r[1]))||/\\/auth\\/v1\\/token\\?grant_type=refresh_token/.test(s)||/\\/storage\\/v1\\/object\\/sign\\//.test(s);   /* (26/11, 861) firmar la URL de una foto es leer */
+        ${dejaRe ? `if(r&&/^(${dejaRe})$/.test(r[1]))lee=true;` : ''}
         if(!lee){window.__bloqueados.push(m+' '+(r?r[1]:s.slice(0,60))+' '+String((x&&x.body)||'').replace(/("token":")[^"]*/g,'$1***').slice(0,90));return Promise.resolve(new Response(JSON.stringify({ok:false,err:'cortado por la prueba (solo lectura)'}),{status:200,headers:{'Content-Type':'application/json'}}));}}
       return f.apply(this,arguments);};})();`;
 }

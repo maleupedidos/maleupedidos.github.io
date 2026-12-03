@@ -4,7 +4,8 @@
      PW=<playwright-core> SBSES=<sesion.json> BASE=http://localhost:8155/app.html [ANCHOS=390,1440] [USUARIO=luqui] [APP=<html>]
        node probar_recorrido_abc.js
    A) Fuera del día: «Próximo recorrido · <día>» y ningún paso dice «hoy». «Salgo hoy» lo adelanta: el título dice «Hoy,
-      … adelantado», los pasos hablan de hoy y la próxima lectura manda `desde` = hoy (1012). «Deshacer» vuelve.
+      … adelantado» y los pasos hablan de hoy. «Deshacer» vuelve.
+   E) (1013) El adelanto vive en la base (`mv_adelantar`, servido acá): otro teléfono lo ve, y si la base no lo toma vuelve.
    B) «Le di la bolsa» deshabilitado hasta tener en mano lo que sale de un paso (freezer o proveedor), con «Para darla te
       falta» y el paso; «Ir al paso N» lleva ahí; tildado eso, se habilita. Lo que no tiene de dónde salir pregunta «Va sin».
    C) La carne es un paso de proveedor con su día: sin compra, «Cargar la carne» y la carne de las bolsas sin pieza; con
@@ -65,13 +66,22 @@ async function textoPasos(pg) {
       movil ? { viewport: { width: ancho, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { viewport: { width: ancho, height: 900 } }));
     await ctx.addInitScript(`try{localStorage.setItem('mv_siempre','1');localStorage.setItem('maleu_panel_session',JSON.stringify({usuario:${JSON.stringify(USU)},rol:'admin',nombre:'Lucas Moresco',ts:Date.now()}));}catch(e){}
       window.__confirms=[]; window.__confirmResp=true; window.confirm=function(m){window.__confirms.push(String(m).slice(0,200));return window.__confirmResp;}; window.alert=function(m){window.__confirms.push('ALERT '+String(m).slice(0,160));};
-      try{ Object.defineProperty(window.navigator,'standalone',{get:function(){return true;}}); }catch(e){}` + sbses(process.env.SBSES, USU));
+      try{ Object.defineProperty(window.navigator,'standalone',{get:function(){return true;}}); }catch(e){}` + sbses(process.env.SBSES, USU, ['mv_adelantar']));
     const hoy = iso(new Date());
-    const estado = { cargada: false, pedidos: [] };
+    const estado = { cargada: false, pedidos: [], adel: null, adelantar: [], adelFalla: false };
     await ctx.route(/\/rest\/v1\/rpc\/mi_viernes_pantalla/, (r) => {
       let b = {}; try { b = JSON.parse(r.request().postData() || '{}'); } catch (e) {}
       estado.pedidos.push((b && b.p) || {});
-      r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fixture(hoy, estado.cargada)) });
+      r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(Object.assign(fixture(hoy, estado.cargada), { adel: estado.adel })) });
+    });
+    /* (E, 1013) El adelanto vive en la base: `mv_adelantar` se sirve acá (la prueba nunca escribe). `adelFalla` simula que
+       la base no lo toma. */
+    await ctx.route(/\/rest\/v1\/rpc\/mv_adelantar/, (r) => {
+      let b = {}; try { b = JSON.parse(r.request().postData() || '{}'); } catch (e) {}
+      const p = (b && b.p) || {}; estado.adelantar.push(p);
+      if (estado.adelFalla) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, err: 'falla simulada' }) });
+      estado.adel = p.si ? { dia: p.dia, hoy, por: USU, porNom: 'Lucas Moresco' } : null;
+      r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, adel: estado.adel }) });
     });
     /* APP=<archivo>: sirve ese app.html (la vuelta atrás: `git show main:app.html > app_viejo_tmp.html`). */
     if (process.env.APP) { const html = require('fs').readFileSync(process.env.APP, 'utf8'); await ctx.route(/\/app\.html(\?|$)/, (r) => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html })); }
@@ -106,13 +116,30 @@ async function textoPasos(pg) {
     const titA = await pg.evaluate(() => document.querySelector('.mv-dia').textContent);
     chk('A: adelantado, el título dice hoy y el recorrido de su día (' + titA + ')', /^Hoy, .* · el recorrido del .*, adelantado$/.test(titA), titA);
     if (process.env.OUT) await pg.screenshot({ path: require('path').join(process.env.OUT, 'abc_' + ancho + '_adelantado.png') });
-    chk('A: adelantado, la base recibe `desde` = hoy (1012)', estado.pedidos.slice(nAntes).some((p) => p.desde === hoy), estado.pedidos.slice(nAntes));
+    chk('E: «Salgo hoy» se guarda en la base (mv_adelantar, si, ' + D.dia + ')', estado.adelantar.length === 1 && estado.adelantar[0].si === true && estado.adelantar[0].dia === D.dia, estado.adelantar);
+    chk('E: y vuelve a leer el recorrido de la base', estado.pedidos.length > nAntes, estado.pedidos.length);
+    chk('E: nada del adelanto en el teléfono', await pg.evaluate(() => localStorage.getItem('mv_adel') === null));
+    chk('E: lo marqué yo: «Lo adelantaste a hoy»', /Lo adelantaste a hoy/.test(await pg.evaluate(() => document.querySelector('.mv-adel').textContent)));
     const txtA = await textoPasos(pg);
     chk('A: adelantado, el freezer vacío dice «Hoy no sacás»', txtA.some((t) => /Hoy no sacás nada de acá/.test(t)), txtA.map((t) => t.slice(0, 80)));
     chk('A: adelantado entero: la carne sin comprar también es de hoy', await pg.evaluate(() => { const c = _mvPasos(_mv.d).filter((p) => p.tipo === 'carne')[0]; return !!c && c.dia === _mvHoyIso() && /^Carne · hoy, /.test(c.s); }));
     chk('A: adelantado, el contador de la pestaña cuenta', await pg.evaluate(() => /^\d+$/.test((document.getElementById('tabViernesCount') || {}).textContent)));
     await pg.locator('.mv-adel .mv-lnk').click(); await T(600);
     chk('A: «Deshacer» vuelve al próximo recorrido', /^Próximo recorrido/.test(await pg.evaluate(() => document.querySelector('.mv-dia').textContent)) && !(await pg.evaluate(() => localStorage.getItem('mv_adel'))));
+    chk('E: «Deshacer» también va a la base (mv_adelantar sin si)', estado.adelantar.length === 2 && !estado.adelantar[1].si, estado.adelantar);
+    /* E: otro teléfono. Lo adelantó Tadeo desde el suyo: este, sin nada guardado, lo ve igual al volver a leer. */
+    estado.adel = { dia: D.dia, hoy, por: 'tadeo', porNom: 'Tadeo Ustariz' };
+    await pg.evaluate(() => { Object.keys(localStorage).forEach((k) => { if (/^mv_adel/.test(k)) localStorage.removeItem(k); }); return mvPedir(true); }); await T(400);
+    const titT = await pg.evaluate(() => document.querySelector('.mv-dia').textContent + ' | ' + ((document.querySelector('.mv-adel') || {}).textContent || ''));
+    chk('E: lo adelantó otro desde su teléfono y acá se ve: «Lo adelantó Tadeo a hoy» (' + titT + ')', /adelantado/.test(titT) && /Lo adelantó Tadeo a hoy/.test(titT), titT);
+    await pg.locator('.mv-adel .mv-lnk').click(); await T(600);
+    /* E: la base no lo toma → vuelve como estaba y avisa. */
+    estado.adelFalla = true;
+    /* El cartel de Ruta es su propio showToast (del módulo, no el de window): se lee en pantalla, #rutToast. */
+    await pg.locator('.mv-adel-si button').first().click(); await T(800);
+    const fal = await pg.evaluate(() => ({ t: document.querySelector('.mv-dia').textContent, toasts: [(document.getElementById('rutToast') || {}).textContent || ''] }));
+    chk('E: si la base no lo toma, vuelve a «Próximo recorrido» y avisa', /^Próximo recorrido/.test(fal.t) && fal.toasts.some((x) => /No se pudo adelantar/.test(x)), fal);
+    estado.adelFalla = false;
 
     }
     /* ── C (sin cargar) ── */
