@@ -124,6 +124,7 @@ async function textoPasos(pg) {
     const c0 = await pg.evaluate(() => ({ s: document.querySelector('.mv-donde p').textContent, txt: document.querySelector('.mv-paso').innerText, btn: [].map.call(document.querySelectorAll('.mv-paso button'), (b) => b.textContent) }));
     chk('C: su día propio, y cuándo se suele buscar (' + c0.s + ')', /^Carne · \S+ \d+\/\d+ \(se suele buscar el \S+\)$/.test(c0.s), c0.s);
     chk('C: sin cargar, la carne de las bolsas que no tiene pieza (1,200 kg de Lomo para Rep B)', /1,200 kg[\s\S]*Carne Lomo[\s\S]*para PRUEBA Rep B/.test(c0.txt), c0.txt);
+    chk('C: dice a dónde va: el freezer de carnes de lo de Tadeo (Tadeo, 3/12 10:10)', /La llevás a lo de Tadeo, al freezer de carnes/.test(c0.txt) && /Recibir › Carne, en el Depósito Ustariz/.test(c0.txt), c0.txt);
     chk('C: «Pagar al retirar» y «Cargar la carne»', c0.btn.indexOf('Pagar al retirar') >= 0 && c0.btn.indexOf('Cargar la carne') >= 0, c0.btn);
     chk('C: sin cargar, el paso no está listo', await pg.evaluate((i) => !_mvPasoListo(_mvPasos(_mv.d)[i], _mvTics(_mv.d.dia)), iC));
     await pg.evaluate(() => { window.__irCarne = 0; const f = window.irRecibirCarne; window.irRecibirCarne = function () { window.__irCarne++; return f && f(); }; });
