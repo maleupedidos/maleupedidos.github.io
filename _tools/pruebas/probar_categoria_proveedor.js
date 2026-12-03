@@ -16,6 +16,7 @@ const sbses = require('./sbses_guarda.js');
 const prep = require('./sesion_prep.js');
 const BASE = process.argv[2] || 'http://localhost:8093';
 const W = Number(process.env.ANCHO || 390), H = W > 800 ? 900 : 844, FOTOS = process.env.FOTOS || '';
+const VIVO_ = !!process.env.VIVO;
 const pausa = ms => new Promise(r => setTimeout(r, ms));
 const hoy = new Date(Date.now() - 3 * 3600e3), dow = hoy.getUTCDay();
 const MAR = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth(), hoy.getUTCDate() + (((2 - dow + 7) % 7) || 7))).toISOString().slice(0, 10);
@@ -42,7 +43,7 @@ const MAR = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth(), hoy.getUT
     await pausa(2500);
     out.simulado = await ev(`(function(){var o=window._baseRpc;if(typeof o!=='function')return false;window.__fijar=[];
       var P={ok:true,provs:[
-        {n:'Claudia Polito',clase:'B',propuesta:'B',semanas:7,de:12,encaja:true,cierreDow:2,cierreTxt:'mar'},
+        {n:'Claudia Polito',clase:'B',propuesta:'B',semanas:7,de:12,encaja:true,cierreDow:2,cierreTxt:'mar',sinOfrecer:2,sinOfrecerDesde:'2026-12-11'},
         {n:'Le Unike',clase:'B',propuesta:'A',semanas:11,de:12,encaja:false,cierreDow:2,cierreTxt:'mar'},
         {n:'Bernardo Pisano',clase:'A',propuesta:'A',semanas:12,de:12,encaja:true,cierreDow:4,cierreHora:'12:00',buscaDow:5},
         {n:'Sevuchitas',clase:'A',propuesta:'A',semanas:12,de:12,encaja:true,cierreDow:4,cierreHora:'12:00',buscaDow:5}]};
@@ -83,6 +84,8 @@ const MAR = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth(), hoy.getUT
     await ev(`document.getElementById('progHora').value='09:30';1`);
     await tocar(`document.querySelector('#progOptions .prog-opt')`);
     await pausa(800);
+    await pausa(500);
+    out.t3_aviso_despues = await ev(`[].some.call(document.querySelectorAll('.pc-encaja'),function(x){return /Sin búsqueda fijada/.test(x.textContent);})`);
     out.t3_con_hora = await ev(`({cerro:!document.getElementById('progOverlay').classList.contains('show'),envio:window.__hojas[window.__hojas.length-1]||null})`);
 
     /* 4. + Nueva compra de un B */
@@ -107,8 +110,9 @@ const MAR = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth(), hoy.getUT
     out.errores = await ev('(window.__err||[]).slice(0,5)');
 
     const t1 = out.t1 || {}, cp = t1['Claudia Polito'] || {}, lu = t1['Le Unike'] || {};
+    const sinOfOk = VIVO_ || (/Sin búsqueda fijada: desde el vie 11\/12 la tienda no ofrece 2 productos/.test(cp.aviso) && out.t3_aviso_despues === false);
     const f = (out.t2_fijar || [])[0] || {};
-    out.VERDE = !!(cp.chip === 'Categoría B' && cp.dentro && !cp.aviso && /Ya no encaja en B: se lo buscó en 11 de las últimas 12 semanas/.test(lu.aviso) && /es de A/.test(lu.aviso)
+    out.VERDE = !!(sinOfOk && cp.chip === 'Categoría B' && cp.dentro && /Ya no encaja en B: se lo buscó en 11 de las últimas 12 semanas/.test(lu.aviso) && /es de A/.test(lu.aviso)
       && out.t2_abierto.abierto && out.t2_abierto.sel === 'B' && /propone A/.test(out.t2_abierto.info)
       && f.proveedor === 'Le Unike' && f.clase === 'C' && out.t2_cerro
       && out.t3_sin_hora.sigueAbierto && out.t3_sin_hora.falta && out.t3_sin_hora.envios === 0
