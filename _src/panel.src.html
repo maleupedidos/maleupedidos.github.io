@@ -1933,6 +1933,15 @@ button.ped-dep-x.va,button.ped-dep-x.va:disabled{opacity:1;background:#E3EFE3;bo
 .origen-rep{font-size:11px;color:#E65100;margin:-4px 0 6px}
 .ofx-camino{font-size:13px;line-height:1.35;color:#2E7D32;background:#F1F8F1;border-radius:8px;padding:6px 10px;margin:6px 0}
 .ofx-camino>div+div{margin-top:3px}
+/* (1038, 3/12/2026) El pedido que quedó corto: rojo, con sus dos salidas. Lo usan la ficha, Armado y Ruta. */
+.pcorto:empty{display:none}
+.pcorto{margin:8px 0;padding:10px 12px;border-radius:12px;background:#FDECEA;border:1.5px solid #E53935;color:#8E1B16;font-size:13px;line-height:1.4;text-align:left}
+.pcorto-t{font-weight:800;font-size:14px;color:#C62828;margin-bottom:4px}
+.pcorto-l+.pcorto-l{margin-top:8px;padding-top:8px;border-top:1px solid #F5C2BE}
+.pcorto-m{color:#8E1B16;margin-top:2px}
+.pcorto-bs{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.pcorto-b{min-height:44px;padding:0 14px;border-radius:10px;border:1.5px solid #C62828;background:#fff;color:#C62828;font:inherit;font-size:13px;font-weight:800;cursor:pointer;flex:1 1 150px}
+.pcorto-b.pri{background:#C62828;color:#fff}
 .origen-cell{display:flex;flex-direction:column;align-items:center;border-radius:10px;padding:8px 6px;border:1.5px solid}
 .origen-cell.dep{border-color:var(--blu);background:#F4F9FE}
 .origen-cell.oc{border-color:#6A1B9A;background:#FAF4FB}
@@ -26841,6 +26850,99 @@ function _camFicha(k){
   if(c&&Date.now()-c.t<60000){ pintar(c.l); return; }
   _baseRpc('pedido_en_camino_base',{p_order_key:k}).then(function(r){ _camFC[k]={t:Date.now(),l:(r&&r.cubre)||[]}; pintar(_camFC[k].l); }).catch(function(){});
 }
+/* (1038, 3/12/2026, s12 del flujo recorrido-pantalla) EL PEDIDO QUE QUEDÓ CORTO. Cuando el proveedor trae menos, o el
+   depósito no le alcanza y ya no viene nada más, el pedido sale en ROJO en la ficha, en Armado y en las tarjetas de Ruta,
+   con dos salidas: «Cambiarlo por otro gusto» y «Sacarlo del pedido». A quién le toca lo decide la base (criterio de
+   Tadeo, 3/12 15:15: primero el stock, después el que se entrega más tarde y, el mismo día, el último que se cargó); acá
+   solo se pinta. Se calcula, no se guarda: cuando se edita el pedido (las dos salidas abren «Editar productos») o llega
+   más, el rojo se va solo. Una copia de 60 s para todas las pantallas; cada lugar deja un `.pcorto[data-k]` vacío y
+   `pcortoPintar` lo llena (la copia puede llegar después de pintar). */
+var _pcorto={t:0,d:null,cargando:false};
+function _pcortoEsc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function _pcortoQ(q,u){ var n=Math.round((Number(q)||0)*1000)/1000; return u==='kg'?String(n).replace('.',',')+' kg':String(n); }
+/* ¿Este pedido quedó corto? (ARMADO lo cuenta en el encabezado del día). */
+window.pcortoTiene=function(k){ var l=_pcorto.d&&_pcorto.d[k]; return !!(l&&l.length); };
+window.pcortoCargar=function(forzar){
+  if(_pcorto.cargando||typeof _baseRpc!=='function')return;
+  if(!forzar&&_pcorto.d&&Date.now()-_pcorto.t<60000){ pcortoPintar(); return; }
+  _pcorto.cargando=true;
+  var _antes=JSON.stringify(Object.keys(_pcorto.d||{}).sort());
+  _baseRpc('pedidos_cortos_pantalla',{}).then(function(r){ _pcorto.d=(r&&r.cortos)||{}; _pcorto.t=Date.now(); })
+    .catch(function(){ if(!_pcorto.d)_pcorto.d={}; })
+    .then(function(){ _pcorto.cargando=false; pcortoPintar();
+      /* Si cambió QUIÉN quedó corto y ARMADO está a la vista, se repinta: el encabezado del día lo cuenta y se abre. */
+      try{ var hd=document.querySelector('#pg-ruta .armado-day-header');
+        if(JSON.stringify(Object.keys(_pcorto.d||{}).sort())!==_antes&&hd&&hd.checkVisibility()&&typeof window.renderArmado==='function')window.renderArmado(); }catch(_eA){}
+    });
+};
+/* Lo de un grupo de pedidos (claves «Canal|número», separadas por coma). `ficha`: los botones abren el editor de ESA ficha. */
+function _pcortoInner(keys,ficha){
+  var d=_pcorto.d; if(!d)return '';
+  var out=[];
+  String(keys||'').split(',').forEach(function(k){
+    k=String(k||'').trim(); var l=d[k]; if(!k||!l||!l.length)return;
+    var n=k.split('|')[1]||'', red=(k.split('|')[0]==='Red');
+    l.forEach(function(x){
+      var por=x.motivo==='proveedor'?((x.prov||'El proveedor')+' trajo menos de lo pedido.')
+        :('No alcanza en el '+(x.depNom||'depósito')+' y ya no viene más.');
+      var _lim=function(s){ return String(s||'').replace(/['"\\<>&]/g,''); };
+      var arg="'"+_lim(k)+"','"+_lim(x.a)+"',"+(Number(x.q)||0);
+      out.push('<div class="pcorto-l"><div><b>Falta '+_pcortoQ(x.q,x.u)+' '+_pcortoEsc(x.nom||x.a)+'</b>'+(String(keys).indexOf(',')>=0?' · #'+_pcortoEsc(n):'')+'</div>'
+        +(red?'<div class="pcorto-m">'+_pcortoEsc(por)+' Es de la Red: avisale al representante para que se lo cambie por otro gusto o se lo saque desde su app.</div></div>':'')
+        +(red?'':'<div class="pcorto-m">'+_pcortoEsc(por)+' Avisale al cliente y elegí:</div>'
+        +'<div class="pcorto-bs"><button type="button" class="pcorto-b pri" onclick="event.stopPropagation();pcortoAccion('+arg+',\'cambiar\')">Cambiarlo por otro gusto</button>'
+        +'<button type="button" class="pcorto-b" onclick="event.stopPropagation();pcortoAccion('+arg+',\'sacar\')">Sacarlo del pedido</button></div></div>'));
+    });
+  });
+  return out.length?'<div class="pcorto-t">Quedó corto</div>'+out.join(''):'';
+}
+window.pcortoHtml=function(keys){
+  var k=String(keys||''); if(!k)return '';
+  if(!_pcorto.d||Date.now()-_pcorto.t>60000)setTimeout(function(){ pcortoCargar(false); },0);
+  return '<div class="pcorto" data-k="'+_pcortoEsc(k)+'" onclick="event.stopPropagation()">'+_pcortoInner(k)+'</div>';
+};
+window.pcortoPintar=function(){
+  document.querySelectorAll('.pcorto[data-k]').forEach(function(el){ var h=_pcortoInner(el.getAttribute('data-k')); if(el.innerHTML!==h)el.innerHTML=h; });
+};
+/* Las dos salidas: abren «Editar productos» del pedido con ese producto ya bajado en lo que falta. «Cambiar» además deja
+   el cursor en el buscador para sumar el otro gusto. Nada se guarda solo: se guarda con el «Guardar» de siempre, que
+   muestra antes qué cambia y cuánto pasa a cobrarse. Desde Armado o Ruta primero abre la ficha. */
+window.pcortoAccion=function(k,a,q,modo,yaStock){
+  /* Sin el stock el editor lo va a buscar, y al llegar la ficha se repinta y se lleva el editor recién abierto. */
+  if(!yaStock&&!(D&&Array.isArray(D.stock)&&D.stock.length)){
+    toast('Trayendo precios y stock\u2026',2500);
+    var _re=function(){ setTimeout(function(){ pcortoAccion(k,a,q,modo,true); },700); };
+    Promise.resolve(typeof loadStockTab==='function'?loadStockTab():0).then(_re,_re); return;
+  }
+  var h=String(k).split('|')[0], n=String(k).split('|')[1]||'', uid='ordEd-'+h+'-'+n, t0=Date.now();
+  var ped=null; try{ (D&&D.pedidos||[]).forEach(function(p){ if(p.h===h&&String(p.n)===String(n))ped=p; }); }catch(_e){}
+  var esperar=function(cond,hacer,falla){ (function vuelta(){ if(cond())return hacer(); if(Date.now()-t0>12000)return falla(); setTimeout(vuelta,150); })(); };
+  if(!$(uid)){ try{ openOrdDetail(h,String(n)); }catch(_e){} }
+  esperar(function(){ return !!$(uid); }, function(){
+    var box=$(uid);
+    if(box.classList.contains('hidden')){ var r=ped?(ped.r||0):0; _ordEditar(h,String(n),r); }
+    esperar(function(){ return !!window['_ed_'+uid]&&!$(uid).classList.contains('hidden'); }, function(){
+      var ed=window['_ed_'+uid], lin=null; (ed.lineas||[]).forEach(function(l){ if(l.a===a)lin=l; });
+      if(!lin){ toast('Ese producto ya no está en el pedido',4000); return; }
+      var base=Number(lin.qOrig!=null?lin.qOrig:lin.q)||0, nq=Math.max(0,Math.round((base-(Number(q)||0))*1000)/1000);
+      lin.q=nq;
+      renderEditor(uid);
+      try{ $(uid).scrollIntoView({block:'center',behavior:'smooth'}); }catch(_e){}
+      /* Si la ficha se repinta sola (llegan datos de fondo), su caja nueva nace plegada y se llevaría el editor: se lo
+         devuelve con lo que ya se bajó. Si es la MISMA caja la que se plegó, el editor se cerró (guardó o canceló): se
+         vuelve a preguntar quién quedó corto, y si guardó, el rojo se va. */
+      var _nodo=$(uid);
+      (function mirar(){ var b=$(uid);
+        if(b&&b!==_nodo&&window['_ed_'+uid]){ _nodo=b; b.classList.remove('hidden'); try{ renderEditor(uid); }catch(_eR){} }
+        else if(!b||b.classList.contains('hidden')){ setTimeout(function(){ pcortoCargar(true); },1500); return; }
+        if(Date.now()-t0<600000)setTimeout(mirar,400); })();
+      if(modo==='cambiar'){
+        var qi=$(uid+'-q'); if(qi){ try{ qi.focus({preventScroll:true}); }catch(_e){ qi.focus(); } }
+        toast('Bajé '+_pcortoQ(q)+' de '+(typeof _edCorto==='function'?_edCorto(a):a)+'. Buscá el otro gusto, sumalo y tocá Guardar.',6000);
+      } else toast('Bajé '+_pcortoQ(q)+' de '+(typeof _edCorto==='function'?_edCorto(a):a)+'. Revisá y tocá Guardar.',5000);
+    }, function(){ toast('No pude abrir «Editar productos» de este pedido. Abrilo desde la ficha.',5000); });
+  }, function(){ toast('Este pedido no se puede editar desde acá (ya está cobrado o entregado). Abrí su ficha.',5000); });
+};
 function _origenFaltan(productos,mios,clave){
   var out=[];
   /* (845) Lo que de este pedido cubre lo que viene en camino no falta: se descuenta (la cobertura es del producto). */
@@ -28361,6 +28463,8 @@ function _ajPintarExtras(c){
     if(def)lbl.textContent=''+def.nombre+' ($)';
     /* (973) Sin «mp» en la lista no se cuenta MP: el campo se esconde y viaja con lo que ya tiene. */
     var _mpFg=$('ajMP')&&$('ajMP').closest('.fg'); if(_mpFg)_mpFg.hidden=!_mpId;
+    /* (3/12/2026) Inversiones en $0: no se cuentan (viajan con su 0 de siempre). */
+    var _invFg=$('ajInv')&&$('ajInv').closest('.fg'); if(_invFg)_invFg.hidden=!Math.round(Number(c&&c.inv)||0);
   }
   if(!ex.length){box.innerHTML='';return;}
   var h='';
@@ -28400,6 +28504,8 @@ function _cjContadoHtml(cts){
     +(sb.contadoDesde?'':'<em>El ERP lo anota desde el 21/10/2026: antes no se sabe qué cuenta se contó.</em>')+'</div>';
 }
 function _cjRendHtml(){
+  /* (3/12/2026) Sin Inversiones no hay rendimientos que cargar. */
+  try{ if(Math.round(Number((_calcSaldo()||{}).inv)||0)===0)return ''; }catch(_eR){}
   var u=_cjUltRend();
   return '<button type="button" class="cj-rend" onclick="cjRendimientos()">Cargar rendimientos MP'
     +(u?'<small>último: '+String(u.f||'').slice(0,5).replace(/[<>&"]/g,'')+'</small>':'')+'</button>';
@@ -33801,7 +33907,8 @@ function rCaja(){
       +'<button type="button" class="cj-ct-ver" data-q="'+d.nom+'" onclick="cjVerCuenta(this.dataset.q)">Ver movimientos \u2192</button></div>';
   });
   /* (973, 1/12/2026) Están en el Mercado Pago de Tadeo, que ya no es cuenta de uso diario: la tarjeta lo dice. */
-  h+='<div class="cj-ct" style="--c:#8D6E63"><span>Inversiones</span><b>$'+f$(Math.round(inv))+'</b><small>En el Mercado Pago de Tadeo</small>'
+  /* (3/12/2026) Con las Inversiones en $0 (Tadeo las rescató y el MP es personal) la tarjeta no va. */
+  if(Math.round(Number(inv)||0)!==0)h+='<div class="cj-ct" style="--c:#8D6E63"><span>Inversiones</span><b>$'+f$(Math.round(inv))+'</b><small>En el Mercado Pago de Tadeo</small>'
     +'<button type="button" class="cj-ct-ver" onclick="toggleInvertir()">Invertir o rescatar</button></div>';
   h+=_usdCardHtml();   /* (961) la cuenta en dólares: USD y su valor en pesos al costo */
   h+='</div></div></div>';
@@ -52742,6 +52849,8 @@ if('serviceWorker' in navigator){
        una OC de Depósito del producto llega antes o el mismo día de la entrega, no es alarma: «Cubierto por el pedido a
        Claudia Polito (OC-6609), llega el vie 27/11». Lo calcula la base (pedido_en_camino_base); acá solo se pinta. */
     if(!canc&&!ent&&p&&p.h&&p.n){ var _camK=p.h+'|'+p.n; html+='<div class="ofx-camino" data-k="'+_e(_camK)+'" hidden></div>'; setTimeout(function(){ _camFicha(_camK); },0); }
+    /* (1038) Si quedó corto, el rojo con sus dos salidas (`pcortoHtml`, más arriba). */
+    if(!canc&&!ent&&p&&p.h&&p.n){ try{ html+=pcortoHtml(p.h+'|'+p.n); }catch(_ePc){} }
     var _ofxEd=!!(p&&Array.isArray(p.p)&&p.p.length&&p.es!=='Cancelado'&&p.es!=='Entregado'&&!_pedDepCerrado(p));
     if((_ofxEd||_origenEditable(p))&&typeof _origenEditorHTML==='function'){
       html+='<div class="ofx-orig">'
