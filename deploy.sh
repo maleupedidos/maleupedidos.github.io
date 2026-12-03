@@ -135,6 +135,17 @@ if [ -n "${SIN_ROBOT:-}" ] || [ -n "${SIN_HUMO:-}" ]; then
 elif [ -n "$HTMLS" ] || echo "${CAMBIOS:-}" | grep -qE '(^|/)[a-z]+_motor\.js$|^_src/motor_comun_shim\.js$|^lec_arma\.js$|^_tools/robot/'; then
   # (26/11/2026) También con los motores de la base y el robot mismo: arman lo que ven las pantallas aunque no
   # se toque un .html (el redondeo perdido de la Caja era del ca_motor.js y el deploy salteó el robot).
+  # (2/12/2026) Nunca a la vez que el robot de GitHub (nocturno o «robot chrome»): se pisan los datos PRUEBA y los dos
+  # dan rojos falsos («OC de prueba: pedir y recibir», «hay una corrida andando», «tapado por nada»: 21:42–22:25 del 2/12).
+  # Espera hasta 50 min a que termine; si gh no contesta, sigue (no frena un deploy por no poder preguntar).
+  if command -v gh >/dev/null 2>&1; then
+    ESPERA_R=0
+    while [ "$ESPERA_R" -lt 50 ] && gh run list --limit 10 --json workflowName,status 2>/dev/null \
+          | grep -qE '"status":"(in_progress|queued|waiting|pending)","workflowName":"robot (nocturno|chrome)|"workflowName":"robot (nocturno|chrome)[^"]*","status":"(in_progress|queued|waiting|pending)"'; do
+      [ "$ESPERA_R" = "0" ] && echo "${YEL}    hay un robot corriendo en GitHub: espero a que termine para no pisarnos${RST}"
+      sleep 60; ESPERA_R=$((ESPERA_R+1))
+    done
+  fi
   set +e
   ROBOT_LOCAL=1 ROBOT_SIN_REPORTE=1 node _tools/robot/robot.js 2>&1 | sed 's/^/    /'
   RC=${PIPESTATUS[0]}
