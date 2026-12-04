@@ -1629,6 +1629,7 @@ details.np-mas[open]{padding-bottom:6px}
 .mv-fin-linea span{flex:1}
 .mv-fin-linea small{font-size:14px;font-weight:600;color:var(--muted);white-space:nowrap}
 .mv-fin-linea svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.mv-sug-linea{display:block;width:100%;min-height:48px;margin:-4px 0 12px;padding:10px 16px;border:1px dashed var(--border,#ddd);border-radius:12px;background:transparent;color:var(--muted);font:inherit;font-size:15px;font-weight:600;text-align:left;cursor:pointer}
 .mv-listo{display:flex;align-items:center;justify-content:center;gap:8px;margin:14px 0 0;min-height:56px;border-radius:14px;background:var(--green-light);color:var(--green);font-size:17px;font-weight:700}
 .mv-cuadre{margin:14px 0 0;font-size:14px;color:var(--muted)}
 .mv-cuadre>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700}
@@ -4343,8 +4344,11 @@ function _armClaveEntrega(e,lug){
 }
 /* (1062) La reserva de un representante en Armado: un renglón que dice que NO se arma, sin botones. */
 function _armReservasHtml(){
-  if(!_rutReservas||!_rutReservas.length)return '';
-  return _rutReservas.map(function(e){
+  /* (4/12/2026) Una reserva que ya se cerró (el representante la marcó entregada) no se anuncia más: no queda nada por
+     descontarle. Pasó con la de Rama: «No armar: ya la tiene Rama · 5 paquetes» seguía después de entregar todo. */
+  var vivas=(_rutReservas||[]).filter(function(e){ return !e.entCli; });
+  if(!vivas.length)return '';
+  return vivas.map(function(e){
     var quien=String(e.retira||'').trim(), m=String(e.c||'').match(/^mercader[ií]a de (.+?)\s*\(a asignar\)\s*$/i), corto=(m&&m[1])||quien.split(' ')[0]||'el representante';
     var n=0; _itemsDepDe(e).forEach(function(p){ n+=Number(p.q)||0; });
     return '<div class="armado-dia-aviso arm-reserva"><b>No armar: ya la tiene '+_rtcEsc(corto)+'.</b> '
@@ -14827,7 +14831,7 @@ function _mvPasos(d) {
   /* 6c. ¿QUÉ TE LLEVÁS A TU CASA? Primero se llena el Depósito Ustariz hasta el ideal (UN total de Maleu, en la fila de
      Ustariz: Tadeo 3/12 14:04) y lo que pasa se lo lleva Lucas (N11). Solo congelados: la carne y los embutidos nunca van
      a Moresco (Tadeo 3/12 12:35). Las filas salen del stock de ese momento (`_mvCasaFilas`), no del recorrido. */
-  pasos.push({ id: 'llegar:casa', tipo: 'casa', t: '¿Qué te llevás a tu casa?', s: 'Del Depósito Ustariz al Depósito Moresco (secundario)',
+  pasos.push({ id: 'llegar:casa', tipo: 'casa', t: '¿Qué te llevás a tu casa?', s: 'Sugerencia · del Depósito Ustariz al Depósito Moresco',
     filas: [], quedan: quedan, mios: mios, cuadre: c, provs: fin.provs, cnt: cntOrd, esperan: esperan });
   /* (F, 3/12/2026) Cada parada con su día (Tadeo 11:35: «el día lo pone cada proveedor»). El proveedor: el día en que llega
      lo que falta retirar (`llega` de su OC, si está fijado); si no, el del recorrido. La carne ya trae el suyo. Freezers,
@@ -14846,14 +14850,17 @@ function _mvPasos(d) {
 /* (F) La hoja de ruta: las paradas del PRÓXIMO día con algo para retirar o entregar (Tadeo 11:35: «el jueves se ve la carne
    más lo que se adelante, el viernes el resto»). `T` = hoy si queda algo pendiente para hoy o antes; si no, el primer día con
    algo pendiente. La hoja: las paradas de ese día (hechas o no) y lo que quedó pendiente de antes. `despues`: el resto, por día. */
+/* (4/12/2026, Organizador) «¿Qué te llevás a tu casa?» es una SUGERENCIA, no un pendiente: no traba el recorrido, no suma
+   al número de la pestaña y no impide que se pliegue como terminado. Se puede hacer igual (sus números y su botón siguen). */
+function _mvTraba(p, tics) { return p.tipo !== 'casa' && !_mvPasoListo(p, tics); }
 function _mvHoja(d, ps, tics) {
-  var hoy = _mvHoyIso(), pend = ps.filter(function (p) { return !_mvPasoListo(p, tics); });
+  var hoy = _mvHoyIso(), pend = ps.filter(function (p) { return _mvTraba(p, tics); });
   var T = pend.some(function (p) { return p.dia <= hoy; }) ? hoy
     : pend.length ? pend.map(function (p) { return p.dia; }).sort()[0] : d.dia;
   var idx = [], despues = [];
   ps.forEach(function (p, j) {
     if (p.dia > T) despues.push(j);
-    else if (p.dia === T || !_mvPasoListo(p, tics)) idx.push(j);
+    else if (p.dia === T || _mvTraba(p, tics)) idx.push(j);
   });
   if (!idx.length) idx = ps.map(function (p, j) { return j; });
   return { T: T, hoy: T === hoy, idx: idx, despues: despues };
@@ -14999,7 +15006,26 @@ function mvVerHoja(si) { _mv.verHoja = !!si; mvRender(true); try { window.scroll
 function _mvHojaTerminada(d, ps, tics, H) {
   if (!d || !_mvEsElDia(d) || !H.hoy) return false;
   /* Una bolsa que «la retira después» no traba las paradas, pero el recorrido no termina hasta que se dé (1047). */
-  return H.idx.concat(H.despues).every(function (j) { return _mvPasoListo(ps[j], tics); }) && !_mvEspera(d).length;
+  return H.idx.concat(H.despues).every(function (j) { return !_mvTraba(ps[j], tics); }) && !_mvEspera(d).length;
+}
+/* (4/12/2026) La sugerencia de «¿Qué te llevás?» en una línea: «Sobran 6 Pizzas JyQ en Ustariz: podés llevarlas a Moresco».
+   Vacía si no sobra nada, si ya se guardó o si todavía no llegó el stock (no saber no es «sobra»). */
+function _mvCasaSugTxt(d, ps, tics) {
+  var P = ps.filter(function (p) { return p.tipo === 'casa'; })[0];
+  if (!P || !_mv.cat || _mvPasoListo(P, tics)) return '';
+  var F = _mvCasaFilas(d, P).filter(function (f) { return f.st !== 'ok' && f.sug > 0; });
+  if (!F.length) return '';
+  var tot = F.reduce(function (s, f) { return s + f.sug; }, 0);
+  var partes = F.slice(0, 3).map(function (f) { return _mvQ(f.sug) + ' ' + f.n; });
+  if (F.length > 3) partes.push((F.length - 3) + ' más');
+  var lista = partes.length > 1 ? partes.slice(0, -1).join(', ') + ' y ' + partes[partes.length - 1] : partes[0];
+  return (tot === 1 ? 'Sobra ' : 'Sobran ') + lista + ' en Ustariz: ' + (tot === 1 ? 'podés llevarlo' : 'podés llevarlos') + ' a Moresco';
+}
+/* (4/12/2026) La copia en memoria es del día en que se pidió: abierta desde el viernes, el sábado no puede seguir mostrando
+   el recorrido del viernes como «Hoy». Otro día → se descarta y se vuelve a pedir (la base da el próximo recorrido). */
+function _mvDeOtroDia() {
+  if (!_mv.d || !_mv.t) return false;
+  return new Date(_mv.t).toLocaleDateString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' }) !== _mvHoyIso();
 }
 /* (27/11/2026, Tadeo) LA SUB-TAB VIERNES SOLO EL VIERNES, Y HASTA QUE SE TERMINA. Desaparece cuando ya se recibió toda
    la mercadería del día (las OC de proveedor que llegan ese viernes, recibidas) y se dieron todas las bolsas: «después
@@ -15054,21 +15080,22 @@ function _mvTerminado(d) {
 function _mvTabVer() {
   try { if (localStorage.getItem('mv_siempre') === '1' || localStorage.getItem('mv_solo_prueba') === '1' || window.__mvDia) return true; } catch (e) {}
   /* (3/12/2026, Tadeo 8:24) Ya no solo el viernes: «no encasillarnos en el viernes, Lucas adelanta» (hoy jueves busca la carne). */
-  try { return !_mvTerminado(_mv.d); } catch (e) { return true; }
+  try { if (_mvDeOtroDia()) return true; return !_mvTerminado(_mv.d); } catch (e) { return true; }
 }
 function _mvTabPintar() {
   var t = document.querySelector('.tab[data-tab="viernes"]'); if (!t) return;
   var ver = _mvTabVer();
   t.style.display = (ver || rutCurrentTab === 'viernes') ? '' : 'none';
   /* La primera vez (cualquier día): se pide el recorrido para saber si ya está terminado (la vista es liviana, 1 por minuto). */
-  if (ver && !_mv.d && !_mv.pidiendo && !_mv.err) { try { mvPedir(false); } catch (e) {} }
+  if (ver && (!_mv.d || _mvDeOtroDia()) && !_mv.pidiendo && !_mv.err) { try { mvPedir(!!_mv.d); } catch (e) {} }
 }
 function _mvContar() {
   try { _mvTabPintar(); } catch (eT) {}
   try {
     var el = document.getElementById('tabViernesCount'); if (!el || !_mv.d) return;
+    if (_mvDeOtroDia()) { el.textContent = ''; return; }
     var ps = _mvPasos(_mv.d), tics = _mvTics(_mv.d.dia), H = _mvHoja(_mv.d, ps, tics);
-    var falta = H.idx.filter(function (j) { return !_mvPasoListo(ps[j], tics); }).length;
+    var falta = H.idx.filter(function (j) { return _mvTraba(ps[j], tics); }).length;
     /* (A + F) Las paradas pendientes de la hoja de HOY: el jueves, la carne; otro día sin nada, nada (no apura). */
     el.textContent = H.hoy ? (falta || '') : '';
   } catch (e) {}
@@ -15085,6 +15112,11 @@ function mvRender(forzar) {
     if (!_mv.err) mvPedir(false);
     return;
   }
+  if (_mvDeOtroDia()) {
+    box.innerHTML = '<div class="mv-cargando">Armando tu recorrido…</div>';
+    if (!_mv.pidiendo) mvPedir(true);
+    return;
+  }
   var d = _mv.d, ps = _mvPasos(d), tics = _mvTics(d.dia), H = _mvHoja(d, ps, tics), i = _mvParada(d, ps, H, tics), P = ps[i];
   var k = H.idx.indexOf(i), fuera = k < 0;
   if (!(d.pedidos || []).some(function (p) { return p.red; }) && !(d.provs || []).length && !((d.carne && d.carne.compras) || []).length
@@ -15099,9 +15131,13 @@ function mvRender(forzar) {
     box.innerHTML = '<button type="button" class="mv-fin-linea" onclick="mvVerHoja(true)" aria-expanded="false">'
       + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg><span>Recorrido de hoy terminado</span>'
       + '<small>' + H.idx.length + (H.idx.length === 1 ? ' parada' : ' paradas') + ' · Ver</small></button>';
+    /* La sugerencia de llevar a casa, si sobra algo: una línea adentro de lo plegado, sin número. Tocándola, esa parada. */
+    _mvCatFresco(30000);
+    var sug = _mvCasaSugTxt(d, ps, tics), jC = ps.map(function (p) { return p.tipo; }).indexOf('casa');
+    if (sug) box.innerHTML += '<button type="button" class="mv-sug-linea" onclick="_mv.verHoja=true;mvIr(' + jC + ')">' + _mvE(sug) + '</button>';
     return;
   }
-  var hechos = H.idx.filter(function (j) { return _mvPasoListo(ps[j], tics); }).length;
+  var hechos = H.idx.filter(function (j) { return !_mvTraba(ps[j], tics); }).length;
   /* (A + F) La hoja de ruta: la de hoy si hoy hay algo («Hoy, jueves 3/12 · tu hoja de ruta»; su día: «tu recorrido»;
      adelantado: «el recorrido del …, adelantado»); si no, la del próximo día con algo («Próximo recorrido · …»). */
   var hoyIso = _mvHoyIso(), elDia = _mvEsElDia(d), adel = elDia && d.dia !== hoyIso;
@@ -15184,7 +15220,9 @@ try { window.addEventListener('resize', function () { _mvPieAbajo(); }); } catch
 function _mvParada(d, ps, H, tics) {
   var x = _mvLS('mv_paso_' + d.dia);
   if (typeof x === 'number' && x >= 0 && x < ps.length && (H.idx.indexOf(x) >= 0 || _mv.irFuera === x)) return x;
-  for (var n = 0; n < H.idx.length; n++) if (!_mvPasoListo(ps[H.idx[n]], tics)) return H.idx[n];
+  for (var n = 0; n < H.idx.length; n++) if (_mvTraba(ps[H.idx[n]], tics)) return H.idx[n];
+  /* Lo demás hecho: la sugerencia de llevar a casa, si sigue abierta. */
+  for (n = 0; n < H.idx.length; n++) if (!_mvPasoListo(ps[H.idx[n]], tics)) return H.idx[n];
   return H.idx[0];
 }
 /* (F) La acción grande de cada parada (una sola): freezer «Saqué todo», proveedor «Retiré todo», carne «Cargar la carne»,
@@ -15559,7 +15597,7 @@ function _mvCasaHTML(d, P) {
     + (F.some(function (f) { return f.st === 'ok'; }) ? 'Listo: ya está en el Depósito Moresco' : 'Listo: todo queda en el Depósito Ustariz') + '</div>';
   if (!F.length) h += '<div class="mv-vacio">Nada pasa del ideal: todo queda en el Depósito Ustariz.</div>';
   else {
-    if (!listo) h += '<div class="mv-sub">Esto pasa del ideal de Maleu. En el Depósito Ustariz queda el ideal y lo demás te lo llevás al Depósito Moresco. Viene puesto lo que sobra: cambialo si te llevás otra cantidad.</div>';
+    if (!listo) h += '<div class="mv-sub">Es una sugerencia, no un pendiente: esto pasa del ideal de Maleu. En el Depósito Ustariz queda el ideal y lo demás te lo llevás al Depósito Moresco. Viene puesto lo que sobra: cambialo si te llevás otra cantidad.</div>';
     _mvPorFam(F).forEach(function (g) {
       h += '<div class="mv-fam">' + _mvE(g.cat) + '</div><ul class="mv-filas">';
       g.filas.forEach(function (f) {
@@ -15684,7 +15722,6 @@ function mvSiguiente() {
   if (falta && !confirm('Te ' + (falta === 1 ? 'falta 1 renglón' : 'faltan ' + falta + ' renglones') + ' sin tildar en esta parada.\n\n¿Seguís igual?')) return;
   /* (3/12) Las paradas de llegada que escriben: pasar sin guardar se pregunta (no se pierde: queda en el teléfono). */
   if (P.tipo === 'contar' && !_mvPasoListo(P, tics) && !confirm('Todavía no guardaste el conteo.\n\n¿Seguís igual?')) return;
-  if (P.tipo === 'casa' && !_mvPasoListo(P, tics) && !confirm('Todavía no guardaste qué te llevás a tu casa.\n\n¿Seguís igual?')) return;
   if (P.tipo === 'entrega' && !_mvPasoListo(P, tics) && !confirm('Todavía no le entregaste a ' + _mvPrimer(P.p.c) + '.\n\n¿Pasás al siguiente igual?')) return;
   if (P.tipo === 'aparte' && !_mvPasoListo(P, tics) && !confirm('Todavía no marcaste que dejaste aparte la bolsa de ' + _mvPrimer(P.rep) + '.\n\n¿Seguís igual?')) return;
   if (P.tipo === 'bolsa' && !P.dada && !P.esp && !confirm('Todavía no le diste la bolsa a ' + _mvPrimer(P.rep) + '.\n\n¿Pasás al siguiente igual?')) return;
