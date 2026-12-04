@@ -252,6 +252,8 @@ body.embed .sem-tabs{top:48px}
 .hj-mo{color:#6D4C41}
 .hj-nota{font-size:11.5px;color:#8D6E63;line-height:1.35;padding:2px 0 6px 34px}
 .hj-nota:empty{display:none}
+.hj-bol{font-size:11.5px;color:#8a8a8a;line-height:1.35;padding:0 0 2px 34px}
+@media (min-width:900px){.hj-bol{grid-column:1/-1}}
 .hj-av{color:#B45309;font-weight:700}
 .hj-cam{padding:0 0 8px 34px;font-size:12.5px;color:#3E2723}
 .hj-llega{font-size:13px;font-weight:600;color:#1565C0}
@@ -2492,6 +2494,9 @@ function loadCatalogo(forzar) {
       // Si el usuario está en "+ NUEVO", re-renderizar para refrescar costos/stock.
       if (abaCurrentTab === 'nuevo') {
         try { abaRenderNuevo(); var pv = document.getElementById('npProv').value; if (pv) _npPintarProductos(pv); } catch(e) { console.warn('[busqueda] renderNuevo post-catalogo:', e); }
+      } else if (abaCurrentTab === 'recibir') {
+        /* (4/12/2026) Recibir se repinta con el stock nuevo (si hay un número con el foco, abaRenderRecibir espera). */
+        try { abaRenderRecibir(); } catch (e) { console.warn('[busqueda] renderRecibir post-catalogo:', e); }
       } else if (abaCurrentTab === 'resumen') {
         try { renderResumen(); } catch(e) { console.warn('[busqueda] renderResumen post-catalogo:', e); }
       } else if (abaCurrentTab === 'proveedores') {
@@ -8385,6 +8390,44 @@ function _abaHjCorto(n) { var s = String(n || ''); var i = s.indexOf('—'); s =
   return s.replace(/\bJamon\b/g, 'Jamón').replace(/\bDeposito\b/g, 'Depósito'); }
 function _abaHjNum(v) { var n = Number(String(v == null ? '' : v).replace(',', '.')); return isFinite(n) && n >= 0 ? Math.round(n * 1000) / 1000 : 0; }
 /* Los productos de la hoja, con todo lo que la pantalla y el envío necesitan. */
+/* (4/12/2026) LO QUE EL «HABÍA» YA TIENE EN UNA BOLSA. El conteo del Recorrido dice «El ERP dice 19, 1 más ya va en una
+   bolsa» y acá «Había» decía 20 sin explicar nada: para Tadeo y Lucas el ERP se contradecía. El ERP descuenta una bolsa de
+   Red recién al darla (607), así que «Había» la incluye. Debajo de cada «Había» que tiene unidades en bolsas sin dar, una
+   línea gris con el mismo criterio que `_mvCntFilas` (bolsas de Red del día sin dar, por depósito): «19 sueltas + 1 en la
+   bolsa de Pia Raimondo». Siempre el nombre del cliente, nunca el número de pedido. Solo texto: no cambia ningún número.
+   Las bolsas salen de la misma vista del Recorrido (`mi_viernes_pantalla`), pedida como mucho una vez por minuto. */
+var _abaHjBolsas = { t: 0, d: null, vuelo: false };
+function _abaHjBolsasPedir() {
+  if (_abaHjBolsas.vuelo || Date.now() - _abaHjBolsas.t < 60000 || typeof _baseRpc !== 'function') return;
+  _abaHjBolsas.vuelo = true;
+  _baseRpc('mi_viernes_pantalla', { p: {} }).then(function (d) {
+    _abaHjBolsas.vuelo = false; _abaHjBolsas.t = Date.now();
+    var m = {};
+    ((d && d.pedidos) || []).forEach(function (p) {
+      if (!p.red || p.dada) return;
+      (p.items || []).forEach(function (it) {
+        if (it.pieza) return;
+        Object.keys(it.deps || {}).forEach(function (dep) {
+          var q = Number(it.deps[dep]) || 0; if (!(q > 0)) return;
+          var k = String(dep).toLowerCase() + '|' + it.a, l = m[k] = m[k] || [], ya = l.filter(function (z) { return z.c === p.c; })[0];
+          if (ya) ya.q += q; else l.push({ c: String(p.c || '').trim() || 'un cliente', q: q });
+        });
+      });
+    });
+    var cambio = JSON.stringify(m) !== JSON.stringify(_abaHjBolsas.d);
+    _abaHjBolsas.d = m;
+    if (cambio && abaCurrentTab === 'recibir') { try { abaRenderRecibir(); } catch (e) {} }
+  }, function () { _abaHjBolsas.vuelo = false; _abaHjBolsas.t = Date.now(); });
+}
+function _abaHjBolsasLinea(x, f) {
+  if (!_abaHj || f.hMano || !_abaHjBolsas.d) return '';
+  var l = _abaHjBolsas.d[String(_abaHj.dep || '').toLowerCase() + '|' + x.abbr];
+  if (!l || !l.length) return '';
+  var pb = l.reduce(function (s, z) { return s + z.q; }, 0), su = Math.round((f.h - pb) * 1000) / 1000;
+  if (su < 0) return '';
+  return '<div class="hj-bol">' + _abaCant(su, '') + (su === 1 ? ' suelta' : ' sueltas') + ' + '
+    + l.map(function (z, i) { return _abaCant(z.q, '') + ' en la ' + (i ? '' : 'bolsa ') + 'de ' + _abaH(z.c); }).join(' + ') + '</div>';
+}
 function _abaHjArmar(prov) {
   var ocs = _abaHjOcs(prov); if (!ocs.length) return [];
   return agruparOcsPorProducto(ocs).map(function (g) {
@@ -8431,7 +8474,19 @@ function _abaHjArmar(prov) {
   });
 }
 function _abaHjEstado(prov, P) {
-  if (_abaHj && _abaHj.prov === prov) return _abaHj;
+  /* (4/12/2026) EL «HABÍA» NO SE CONGELA. La hoja guardaba el «Había» de la primera vez que se armaba y no lo volvía a
+     leer: a las 10:44 Tadeo veía Pack Muzza 8, CyQ 5, JyQ 7 (el stock de antes de las entregas de las 09:37) y Lucas 3, 3, 4,
+     que es lo que dice la base. Ahora, en cada pintada, lo que nadie tocó a mano («Había» sin `hMano`) toma el stock que
+     trae el catálogo de ese momento; lo tocado a mano se respeta. */
+  if (_abaHj && _abaHj.prov === prov) {
+    P.forEach(function (x) {
+      var f = _abaHj.f[x.abbr]; if (!f || f.hMano) return;
+      var h = Number(((x.it && x.it.pd) || {})[_abaHj.dep]) || 0;
+      if (h !== f.h) { f.h = h; f.ok = false; }
+      _abaHj.esp[x.abbr] = h;
+    });
+    return _abaHj;
+  }
   /* Donde la base mete lo recibido: el depósito por defecto del producto (todos son de Ustariz; PRUEBA, de prueba). */
   var dep = '';
   P.some(function (x) { var d0 = (x.it && x.it.dep) || (x.dd && x.dd.aca); if (d0) { dep = d0; return true; } return false; });
@@ -8573,6 +8628,7 @@ function abaRenderRecibir(forzar) {
   var _fut = _abaHjFuturo(prov);
   _abaHjSel = prov;
   var P = _abaHjArmar(prov), S = _abaHjEstado(prov, P);
+  _abaHjBolsasPedir();   /* (4/12) las bolsas sin dar, para la línea gris debajo de «Había» */
   /* UST sin tocar se acomoda a lo que llegó después (los destinos de las OC, 680): MO = lo que dice la OC. */
   _abaHjCamAuto(prov);   /* (27/11) «Había» negativo: lo que salió del auto, tildado (si ya estaba en la copia) */
   P.forEach(function (x) { var f = S.f[x.abbr]; if (f && f.uAuto) f.u = _abaHjUAuto(x, f); });
@@ -8589,7 +8645,14 @@ function abaRenderRecibir(forzar) {
   h += _fut ? '<div class="hj-pasos hj-fut">Se retira el ' + _abaH(_labelDia(_fut).toLowerCase()) + '. Ese día, con la mercadería en casa, la recibís acá.</div>'
            : '<div class="hj-pasos">Cuando tengas la mercadería: contá lo que había, contá lo que llegó, confirmá.</div>';
   var _cuSel = _llDe(prov);
-  h += '<div class="hj-cab"><b>Recibir de ' + _abaH(prov) + (_cuSel ? ' <small class="hj-llega">· ' + _abaH(_cuSel) + '</small>' : '') + '</b><span>Había + Llega = Total → ' + _abaH(depNom || 'UST') + (otro ? ' / ' + _abaH(otro) : '') + '</span></div>';
+  /* (4/12/2026) Un «Había» de copia nunca va sin sello: si el stock no es de recién (menos de 1 min) o se está trayendo,
+     se dice de cuándo es. Recibir pide siempre el stock fresco al entrar (abaSwitchTab). */
+  var _catEdad = _abaCatCuando ? Date.now() - _abaCatCuando : Infinity;
+  if (_catEdad > 60000 || abaCatEstado === 'yendo') {
+    var _catH = !_abaCatCuando ? 'la copia guardada' : (typeof _hace === 'function' ? _hace(_abaCatCuando) : 'hace ' + Math.round(_catEdad / 60000) + ' min');
+    h += '<div class="hj-av hj-copia">«Había»: stock ' + _abaH(/^de /.test(_catH) ? _catH : 'de ' + _catH) + (abaCatEstado === 'yendo' ? ' · actualizando…' : '') + '</div>';
+  }
+  h += '<div class="hj-cab"><b>Recibir de' + _abaH(prov) + (_cuSel ? ' <small class="hj-llega">· ' + _abaH(_cuSel) + '</small>' : '') + '</b><span>Había + Llega = Total → ' + _abaH(depNom || 'UST') + (otro ? ' / ' + _abaH(otro) : '') + '</span></div>';
   var fams = [], porFam = {};
   P.forEach(function (x) { if (!porFam[x.fam]) { porFam[x.fam] = []; fams.push(x.fam); } porFam[x.fam].push(x); });
   fams.forEach(function (fam) {
@@ -8643,6 +8706,7 @@ function _abaHjFilaHtml(x, f) {
     + (x.dd ? x.dd.otros.slice(0, -1).map(function (d) { return inp('O' + d, (c.por || {})[d] || 0, 'Va a ' + _abaHjDepNom(d)); }).join('') : '')
     + '<b class="hj-mo" id="hjM_' + a + '">' + _abaCant(x.dd ? (c.por || {})[x.dd.otro] || 0 : c.m, '') + '</b>'
     + '</div></div>';
+  h += _abaHjBolsasLinea(x, f);
   var aviso = _abaHjAviso(x, f, c);
   h += '<div class="hj-nota" id="hjN_' + a + '">' + [aviso].concat(notas).filter(Boolean).join(' · ') + '</div>';
   if (cam.length) h += '<div class="hj-cam">' + cam.map(function (cc) {
@@ -8876,7 +8940,8 @@ function abaSwitchTab(tab) {
   if (tab === 'nuevo') { try { abaNpDepPintar(); } catch (eDp) {} setTimeout(function () { try { abaNpDepPintar(); } catch (eDp2) {} }, 2000); }
   // Al entrar a "+ NUEVO" o RESUMEN forzamos refresh del catálogo: el stock puede
   // haber cambiado desde la última vez que se cargó (vendiste, recibiste, etc).
-  if ((tab === 'nuevo' || tab === 'resumen' || tab === 'costos' || tab === 'recibir') && abaIsOnline) loadCatalogo();
+  /* (4/12/2026) Recibir va siempre fresco: ahí se confirma stock. */
+  if ((tab === 'nuevo' || tab === 'resumen' || tab === 'costos' || tab === 'recibir') && abaIsOnline) loadCatalogo(tab === 'recibir');
 }
 
 /* ── Bloqueo de zoom (pinch + double-tap) ─────────────────
