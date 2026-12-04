@@ -103,6 +103,13 @@ button{cursor:pointer}
 .vacio-centro{height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;color:var(--ink3);padding:24px;text-align:center}
 .vacio-centro b{color:var(--b);font-size:18px}
 
+/* El lienzo se navega con pan/zoom, sin desplazar la página. Los paneles conservan su scroll. */
+@media(min-width:900px){html,body{height:100%;overflow:hidden}.cuerpo.diagrama{overflow:hidden;scrollbar-gutter:auto}.cuerpo.diagrama .lienzo{overflow:hidden}}
+.caja-mas{position:absolute;width:26px;height:26px;padding:0;border-radius:50%;border:1px solid var(--bs);background:#fff;color:var(--b);font-size:20px;line-height:22px;z-index:3;cursor:pointer;box-shadow:var(--sh);opacity:0}
+.caja:hover .caja-mas,.caja.sel .caja-mas,.caja:focus-within .caja-mas{opacity:1}
+.caja-mas.lado{right:-34px;top:calc(50% - 13px)}
+.caja-mas.abajo{bottom:-34px;left:calc(50% - 13px)}
+body.solo .caja-mas{display:none!important}
 /* ── Diagrama ── */
 .barra-diag{position:sticky;top:0;z-index:2;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 20px;background:rgba(245,242,235,.94);backdrop-filter:blur(4px);border-bottom:1px solid var(--cd)}
 .leyenda{display:flex;gap:12px;flex-wrap:wrap;font-size:12.5px;color:var(--ink2);margin-right:auto}
@@ -643,6 +650,7 @@ $('#volver').addEventListener('click', async () => { if (S.sucio) await guardar(
 /* ───────────────────────── Cuerpo ───────────────────────── */
 function renderCuerpo() {
   const c = $('#cuerpo');
+  c.classList.toggle('diagrama', !!S.f && S.vista === 'diagrama');
   $('#flota').innerHTML = '';
   if (!S.f) { c.innerHTML = '<div class="vacio-centro"><b>Elegí un flujo o armá uno nuevo</b><span>Cada flujo es un tema: cómo entra un pedido, cómo se arma, los depósitos…</span></div>'; return; }
   if (S.vista === 'diagrama') return renderDiagrama();
@@ -716,8 +724,13 @@ async function asegurarPosiciones(f) {
 }
 function renderDiagrama() {
   // El diagrama ocupa todo; los controles flotan encima, abajo (27/11: «hay demasiado choclo arriba»).
-  $('#cuerpo').innerHTML = '<div class="lienzo" id="lienzo"><div class="escenario" id="escenario"><div class="plano" id="plano"></div></div></div>';
-  S.zoomAplicado = null; // diagrama nuevo en pantalla: arranca centrado
+  const conservar = !!$('#plano') && S.diagramaId === S.f.id;
+  const vista = conservar && S.zoomAplicado ? $('#plano').getBoundingClientRect() : null;
+  if (!conservar) {
+    $('#cuerpo').innerHTML = '<div class="lienzo" id="lienzo"><div class="escenario" id="escenario"><div class="plano" id="plano"></div></div></div>';
+    S.zoomAplicado = null;
+  } else if (S.zoomAplicado) S.zoomAuto = false;
+  S.diagramaId = S.f.id;
   const ayuda = 'Arrastrá las cajas · Arrastrá el fondo para moverte · Espacio + ruedita: zoom · Supr: borrar lo elegido · Doble clic en una anotación: escribirle';
   $('#flota').innerHTML =
     '<div class="flota-izq">' + (esMapa() ? '' : '<div class="leyenda">' + Object.keys(ESTADOS).map(k => '<span class="ley ' + k + '"><i></i>' + ESTADOS[k].t + '</span>').join('') + '</div>') + '</div>' +
@@ -740,7 +753,14 @@ function renderDiagrama() {
   // El texto de data-etq vuelve con las flechas como caracteres, no como entidades.
   $('#flota').querySelectorAll('[data-etq]').forEach(b => { b.dataset.etq = b.dataset.acomodar === 'TD' ? '↓' : '→'; });
   pintarDeshacer();
-  dibujar();
+  dibujar().then(() => requestAnimationFrame(() => {
+    // Abrir el detalle cambia el ancho disponible: mantener el dibujo donde estaba.
+    const pl = $('#plano'), l = $('#lienzo'), c = $('#cuerpo');
+    if (!vista || !pl || !l) return;
+    const ahora = pl.getBoundingClientRect();
+    l.scrollLeft += ahora.left - vista.left;
+    c.scrollTop += ahora.top - vista.top;
+  }));
 }
 async function dibujar() {
   const pl = $('#plano'); if (!pl || !S.f) return;
@@ -764,16 +784,21 @@ async function dibujar() {
   $('#plano').innerHTML = anotFondoHTML() + '<svg class="flechas" id="flechas"></svg>' + f.pasos.map(p => cajaHTML(p, nums[p.id])).join('') + anotFrenteHTML();
   igualarNiveles(); dibujarFlechas(); aplicarZoom();
 }
+function cajaAtajos(p) {
+  if (S.f?.estado === 'aprobado' || (typeof SOLO !== 'undefined' && SOLO)) return '';
+  return '<button type="button" class="caja-mas lado" data-caja-par="'+p.id+'" title="Crear caja al mismo nivel" aria-label="Crear caja al mismo nivel">+</button>'
+    + '<button type="button" class="caja-mas abajo" data-caja-hija="'+p.id+'" title="Crear caja debajo" aria-label="Crear caja debajo">+</button>';
+}
 function cajaHTML(p, num) {
   const k = formaDe(p), lugar = '" data-caja="' + p.id + '" data-forma="' + k + '" style="left:' + (p.pos.x + S.off.x) + 'px;top:' + (p.pos.y + S.off.y) + 'px">';
   const sel = S.sel === p.id ? ' sel' : '';
   if (k === 'paso') // el paso se dibuja igual que antes del 2/12
     return '<div class="caja ' + (esMapa() ? 'ok' : ESTADOS[p.estado] ? p.estado : 'amarillo') + sel + lugar +
-      (esMapa() ? '<span class="cn">' + esc(p.titulo || 'Sin título') + '</span>' : '<span class="cn">' + num + '</span> · ' + esc(p.titulo || 'Sin título')) + (p.quien ? '<small>' + esc(p.quien) + '</small>' : '') + '</div>';
+      (esMapa() ? '<span class="cn">' + esc(p.titulo || 'Sin título') + '</span>' : '<span class="cn">' + num + '</span> · ' + esc(p.titulo || 'Sin título')) + (p.quien ? '<small>' + esc(p.quien) + '</small>' : '') + cajaAtajos(p) + '</div>';
   return '<div class="caja f-' + k + sel + lugar + (SVG_FORMA[k] || '') + '<div class="dentro">' +
     (k === 'nota' ? '<span class="tn">Nota</span>' : '') + (ICO_CAJA[k] || '') +
     '<span class="cn">' + esc(p.titulo || 'Sin título') + '</span>' +
-    (p.texto && k !== 'decision' && k !== 'inicio' ? '<small>' + esc(p.texto) + '</small>' : '') + '</div></div>';
+    (p.texto && k !== 'decision' && k !== 'inicio' ? '<small>' + esc(p.texto) + '</small>' : '') + '</div>' + cajaAtajos(p) + '</div>';
 }
 const nombreForma = k => k === 'paso' && esMapa() ? 'Caja' : FORMAS[k].t;
 /* Mismo tamaño por nivel (27/11, Tadeo: «cada escala jerárquica, el mismo tamaño que el más grande»).
@@ -898,7 +923,7 @@ function editarEtiqueta(clave, cx, cy) {
   const r = pl.getBoundingClientRect(), lugar = s.si && S.etqLugar && S.etqLugar[clave];
   const inp = Object.assign(document.createElement('input'), { className: 'etq-edit', value: s.si || '', placeholder: 'Sí, No…' });
   inp.style.left = (lugar ? lugar.x : (cx - r.left) / S.zoom) + 'px'; inp.style.top = (lugar ? lugar.y : (cy - r.top) / S.zoom) + 'px';
-  pl.appendChild(inp); inp.focus(); inp.select();
+  pl.appendChild(inp); inp.focus({preventScroll:true}); inp.select();
   let listo = false;
   const fin = guardarlo => {
     if (listo) return; listo = true;
@@ -1045,7 +1070,7 @@ async function clicDiagrama(e) {
     }
     const pos = await posicionesMermaid(S.f, ac.dataset.acomodar);
     S.f.pasos.forEach(p => { if (pos[p.id]) p.pos = pos[p.id]; p.siguientes.forEach(s => { delete s.codoX; delete s.codoY; }); }); // los codos movidos a mano ya no tienen sentido
-    S.zoomAuto = true; cambio(false); return renderDiagrama();
+    S.zoomAuto = true; S.zoomAplicado = null; cambio(false); return renderDiagrama();
   }
   const dh = e.target.closest('[data-deshacer]'); if (dh) return deshacer(dh.dataset.deshacer === '1');
   if (e.target.closest('[data-paleta]')) return abrirPaleta($('#paleta').classList.contains('oculto'));
@@ -1365,9 +1390,29 @@ $('#editor').addEventListener('click', async e => {
 // Dónde termina una caja (su alto real en pantalla) y el primer lugar libre 60 puntos más abajo, en la grilla.
 function altoCaja(x) { const el = document.querySelector('#plano [data-caja="' + x.id + '"]'); return el ? el.offsetHeight : 80; }
 const debajo = x => Math.ceil((x.pos.y + altoCaja(x) + 60) / GRILLA) * GRILLA;
+// Una hermana conserva altura y padres; no cuelga de la caja elegida.
+function agregarPar(id) {
+  if (!S.f || S.f.estado === 'aprobado' || (typeof SOLO !== 'undefined' && SOLO)) return;
+  const f=S.f, origen=f.pasos.find(p=>p.id===id); if(!origen||!origen.pos)return;
+  const p=nuevaCaja(formaDe(origen)), paso=CAJA_W+60;
+  let x=origen.pos.x+paso;
+  while(f.pasos.some(q=>q.pos && Math.abs(q.pos.x-x)<CAJA_W+30 && Math.abs(q.pos.y-origen.pos.y)<Math.max(80,altoCaja(q)))) x+=paso;
+  p.pos={x,y:origen.pos.y};
+  f.pasos.forEach(q=>{if(q.siguientes.some(a=>a.a===id))q.siguientes.push({a:p.id});});
+  f.pasos.splice(f.pasos.indexOf(origen)+1,0,p);trasAgregar(p);
+}
+$('#cuerpo').addEventListener('mousedown',e=>{if(e.target.closest('.caja-mas')){e.stopImmediatePropagation();e.preventDefault();}},true);
+$('#cuerpo').addEventListener('click',e=>{
+  const par=e.target.closest('[data-caja-par]'), hija=e.target.closest('[data-caja-hija]');
+  if(!par&&!hija)return;
+  e.preventDefault();e.stopImmediatePropagation();
+  if(S.f?.estado==='aprobado'||(typeof SOLO!=='undefined'&&SOLO))return;
+  if(par)agregarPar(par.dataset.cajaPar);
+  else {S.sel=hija.dataset.cajaHija;agregarCaja('paso');}
+},true);
 function trasAgregar(p) {
   cambio(); renderCab(); renderCuerpo(); seleccionar(p.id);
-  setTimeout(() => { const t = $('#e_titulo'); if (t) { t.focus(); t.select(); } }, 30);
+  setTimeout(() => { const t = $('#e_titulo'); if (t) { t.focus({preventScroll:true}); t.select(); } }, 30);
 }
 /* El «+ Agregar» de abajo (2/12). Con una caja elegida, la nueva cuelga de ella (si es una decisión, la 1ª salida
    lleva «Sí» y la 2ª «No»). Sin nada elegido: un paso se engancha al último, como siempre; un Inicio va arriba de
@@ -1433,7 +1478,7 @@ function agregarPaso(desdeId, rama) {
     f.pasos.splice(i + 1, 0, p);
   }
   cambio(); renderCab(); renderCuerpo(); seleccionar(p.id);
-  setTimeout(() => { const t = $('#e_titulo'); if (t) { t.focus(); t.select(); } }, 30);
+  setTimeout(() => { const t = $('#e_titulo'); if (t) { t.focus({preventScroll:true}); t.select(); } }, 30);
 }
 
 /* Los textos largos se ven enteros: el campo crece con lo que tiene adentro. */
@@ -1692,7 +1737,7 @@ function anotEditarEnLugar(id) {
   else { w = 180; x = el.offsetLeft + el.offsetWidth / 2 - w / 2; y = el.offsetTop + el.offsetHeight / 2 - 15; }
   inp.style.left = x + 'px'; inp.style.top = y + 'px'; inp.style.width = w + 'px';
   const crecer = () => { if (multi) { inp.style.height = 'auto'; inp.style.height = Math.max(40, inp.scrollHeight + 2) + 'px'; } };
-  pl.appendChild(inp); crecer(); inp.focus(); inp.select();
+  pl.appendChild(inp); crecer(); inp.focus({preventScroll:true}); inp.select();
   let listo = false;
   const fin = ok => {
     if (listo) return; listo = true;
