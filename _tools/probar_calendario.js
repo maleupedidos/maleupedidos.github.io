@@ -18,13 +18,17 @@ function sacar(src, nombre) {
   return src.slice(i, j + 1);
 }
 const F = new Function(
-  ['_rtIso', '_rtDia', '_rtDeIso', 'calMesCorto', '_calSem', 'calSemanasMes', 'calSemanaDe', 'calSemanaPorClave', 'calMover', 'calPesosDias', 'calMetaSemana', 'calFraccionMes']
+  ['_rtIso', '_rtDia', '_rtDeIso', 'calMesCorto', 'calSemLbl', '_calSem', 'calSemanasMes', 'calSemanaDe', 'calSemanaPorClave', 'calMover', 'calPesosDias', 'calMetaSemana', 'calFraccionMes']
     .map(n => sacar(panel, n)).join('\n') +
-  '\nreturn {calSemanasMes, calSemanaDe, calSemanaPorClave, calMover, calPesosDias, calMetaSemana, calFraccionMes};')();
+  '\nreturn {calSemLbl, calSemanasMes, calSemanaDe, calSemanaPorClave, calMover, calPesosDias, calMetaSemana, calFraccionMes};')();
 const B = new Function(
   sacar(code, '_calSemanasMes_') + '\n' + sacar(code, '_calSemanaDe_') +
   '\nreturn {_calSemanasMes_, _calSemanaDe_};')();
 
+// La etiqueta lleva espacios duros (para que corte después del mes): se comparan como espacios comunes.
+const sinDuro = (t) => String(t).replace(/ /g, ' ');
+const lblCrudo = F.calSemLbl;
+F.calSemLbl = (...a) => sinDuro(lblCrudo(...a));
 let fallas = 0, chequeos = 0;
 function ok(cond, msg) { chequeos++; if (!cond) { fallas++; console.log('  MAL  ' + msg); } }
 const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -37,19 +41,19 @@ function sem(fecha, k, desde, hasta, dias, tit) {
   ok(got === want, `panel ${fecha}: ${got} ≠ ${want}`);
   const gb = b && [b.k, iso(b.desde), iso(b.hasta), b.dias].join(' ');
   ok(gb === want, `Code.js ${fecha}: ${gb} ≠ ${want}`);
-  if (tit) ok(f.tit === tit, `titulo ${fecha}: «${f.tit}» ≠ «${tit}»`);
+  if (tit) ok(sinDuro(f.tit) === tit, `titulo ${fecha}: «${f.tit}» ≠ «${tit}»`);
 }
 
 console.log('Bordes reales');
 // 28/9–4/10/2026: 3 dias de septiembre + 4 de octubre, NO una semana
-sem('2026-09-28', '2026-09-5', '2026-09-28', '2026-09-30', 3, 'Sem 5 · 28–30 sep · 3 días');
+sem('2026-09-28', '2026-09-5', '2026-09-28', '2026-09-30', 3, 'Sem 5: Septiembre · Lun 28 – Mié 30');
 sem('2026-09-30', '2026-09-5', '2026-09-28', '2026-09-30', 3);
-sem('2026-10-01', '2026-10-1', '2026-10-01', '2026-10-04', 4, 'Sem 1 · 1–4 oct · 4 días');
+sem('2026-10-01', '2026-10-1', '2026-10-01', '2026-10-04', 4, 'Sem 1: Octubre · Jue 1 – Dom 4');
 sem('2026-10-04', '2026-10-1', '2026-10-01', '2026-10-04', 4);
-sem('2026-10-06', '2026-10-2', '2026-10-05', '2026-10-11', 7, 'Sem 2 · 5–11 oct · 7 días');  // hoy martes
+sem('2026-10-06', '2026-10-2', '2026-10-05', '2026-10-11', 7, 'Sem 2: Octubre · Lun 5 – Dom 11');  // hoy martes
 // 31/10 sabado → 1/11 domingo solo
 sem('2026-10-31', '2026-10-5', '2026-10-26', '2026-10-31', 6);
-sem('2026-11-01', '2026-11-1', '2026-11-01', '2026-11-01', 1, 'Sem 1 · 1 nov · 1 día');
+sem('2026-11-01', '2026-11-1', '2026-11-01', '2026-11-01', 1, 'Sem 1: Noviembre · Dom 1');
 sem('2026-11-02', '2026-11-2', '2026-11-02', '2026-11-08', 7);
 // cambio de año: lun 28/12/2026 → dom 3/1/2027
 sem('2026-12-31', '2026-12-5', '2026-12-28', '2026-12-31', 4);
@@ -71,6 +75,21 @@ for (let y = 2026; y <= 2028; y++) for (let m = 0; m < 12; m++) {
     if (i < ss.length - 1) ok(s.hasta.getDay() === 0, `${s.k} no termina en domingo`);
   });
 }
+
+console.log('La etiqueta (Tadeo, 4/12/2026): «Sem N: Mes · Lun 23 – Dom 29»');
+// los tres ejemplos de Tadeo
+ok(F.calSemLbl(F.calSemanaDe('2026-11-25')) === 'Sem 5: Noviembre · Lun 23 – Dom 29', 'sem 5 nov: «' + F.calSemLbl(F.calSemanaDe('2026-11-25')) + '»');
+ok(F.calSemLbl(F.calSemanaDe('2026-11-30')) === 'Sem 6: Noviembre · Lun 30', 'sem 6 nov, un solo dia sin guion: «' + F.calSemLbl(F.calSemanaDe('2026-11-30')) + '»');
+ok(F.calSemLbl(F.calSemanaDe('2026-12-04')) === 'Sem 1: Diciembre · Mar 1 – Dom 6', 'sem 1 dic: «' + F.calSemLbl(F.calSemanaDe('2026-12-04')) + '»');
+// el mismo resultado pasando la fecha, la version corta, y el titulo de la semana
+ok(F.calSemLbl('2026-12-04') === 'Sem 1: Diciembre · Mar 1 – Dom 6', 'con la fecha en texto');
+ok(F.calSemLbl(new Date(2026, 11, 4), true) === 'Sem 1: Diciembre', 'corto: «' + F.calSemLbl(new Date(2026, 11, 4), true) + '»');
+ok(lblCrudo('2026-12-04') === 'Sem 1: Diciembre · Mar 1 – Dom 6', 'espacios duros: corta después del mes, nunca adentro de «Mar 1»');
+ok(sinDuro(F.calSemanaDe('2026-11-30').tit) === 'Sem 6: Noviembre · Lun 30', 'el .tit de la semana usa la misma etiqueta');
+ok(F.calSemLbl(F.calSemanaDe('2026-11-14')) === 'Sem 2: Noviembre · Lun 2 – Dom 8' ? false : true, 'control: el 14/11 no cae en la sem 2');
+ok(F.calSemLbl(F.calSemanaDe('2026-11-14')) === 'Sem 3: Noviembre · Lun 9 – Dom 15', 'sab 14/11 = sem 3');
+ok(F.calSemLbl(F.calSemanaDe('2027-01-01')) === 'Sem 1: Enero · Vie 1 – Dom 3', 'cambio de año');
+ok(F.calSemLbl(null) === '', 'sin semana: vacio');
 
 console.log('Moverse y claves');
 ok(F.calMover(F.calSemanaDe('2026-10-01'), -1).k === '2026-09-5', 'atras de sem 1 oct');
