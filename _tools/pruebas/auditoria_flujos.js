@@ -20,6 +20,9 @@
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path');
 const pw = require(process.env.PW || 'playwright-core');
+/* (4/12/2026, alerta #1027) Los dos candados: ningún toque que escribe sin probar que es de PRUEBA, y ninguna escritura a la
+   base que nombre algo que no sea PRUEBA (ver robot_guarda.js). */
+const { GUARDA_INIT } = require('./robot_guarda');
 const BASE = process.env.BASE || 'http://localhost:8155/app.html', OUT = process.env.OUT || os.tmpdir();
 const MOTOR = process.env.MOTOR || 'webkit', COMPU = MOTOR === 'chromium' && !process.env.CEL;   /* CEL=1 con chromium: el celular a 393 (si WebKit no anda en la máquina) */
 const T = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -54,7 +57,8 @@ function credRobot() {
 async function abrir() {
   br = await pw[MOTOR].launch();
   const ctx = await br.newContext(COMPU ? { timezoneId: 'America/Argentina/Buenos_Aires', viewport: { width: 1440, height: 900 } } : { timezoneId: 'America/Argentina/Buenos_Aires', viewport: { width: 393, height: 852 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
-  await ctx.addInitScript(INIT);
+  /* GUARDA_INIT va DESPUÉS de INIT: su fetch envuelve al de INIT, así una escritura bloqueada no llega ni a la red. */
+  await ctx.addInitScript(INIT + ';' + GUARDA_INIT);
   pg = await ctx.newPage();
   pg.on('pageerror', (e) => errs.push('JS: ' + String(e.message).slice(0, 200)));
   pg.on('console', (m) => { if (m.type() === 'error') errs.push((SIN_RED ? 'sin red · ' : '') + 'consola: ' + m.text().slice(0, 200)); });
@@ -86,24 +90,26 @@ async function tocarCobrar(n) {
   for (const r of on) { if ((r.n === String(n)) !== r.on) await tocar(sel + ' .cg-row', '#' + r.n); }
   return tocar(sel + ' .cg-cobrar', 'Cobrar');
 }
+/* opt.prueba (4/12/2026, #1027): el toque ESCRIBE, así que solo vale sobre un elemento que demuestra ser de PRUEBA
+   (window.__esPrueba): nunca «el primero que se ve». Si no hay uno de PRUEBA, no toca nada. */
 async function tocar(sel, txt, dentro, opt) {
   opt = opt || {};
-  const b = await pg.evaluate(([sel, txt, dentro]) => {
+  const b = await pg.evaluate(([sel, txt, dentro, pr]) => {
     const raiz = dentro ? document.querySelector(dentro) : document; if (!raiz) return { no: 'sin ' + dentro };
-    const e = [].slice.call(raiz.querySelectorAll(sel)).filter((x) => { const r = x.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(x).visibility !== 'hidden' && (!txt || x.textContent.replace(/\s+/g, ' ').trim().indexOf(txt) >= 0); })[0];
-    if (!e) return { no: 'no encontré ' + sel + (txt ? ' «' + txt + '»' : '') };
+    const e = [].slice.call(raiz.querySelectorAll(sel)).filter((x) => { const r = x.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(x).visibility !== 'hidden' && (!txt || x.textContent.replace(/\s+/g, ' ').trim().indexOf(txt) >= 0) && (!pr || (typeof window.__esPrueba === 'function' && window.__esPrueba(x, sel))); })[0];
+    if (!e) return { no: 'no encontré ' + sel + (txt ? ' «' + txt + '»' : '') + (pr ? ' de PRUEBA' : '') };
     e.scrollIntoView({ block: 'center', inline: 'center' }); return { ok: 1 };
-  }, [sel, txt || '', dentro || '']);
+  }, [sel, txt || '', dentro || '', !!opt.prueba]);
   if (!b || b.no) { if (!opt.callado) console.log('       (toque) ' + (b && b.no)); return null; }
   await T(350);
-  const p = await pg.evaluate(([sel, txt, dentro]) => {
+  const p = await pg.evaluate(([sel, txt, dentro, pr]) => {
     const raiz = dentro ? document.querySelector(dentro) : document;
-    const e = [].slice.call(raiz.querySelectorAll(sel)).filter((x) => { const r = x.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(x).visibility !== 'hidden' && (!txt || x.textContent.replace(/\s+/g, ' ').trim().indexOf(txt) >= 0); })[0];
+    const e = [].slice.call(raiz.querySelectorAll(sel)).filter((x) => { const r = x.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(x).visibility !== 'hidden' && (!txt || x.textContent.replace(/\s+/g, ' ').trim().indexOf(txt) >= 0) && (!pr || (typeof window.__esPrueba === 'function' && window.__esPrueba(x, sel))); })[0];
     if (!e) return null; const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
     const h = document.elementFromPoint(x, y); const tapa = h && h !== e && !e.contains(h) && !(e.tagName === 'INPUT' && h.tagName === 'LABEL' && h.contains(e)) && !(h.tagName === 'LABEL' && h.control === e);
     const fuera = x < 0 || y < 0 || x > innerWidth || y > innerHeight;
     return { x, y, txt: e.textContent.replace(/\s+/g, ' ').trim().slice(0, 50), tapa: tapa ? (h.id ? '#' + h.id : h.tagName.toLowerCase() + '.' + String(h.className || '').split(' ').slice(0, 2).join('.')) + ' «' + String(h.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40) + '»' : '', fuera };
-  }, [sel, txt || '', dentro || '']);
+  }, [sel, txt || '', dentro || '', !!opt.prueba]);
   if (!p) return null;
   if (p.tapa || p.fuera) chk('toque «' + (txt || sel) + '» sin nada encima' + (COMPU ? ' (1440)' : ' (393)'), false, { tapa: p.tapa, fuera: p.fuera, x: Math.round(p.x), y: Math.round(p.y) });
   if (COMPU) await pg.mouse.click(p.x, p.y); else await pg.touchscreen.tap(p.x, p.y);
@@ -198,13 +204,19 @@ async function contestarConocio() {
   await tocar('#npConocio .np-chip', 'Otro');
   chk('+ Pedido: «¿Cómo nos conoció?» (casa nueva) queda contestada', await pg.evaluate(() => (document.querySelector('#npConocio .np-chip.active') || {}).textContent === 'Otro'));
 }
+/* (4/12/2026, #1027) El candado de la red (robot_guarda.js) deja escribir solo sobre pedidos PRUEBA. Uno recién creado puede
+   no estar todavía en D.pedidos: el robot lo anota acá y el candado lo lee (sobrevive a recargar la página). */
+async function marcarPrueba(h, n) {
+  await pg.evaluate(([h, n]) => { try { const k = JSON.parse(localStorage.getItem('robot_prueba_refs') || '[]'); k.push('n:' + h + '|' + n, 'r:-' + n); localStorage.setItem('robot_prueba_refs', JSON.stringify(k.slice(-400))); } catch (e) {} }, [String(h), String(n)]).catch(() => {});
+}
 async function guardar(antes) {
   const n0 = await pg.evaluate(() => window.__posts.length);
   await contestarConocio();
   const g =await tocar('button', 'GUARDAR', '#nuevoView', { espera: 300 }) || await tocar('button', 'GUARDAR');
   if (!g) return { err: 'no encontré GUARDAR' };
   /* El número: lo que devuelve el alta. */
-  const alta = await esperar((n0) => { const p = window.__posts.slice(n0).find((x) => /alta/i.test(x.u) && x.r); if (!p) return null; const m = /"n"\s*:\s*"?(\d+)/.exec(p.r) || /"ref"\s*:\s*"?(\d+)/.exec(p.r); return { u: p.u, r: p.r.slice(0, 200), n: m && m[1] }; }, n0, 30000);
+  const alta = await esperar((n0) => { const p = window.__posts.slice(n0).find((x) => /alta/i.test(x.u) && x.r); if (!p) return null; const m = /"n"\s*:\s*"?(\d+)/.exec(p.r) || /"ref"\s*:\s*"?(\d+)/.exec(p.r); const c = /"canal"\s*:\s*"([^"]+)"/.exec(p.b || ''); return { u: p.u, r: p.r.slice(0, 200), n: m && m[1], canal: c ? c[1] : 'Home' }; }, n0, 30000);
+  if (alta && alta.n) await marcarPrueba(alta.canal, alta.n);
   return alta || { err: 'el alta no volvió en 30 s', posts: await pg.evaluate((n0) => window.__posts.slice(n0).map((p) => p.u + ' → ' + (p.r || '…').slice(0, 80)), n0) };
 }
 
@@ -623,7 +635,7 @@ async function entregarEnRuta(et) {
   await tocar('.tab[data-tab="ruta"]', '', '', { espera: 2500 });
   const parada = await esperar(() => { const t = (document.getElementById('rutaView') || {}).innerText || ''; return /PRUEBA Robot/.test(t) ? t.replace(/\s+/g, ' ').slice(0, 160) : null; }, null, 15000);
   if (!chk(et + ': la parada de PRUEBA Robot está en RUTA', !!parada)) { await volcar(et + ' ruta'); return false; }
-  const e1 = await tocar('.rtc-cta.entregar', 'Entregado');
+  const e1 = await tocar('.rtc-cta.entregar', 'Entregado', '', { prueba: true });
   if (!chk(et + ': botón «Entregado»', !!e1)) return false;
   const ov = await esperar(() => {
     const f = document.getElementById('rutFrzOv');
@@ -755,6 +767,7 @@ async function flujoRed() {
   console.log('       autopedido: ' + JSON.stringify(ap).slice(0, 300));
   if (!chk('red: el representante carga su autopedido', ap && ap.r && ap.r.ok, ap)) return;
   const n = String(ap.r.n || '').replace(/\D/g, '') || String(ap.r.ref || '').replace(/\D/g, '');
+  if (n) await marcarPrueba('Red', n);
   /* ── ABASTECIMIENTO: sin stock, el pedido abrió una OC al proveedor PRUEBA. Pedirla y recibirla con toques. */
   console.log('\n── Abastecimiento: la OC del pedido de Red');
   const la = await libroPrueba();
@@ -840,7 +853,7 @@ async function flujoRed() {
   if (!chk('red: la bolsa de PRUEBA Robot está en ARMADO («' + rc + '»)', !!rc)) return;
   /* (26/11/2026, #956) Por TEXTO y no por la marca `data-au`: con el en vivo, ARMADO se repinta entre marcar y tocar y la
      marca se pierde («no encontré .armado-card[data-au="red"]…»). La cabecera de la card dice «Sacar para PRUEBA Robot». */
-  await tocar('#armadoView .armado-card.red .armado-head', 'Sacar para PRUEBA Robot', '', { callado: true }) || await tocar('#armadoView .armado-card.red .armado-prods', '');
+  await tocar('#armadoView .armado-card.red .armado-head', 'Sacar para PRUEBA Robot', '', { callado: true, prueba: true }) || await tocar('#armadoView .armado-card.red .armado-prods', '', '', { prueba: true });
   const pre = await esperar(() => { const o = document.getElementById('confirmOverlay'); return o && !o.classList.contains('hidden') && o.getClientRects().length ? o.innerText.replace(/\s+/g, ' ').slice(0, 160) : null; }, null, 6000);
   chk('red: pregunta «Listo para PRUEBA Robot?» (' + pre + ')', /Listo para/.test(pre || ''), pre);
   await tocar('#confirmOverlay .btn-si', '');
@@ -858,12 +871,14 @@ async function flujoRed() {
   if (process.env.EXPLORAR) { await volcar('red en RUTA'); await foto('red_ruta'); }
   /* (26/11/2026, #956) RUTA muestra UNA parada por vez («Parada 1 de 2 · Sigue: PRUEBA Robot (Red)»): si ese viernes hay
      otra entrega antes, la bolsa de PRUEBA es la siguiente. Se avanza con «›» como Tadeo, hasta que la parada sea la suya. */
-  const bolsaVis = () => pg.evaluate(() => [].some.call(document.querySelectorAll('#rutaView [onclick^="entregarAVendedor("]'), (b) => b.getClientRects().length > 0 && /PRUEBA Robot/.test((b.closest('.rtc,.rut-card,[class*="card"]') || document.getElementById('rutaView')).textContent)));
+  /* (4/12/2026, #1027) El botón tiene que probar que es de PRUEBA él solo (__esPrueba). Antes, sin tarjeta propia, miraba todo
+     #rutaView —que decía «Sigue: PRUEBA Robot»— y daba por buena la bolsa de una representante real. */
+  const bolsaVis = () => pg.evaluate(() => [].some.call(document.querySelectorAll('#rutaView [onclick^="entregarAVendedor("]'), (b) => b.getClientRects().length > 0 && typeof window.__esPrueba === 'function' && window.__esPrueba(b, '[onclick^="entregarAVendedor("]')));
   for (let k = 0; k < 6 && !(await bolsaVis()); k++) {
     if (!(await tocar('[onclick="rutaNext()"]', '', '', { callado: true, espera: 1200 }))) break;
   }
   const n1 = await pg.evaluate(() => window.__posts.length);
-  const eb = await tocar('[onclick^="entregarAVendedor("]', '', '#rutaView', { callado: true, espera: 1500 }) || await tocar('[onclick^="entregarAVendedor("]', '', '', { espera: 1500 });
+  const eb = await tocar('[onclick^="entregarAVendedor("]', '', '#rutaView', { callado: true, espera: 1500, prueba: true }) || await tocar('[onclick^="entregarAVendedor("]', '', '', { espera: 1500, prueba: true });
   if (!chk('red: botón para darle la bolsa', !!eb, await pg.evaluate(() => [].map.call(document.querySelectorAll('[onclick^="entregarAVendedor("]'), (b) => b.textContent.trim().slice(0, 40))))) { await volcar('red sin bolsa'); return; }
   console.log('       bolsa: «' + eb.txt + '» · ' + (await pg.evaluate(() => window.__confirms.slice(-1)[0] || '')).replace(/\s+/g, ' ').slice(0, 160));
   const pb = await esperar((n1) => { const p = window.__posts.slice(n1).find((x) => /EntregadoAVendedor|bolsa/i.test(x.u + x.b.slice(0, 200)) && x.r); return p ? p.u + ' → ' + p.r.slice(0, 200) : null; }, n1, 30000);
@@ -1175,6 +1190,9 @@ async function flujoInstante() {
      recurso que el navegador intenta da ERR_FAILED. Es lo que tiene que pasar sin red, no un error de la app. */
   const ej = errs.filter((e) => !/favicon|ERR_ABORTED|WebKit encountered an internal error|ERR_INTERNET_DISCONNECTED/.test(e) && !/^sin red · .*(realtime\/v1\/websocket|Failed to load resource: net::ERR_FAILED)/.test(e));
   chk('sin errores de JS ni de la base', ej.length === 0, [...new Set(ej)].slice(0, 12));
+  /* (4/12/2026, #1027) La red de abajo: si algo llegó hasta acá, el candado lo frenó y es un hallazgo igual. */
+  const bloq = await pg.evaluate(() => window.__bloqueos || null).catch(() => null);
+  chk('el robot no intentó escribir nada que no sea PRUEBA (candado de la red instalado)', Array.isArray(bloq) && bloq.length === 0, bloq);
   if (!process.env.SIN_LIMPIAR) console.log('limpiar: ' + JSON.stringify(await rpc('robot_limpiar', { p_corrida: 'audit-' + Date.now() })).slice(0, 300));
   if (!process.env.SIN_LIMPIAR && /red/.test(process.env.FLUJO === 'todo' ? 'red' : (process.env.FLUJO || ''))) chk('el stock PRUEBA vuelve a su lugar (robot_limpiar con 10 min quietos)', await libroEnSuLugar());
   console.log('\n' + ok + ' ok · ' + mal + ' mal' + (hall.length ? '\n  · ' + hall.join('\n  · ') : ''));
