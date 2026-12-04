@@ -175,6 +175,8 @@ G.DV_MOTOR = {
       /* `base: 'ef'` = tareas/objetivo/escala/liquidaciones/Telegram salieron del motor (con la 242): el portal
          ya no los pide a Apps Script, solo larga los efectos. Sin `ef` (base sin la 242), como antes. */
       o.base = (datos && datos.ef) ? 'ef' : true;
+      /* (1068) Lo que el representante no puede marcar Entregado (la reserva, un faltante): lo arma la base. */
+      if (datos && datos.sinEntregar) o.sinEntregar = datos.sinEntregar;
       return _dvFilasReales_(o);
     } finally { _ahora = null; _HOJAS = {}; _DV = null; }
   }
