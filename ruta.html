@@ -14715,6 +14715,17 @@ function _mvPasos(d) {
     if (p.dada) return;
     (p.items || []).forEach(function (it) { var q = Number((it.deps || {}).ustariz) || 0; if (it.pieza || !(q > 0)) return; pendB[it.a] = (pendB[it.a] || 0) + q; addC(it.a, it.nom); });
   });
+  /* (3/12/2026, ensayo del Recorrido real) Lo mismo con una entrega del camino que todavía no se hizo (Renata no estaba,
+     o la retira otro día): salió del Depósito Ustariz y va en el auto, pero el ERP la descuenta recién al entregarla. Sin
+     esto, «Contá» la daba por estar en el depósito y el conteo anotaba un faltante falso. `pendE` es solo para decirlo. */
+  var pendE = {}, sinEntregar = [];
+  mios.forEach(function (p) {
+    if (_mvEntregado(p)) return;
+    var usa = false;
+    (p.items || []).forEach(function (it) { var q = Number((it.deps || {}).ustariz) || 0; if (it.pieza || !(q > 0)) return; usa = true;
+      pendB[it.a] = (pendB[it.a] || 0) + q; pendE[it.a] = (pendE[it.a] || 0) + q; addC(it.a, it.nom); });
+    if (usa) sinEntregar.push(p);
+  });
   /* (1047) Una bolsa de otro día que sigue esperando en Ustariz: está aparte y no se cuenta, pero el ERP la descuenta
      recién al darla. Lo de Ustariz que lleva se suma igual que en una bolsa del día. */
   var esperan = [];
@@ -14728,7 +14739,7 @@ function _mvPasos(d) {
     });
   });
   pasos.push({ id: 'llegar:contar', tipo: 'contar', t: 'Contá lo que hay', s: 'Depósito Ustariz (principal) · antes de bajar lo del auto',
-    filas: cntOrd.map(function (a) { return cnt[a]; }), pendB: pendB, quedan: quedan, mios: mios, esperan: esperan });
+    filas: cntOrd.map(function (a) { return cnt[a]; }), pendB: pendB, pendE: pendE, sinEntregar: sinEntregar, quedan: quedan, mios: mios, esperan: esperan });
   /* 6b. RECIBIR lo de stock (lo de siempre: Compras › Recibir con las cantidades puestas). */
   var fin = { id: 'fin', tipo: 'fin', t: 'Recibí lo de stock', s: 'Depósito Ustariz (principal)', filas: [], provs: [], quedan: quedan, mios: mios };
   provs.forEach(function (v) {
@@ -15286,12 +15297,14 @@ function _mvQuedanHTML(P) {
   if (P.quedan.length) {
     h += '<div class="mv-rec mv-quedan"><div class="mv-rec-h"><b>Quedan en Ustariz para entregar ' + (_mvEsHoyPropio(_mv.d) ? 'hoy' : 'el ' + _mvE(_mvDiaTxt(_mv.d && _mv.d.dia).toLowerCase())) + '</b></div><div class="mv-sub">No los toques ni los mezcles con el stock: los entrega el reparto de ' + (P.quedan.some(function (p) { return p.h === 'Pilar'; }) ? 'Home y Pilar' : 'Home') + '.</div><ul class="mv-filas">';
     P.quedan.forEach(function (p) {
-      h += '<li class="mv-f mv-fb"><span class="mv-n"><b>' + _mvE(p.h + ' #' + p.n + ' · ' + p.c) + '</b>' + (p.items || []).map(function (it) { return '<span class="mv-de">' + _mvQ(it.q, it.pieza) + ' ' + _mvE(it.nom) + '</span>'; }).join('') + '</span></li>';
+      /* (3/12/2026) El cliente primero; el número, al final y entre paréntesis. */
+      h += '<li class="mv-f mv-fb"><span class="mv-n"><b>' + _mvE(p.c) + '</b><small>' + _mvE(p.h + ' #' + p.n) + '</small>' + (p.items || []).map(function (it) { return '<span class="mv-de">' + _mvQ(it.q, it.pieza) + ' ' + _mvE(it.nom) + '</span>'; }).join('') + '</span></li>';
     });
     h += '</ul></div>';
   }
-  var sinEnt = P.mios.filter(function (p) { return !p.ent; });
-  if (sinEnt.length) h += '<div class="mv-aviso">Si no entregaste ' + sinEnt.map(function (p) { return _mvE(p.h + ' #' + p.n); }).join(', ') + ', vuelve al Depósito Ustariz.</div>';
+  /* En «Contá» ya lo dice su aviso (`sinEntregar`); acá, en «¿Qué te llevás?», con el nombre del cliente. */
+  var sinEnt = P.sinEntregar ? [] : P.mios.filter(function (p) { return !_mvEntregado(p); });
+  if (sinEnt.length) h += '<div class="mv-aviso">Si no entregaste lo de ' + sinEnt.map(function (p) { return _mvE(p.c); }).join(' y ') + ', bajalo al Depósito Ustariz: sigue siendo ' + (sinEnt.length === 1 ? 'su pedido' : 'de sus pedidos') + '.</div>';
   return h;
 }
 function _mvCuadreHTML(c) {
@@ -15350,9 +15363,9 @@ function _mvCntFilas(d, P) {
   var L = _mvLl(d.dia);
   return P.filas.map(function (f) {
     var s = _mvStk(f.a); if (s && s.u === 'kg') return null;
-    var pb = Number((P.pendB || {})[f.a]) || 0, esp = s ? Math.max(0, Math.round((s.fU - pb) * 1000) / 1000) : null;
+    var pb = Number((P.pendB || {})[f.a]) || 0, pe = Number((P.pendE || {})[f.a]) || 0, esp = s ? Math.max(0, Math.round((s.fU - pb) * 1000) / 1000) : null;
     var cx = _mvCat('', f.a, f.nom), v = L.cnt[f.a] != null ? String(L.cnt[f.a]) : (esp == null ? '' : String(esp));
-    return { a: f.a, n: cx.n, cat: cx.cat, pos: cx.pos, esp: esp, pb: pb, v: v, st: L.st['c|' + f.a] || '' };
+    return { a: f.a, n: cx.n, cat: cx.cat, pos: cx.pos, esp: esp, pb: pb, pe: pe, v: v, st: L.st['c|' + f.a] || '' };
   }).filter(Boolean);
 }
 function _mvNumHTML(k, a, v, max) {
@@ -15363,6 +15376,13 @@ function _mvNumHTML(k, a, v, max) {
     + '<button type="button" class="mv-nb" aria-label="Uno más" onclick="mvNum(\'' + k + '\',\'' + aJs + '\',1)">+</button></span>';
 }
 function _mvStHTML(st) { return /^err:/.test(st) ? '<span class="mv-falta">No se guardó: ' + _mvE(st.slice(4)) + '. Tocá el botón de abajo de nuevo.</span>' : ''; }
+/* «(2 más ya van en una bolsa)», «(3 más van en una entrega sin hacer)», o las dos juntas. */
+function _mvCntEnAuto(b, e) {
+  var p = [];
+  if (b > 0) p.push(_mvQ(b) + ' más ya ' + (b === 1 ? 'va' : 'van') + ' en una bolsa');
+  if (e > 0) p.push((p.length ? '' : _mvQ(e) + ' más ') + (p.length ? _mvQ(e) + ' ' : '') + (e === 1 ? 'va' : 'van') + ' en una entrega sin hacer');
+  return p.length ? ' (' + p.join(' y ') + ')' : '';
+}
 function _mvContarHTML(d, P) {
   _mvCatFresco(45000);
   var tics = _mvTics(d.dia), h = '';
@@ -15372,14 +15392,18 @@ function _mvContarHTML(d, P) {
   if (!_mv.cat) return h + '<div class="mv-cargando">' + (_mv.catErr ? 'No pude traer el stock: ' + _mvE(_mv.catErr) : 'Buscando lo que dice el ERP…') + '</div>';
   var F = _mvCntFilas(d, P);
   h += '<div class="mv-sub">Antes de bajar lo del auto, contá cuánto hay en el Depósito Ustariz de cada uno. Viene puesto lo que dice el ERP: si contaste otra cosa, cambialo.</div>';
-  var pbs = F.filter(function (f) { return f.pb > 0; });
+  var pbs = F.filter(function (f) { return f.pb - f.pe > 0; });
   if (pbs.length) h += '<div class="mv-aviso">Lo de las bolsas que todavía no diste ya salió del depósito: no lo cuentes. El ERP lo descuenta cuando des la bolsa.</div>';
+  /* (3/12/2026) La entrega del camino que no se hizo: va en el auto, no se cuenta, y después se baja (sigue siendo su pedido). */
+  var sinE = P.sinEntregar || [];
+  if (sinE.length) h += '<div class="mv-aviso">Lo de ' + sinE.map(function (p) { return _mvE(p.c); }).join(' y ') + ' todavía no se entregó: está en el auto, no lo cuentes. Después de contar bajalo al Depósito Ustariz: sigue siendo '
+    + (sinE.length === 1 ? 'su pedido' : 'de sus pedidos') + ' y el ERP lo descuenta cuando lo entregues.</div>';
   _mvPorFam(F).forEach(function (g) {
     h += '<div class="mv-fam">' + _mvE(g.cat) + '</div><ul class="mv-filas">';
     g.filas.forEach(function (f) {
       var ok = f.st === 'ok', dif = (f.v !== '' && f.esp != null) ? Math.round((Number(f.v) - f.esp) * 1000) / 1000 : 0;
       h += '<li class="mv-f mv-fb mv-fcnt' + (ok ? ' hecha' : '') + '"><span class="mv-n"><b>' + _mvE(f.n) + '</b><small>'
-        + (f.esp == null ? 'Escribí cuántos contaste (el ERP no tiene el número a mano)' : 'El ERP dice ' + _mvQ(f.esp) + (f.pb > 0 ? ' (' + _mvQ(f.pb) + ' más ya ' + (f.pb === 1 ? 'va' : 'van') + ' en una bolsa)' : '')) + '</small>'
+        + (f.esp == null ? 'Escribí cuántos contaste (el ERP no tiene el número a mano)' : 'El ERP dice ' + _mvQ(f.esp) + _mvCntEnAuto(f.pb - f.pe, f.pe)) + '</small>'
         + (dif ? '<span class="mv-dif">Contaste ' + _mvQ(Math.abs(dif)) + (dif > 0 ? ' de más' : ' de menos') + '</span>' : '')
         + _mvStHTML(f.st) + '</span>' + _mvNumHTML('c', f.a, f.v) + '</li>';
     });
