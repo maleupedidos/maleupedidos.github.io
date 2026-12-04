@@ -252,6 +252,23 @@ const lento = async (bytes) => { if (LENTA) await T(300 + Math.round((bytes || 0
     const e = await pg.evaluate((k) => { const p = (_mv.d.pedidos || []).find((x) => x.k === k); const e = _mvRutE(p); return e ? { $: e.$, c: e.c, ep: e.ep } : null; }, ped.k);
     const monto = e ? String(e.$).replace(/\B(?=(\d{3})+(?!\d))/g, '.') : '?';
     chk('4: la parada dice «Falta cobrar · $' + monto + '» (el monto de su tarjeta de RUTA) y lo que lleva', !!e && tx.indexOf('Falta cobrar') >= 0 && tx.indexOf(monto) >= 0 && (ped.items || []).every((it) => tx.indexOf(it.nom.replace(/Jamon/g, 'Jamón')) >= 0 || tx.indexOf(it.nom) >= 0), { e, tx: tx.slice(0, 500) });
+    /* (3/12) El horario: el mismo texto y origen que la tarjeta de RUTA. Lo esperado sale de los campos crudos del pedido
+       (la franja elegida a mano en el aparte: fm/fmt; si no, el horario del cliente hc) y además se cruza con la zona que
+       pinta la tarjeta. Si el pedido no tiene ninguno, la parada no muestra horario. */
+    const hor = await pg.evaluate((k) => {
+      const p = (_mv.d.pedidos || []).find((x) => x.k === k), e = _mvRutE(p); if (!e) return null;
+      const sacar = (s) => String(s || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+      let card = ''; try { const c = _rutFranjaChip(e); card = sacar(_rutAparteTag(e) + (c ? c + ' ' + _rtcZonaLbl0(e) : _rtcZonaLbl(e))); } catch (x) { card = 'ERR ' + x.message; }
+      const b = document.querySelector('#mvBody .mv-ent-dst b');
+      return { fm: e.fm || '', fmt: e.fmt || '', fq: e.fq || '', hc: e.hc || '', card, parada: b ? b.textContent.trim() : '' };
+    }, ped.k);
+    if (hor) {
+      const esp = hor.fm === 'otra' ? (hor.fmt.trim() || 'Otra hora') : hor.fm === 'mediodia' ? 'Mediodía' : hor.fm === 'tarde' ? 'Tarde'
+        : (!hor.fm && !hor.fq && hor.hc && !/coordinar|takeaway/i.test(hor.hc)) ? hor.hc.trim() : null;
+      const ok = esp != null ? hor.parada.indexOf(esp) === 0 && hor.card.indexOf(esp) >= 0
+        : (hor.parada ? hor.card.indexOf(hor.parada) >= 0 : true);
+      chk('4: la parada muestra el horario de ' + ped.c.split(' ')[0] + ' igual que su tarjeta de RUTA («' + (hor.parada || 'sin horario') + '»; tarjeta: «' + hor.card + '»)', ok, hor);
+    } else nota('sin tarjeta de RUTA para ' + ped.c + ': no se pudo mirar el horario');
     await revisarTexto(E.t); await foto('entrega');
     const rc = await tocar('.mv-paso button', await pg.evaluate(() => [].findIndex.call(document.querySelectorAll('.mv-paso button'), (b) => b.textContent.trim() === 'Cobrar')));
     await T(1200);
