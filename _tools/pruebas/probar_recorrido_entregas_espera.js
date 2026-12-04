@@ -105,9 +105,12 @@ async function abrir(br, ancho, reloj, estado) {
   await pg.waitForFunction((k) => typeof findByKey === 'function' && !!findByKey(k), 'Clubes|R-990404', { timeout: 30000 }).catch(async () => { await pg.evaluate(() => { try { refresh(true); } catch (e) {} }); await T(4000); });
   return { ctx, pg, err, armo };
 }
-async function tocar(pg, loc) {
+async function tocar(pg, loc, n) {
   if (!(await loc.count())) return { ok: false, motivo: 'no está' };
-  await loc.first().scrollIntoViewIfNeeded(); await T(150);
+  /* Después de «Entregado» el Recorrido repinta (mira la base hasta ver el cambio): el botón se reemplaza por uno igual en
+     el mismo lugar. Si justo se reemplazó, se vuelve a buscar. */
+  try { await loc.first().scrollIntoViewIfNeeded({ timeout: 4000 }); } catch (e) { if ((n || 0) < 3) { await T(500); return tocar(pg, loc, (n || 0) + 1); } return { ok: false, motivo: String(e.message).slice(0, 80) }; }
+  await T(150);
   const b = await loc.first().boundingBox(); if (!b) return { ok: false, motivo: 'sin caja' };
   const x = b.x + b.width / 2, y = b.y + Math.min(b.height / 2, 30);
   const tapa = await pg.evaluate(([x, y]) => { const t = document.elementFromPoint(x, y); return t ? (t.closest('button,summary,[onclick]') || t).outerHTML.slice(0, 80) : 'nada'; }, [x, y]);
@@ -118,7 +121,12 @@ async function tocar(pg, loc) {
 const pasos = (pg) => pg.evaluate(() => { const ps = _mvPasos(_mv.d); return ps.map((p) => ({ id: p.id, tipo: p.tipo, t: p.t })); });
 const irA = (pg, id) => pg.evaluate((id) => { const ps = _mvPasos(_mv.d); const j = ps.findIndex((p) => p.id === id); mvIr(j); return j; }, id);
 const txt = (pg) => pg.evaluate(() => { const b = document.getElementById('mvBody').cloneNode(true); const t = b.querySelector('.mv-todos'); if (t) t.remove(); document.body.appendChild(b); b.style.position = 'absolute'; const x = b.innerText; b.remove(); return x; });
-const foto = async (pg, nombre) => { if (OUT) { await pg.evaluate(() => window.scrollTo(0, 0)); await T(200); await pg.screenshot({ path: path.join(OUT, nombre + '.png') }); } };
+const foto = async (pg, nombre, hoja) => { if (!OUT) return;
+  const abierta = await pg.evaluate(() => { const t = document.querySelector('.mv-todos'); return !!(t && t.open); });
+  if (!hoja && abierta) await pg.evaluate(() => { try { mvTodosToggle(false); } catch (e) {} const t = document.querySelector('.mv-todos'); if (t) t.open = false; });
+  await pg.evaluate(() => window.scrollTo(0, 0)); await T(300);
+  await pg.screenshot({ path: path.join(OUT, nombre + '.png'), fullPage: !hoja });
+  if (!hoja && abierta) await pg.evaluate(() => { try { mvTodosToggle(true); } catch (e) {} const t = document.querySelector('.mv-todos'); if (t) t.open = true; }); };
 
 (async () => {
   if (!process.env.SBSES) throw new Error('falta SBSES (estancias/scripts/migraciones/sesion_prueba.py crear)');
@@ -141,7 +149,7 @@ const foto = async (pg, nombre) => { if (OUT) { await pg.evaluate(() => window.s
     chk('1: el Home (no lo lleva el recorrido) no es una parada', !ids.includes('ent:Home|990405'), ids);
     chk('1: Renata va antes de llegar a lo de Tadeo', iR < ids.indexOf('llegar:contar'), ids);
     await pg.locator('.mv-todos > summary').first().click(); await T(300);
-    await foto(pg, 'hoja_de_ruta' + sfx);
+    await foto(pg, 'hoja_de_ruta' + sfx, true);
     const hojaTxt = await pg.evaluate(() => document.querySelector('.mv-todos').innerText);
     chk('1: la hoja de ruta la muestra en orden y explica ↑ ↓', /Bolsa de Lourdes[\s\S]*Entregar a Renata[\s\S]*Bolsa de Rufino/.test(hojaTxt) && /Con ↑ ↓ cambiás el orden/.test(hojaTxt), hojaTxt.slice(0, 500));
 
