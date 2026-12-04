@@ -192,6 +192,8 @@ body.embed .tabs{top:0}
    boton en una fila que pliega y despliega se toca sin querer. */
 .armado-dia-aviso{background:#FFF6F6;border:1.5px solid #EF9A9A;border-radius:12px;padding:11px 12px 12px;margin:2px 0 10px;font-size:12.5px;line-height:1.45;color:#7F1D1D}
 .armado-dia-aviso b{color:#B71C1C}
+.armado-dia-aviso.arm-reserva{background:#F7F3EC;border-color:#E2D6C2;color:#5D4A3A}
+.armado-dia-aviso.arm-reserva b{color:#3E2C1F}
 .day-btn-fecha{display:block;margin-top:10px;background:#fff;border:1.5px solid #C62828;color:#B71C1C;border-radius:10px;
   padding:0 14px;min-height:44px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit}
 .reprog{background:#fff;border:1px solid #C62828;border-radius:12px;padding:12px;margin:-4px 0 10px}
@@ -2806,15 +2808,23 @@ var _rutSinCerrar=[];
    localStorage. Se cura en la PUERTA y no con guards desparramados — las
    entregas entran por exactamente dos lugares (loadLocal y refresh), y un
    pedido sin productos es un pedido sin items, nunca un crash. */
+/* (1062, 4/12/2026) LA RESERVA DE UN REPRESENTANTE. Un pedido Red «Mercadería de Rama (a asignar)» aparta en el depósito
+   lo que el representante YA se llevó (Lucas le dio 26 paquetes a Rama sin pedido): la tienda no lo ofrece y, cuando
+   Rama carga sus pedidos reales, se le descuenta a la reserva. No es una entrega: no se arma, no va en RUTA y el
+   Recorrido no la manda a buscar. Se reconoce por el nombre (la base la marca además con campaign = 'reserva-rep'). */
+function _esReservaRep(e){ return !!e&&/^mercader[ií]a de .+\(a asignar\)\s*$/i.test(String(e.c||'').trim()); }
+var _rutReservas=[];
 function _sanearEntregas(lista){
   if(!Array.isArray(lista))return [];
-  var out=[];
+  var out=[], res=[];
   for(var i=0;i<lista.length;i++){
     var e=lista[i];
     if(!e||typeof e!=='object')continue;
     if(!Array.isArray(e.p))e.p=[];
+    if(_esReservaRep(e)){ res.push(e); continue; }
     out.push(e);
   }
+  _rutReservas=res;
   return out;
 }
 /* LA DESCARGA DEL AUTO. Una sola card sintética en RUTA junta todo lo que Tadeo
@@ -4327,6 +4337,18 @@ function _armClaveEntrega(e,lug){
   var L=_lugarDe(e,lug);
   return _canalOf(e)+'|'+(L.b||e.h)+'|'+(((L.b===L.sb)||!L.sb)?'_main':L.sb)+'|'+_claveCombo(e,lug);
 }
+/* (1062) La reserva de un representante en Armado: un renglón que dice que NO se arma, sin botones. */
+function _armReservasHtml(){
+  if(!_rutReservas||!_rutReservas.length)return '';
+  return _rutReservas.map(function(e){
+    var quien=String(e.retira||'').trim(), m=String(e.c||'').match(/^mercader[ií]a de (.+?)\s*\(a asignar\)\s*$/i), corto=(m&&m[1])||quien.split(' ')[0]||'el representante';
+    var n=0; _itemsDepDe(e).forEach(function(p){ n+=Number(p.q)||0; });
+    return '<div class="armado-dia-aviso arm-reserva"><b>No armar: ya la tiene '+_rtcEsc(corto)+'.</b> '
+      +'#'+_rtcEsc(String(e.id))+' '+_rtcEsc(String(e.c||''))+(n?' · '+n+(n===1?' paquete':' paquetes'):'')
+      +((e.feCli||e.fe)?' · hasta el '+_rtcEsc((labelFecha(e.feCli||e.fe)||e.feCli||e.fe).toLowerCase()):'')
+      +'. Es lo que ya se llevó: se le va descontando con sus pedidos.</div>';
+  }).join('');
+}
 function _armCuenta(pedidos){
   var lista=pedidos||[];
   /* Los lugares se calculan sobre la lista COMPLETA -- las que vienen enteras
@@ -4921,7 +4943,7 @@ function renderArmado(){
         +(_nCob?' Mientras tanto, hay <b>'+_nCob+(_nCob===1?' cobro pendiente':' cobros pendientes')+'</b>.':''),
       (_nCob&&_rutVeCobranza())?'<button type="button" class="rtc-mini rtc-vacio-b" onclick="switchTab(\'cobros\')">Ir a Cobranza</button>':'');
   }
-  document.getElementById('armadoList').innerHTML=_rutCarnePendHtml()+_rutFlSueltosHtml()+html;
+  document.getElementById('armadoList').innerHTML=_rutCarnePendHtml()+_rutFlSueltosHtml()+_armReservasHtml()+html;
   // Avisar saldo a favor previo de cada cliente con un badge (ej. 🎁 $9.000)
   // al lado del nombre. Lazy fetch por nombre con cache compartido con el modal.
   _populateArmadoSaldos();
@@ -14331,6 +14353,8 @@ function mvPedir(forzar) {
     var d = rr[0];
     _mv.pidiendo = false;
     if (!d || !d.ok) throw new Error((d && (d.err || d.message)) || 'la base no contestó');
+    /* (1062) La reserva de un representante no es una parada: no se saca del depósito ni se lleva (ya la tiene). */
+    if (Array.isArray(d.pedidos)) d.pedidos = d.pedidos.filter(function (x) { return !_esReservaRep(x); });
     _mvExtra(d, rr[2]);
     /* Un «Salgo hoy» que todavía está viajando a la base le gana a una respuesta que salió antes. */
     if (_mv.adelando && _mv.d && _mv.d.dia === d.dia) d.adel = _mv.d.adel;
