@@ -95,6 +95,10 @@ async function tocar(pg, sel, i) {
   const b = await loc.boundingBox(); if (!b) return { ok: false, motivo: 'sin caja ' + sel };
   const x = b.x + b.width / 2, y = b.y + Math.min(b.height / 2, 30);
   const tapa = await pg.evaluate(([s, i, x, y]) => { const el = document.querySelectorAll(s)[i]; const top = document.elementFromPoint(x, y); return el && top && (el === top || el.contains(top)) ? '' : (top ? (top.className || top.tagName) : 'nada'); }, [sel, i || 0, x, y]);
+  /* (3/12) «tapado por nada» = el punto quedó fuera de la pantalla: el botón se movió entre bajar y medir (un repintado
+     cambió el alto de lo de arriba). Se vuelve a bajar y medir, y se anota: si pasa siempre, es la pantalla. */
+  if (tapa === 'nada' && !(arguments[3] > 2)) { const dx = await pg.evaluate(([s, i]) => { const el = document.querySelectorAll(s)[i]; const r = el && el.getBoundingClientRect(); return { scrollY: Math.round(scrollY), top: r ? Math.round(r.top) : null, alto: document.documentElement.scrollHeight, conectado: !!(el && el.isConnected) }; }, [sel, i || 0]);
+    console.log('         (' + sel + ' se movió antes de tocarlo: caja de Playwright y=' + Math.round(b.y) + ', ahora ' + JSON.stringify(dx) + '; se vuelve a medir)'); return tocar(pg, sel, i, (arguments[3] || 0) + 1); }
   if (tapa) return { ok: false, motivo: 'tapado por ' + String(tapa).slice(0, 60) };
   if (pg.__movil) await pg.touchscreen.tap(x, y); else await pg.mouse.click(x, y);
   await T(250);
@@ -143,6 +147,8 @@ async function sesionRobot() {
         r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(j) });
       });
     }
+    /* APP=<html>: otro app.html (comparar contra lo publicado). */
+    if (process.env.APP) { const html = fs.readFileSync(process.env.APP, 'utf8'); await ctx.route(/\/app\.html(\?|$)/, (r) => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html })); }
     const pg = await ctx.newPage(); pg.__movil = movil;
     const err = []; pg.on('pageerror', (e) => err.push(String(e.message).slice(0, 200)));
     pg.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|net::ERR|cortado por la prueba/.test(m.text())) err.push('consola: ' + m.text().slice(0, 200)); });
@@ -273,7 +279,12 @@ async function sesionRobot() {
         /* (3/12/2026, flujo recorrido-pantalla, arreglo 6) Scrolleado hasta el fondo, nada del último paso queda debajo del
            pie (Anterior / Volver) ni de otra barra fija: se mira qué hay en el punto medio de cada bloque visible. */
         const tapa = await pg.evaluate(async () => {
-          window.scrollTo(0, document.documentElement.scrollHeight); await new Promise((r) => setTimeout(r, 400));
+          /* (3/12) Se baja hasta el fondo DE VERDAD: si la página creció después de bajar (llegó un dato y repintó), se baja de
+             nuevo. Antes se medía una sola vez y, cuando crecía, el último bloque quedaba debajo del pie sticky porque no se
+             estaba en el fondo: un MAL de la prueba, no de la pantalla (un pie sticky no puede tapar el final del todo). */
+          const alturas = []; let alFondo = false;
+          for (let n = 0; n < 6 && !alFondo; n++) { window.scrollTo(0, document.documentElement.scrollHeight); await new Promise((r) => setTimeout(r, 400));
+            alturas.push(document.documentElement.scrollHeight); alFondo = scrollY + innerHeight >= document.documentElement.scrollHeight - 2; }
           const pie = document.querySelector('#mvBody .mv-pie'); const pr = pie && pie.getBoundingClientRect();
           const bloques = [].slice.call(document.querySelectorAll('#mvBody .mv-paso > *, #mvBody .mv-paso ~ *:not(.mv-pie)')).filter((e) => e.getClientRects().length && !(pie && pie.contains(e)));
           let mirados = 0; const mal = [];
@@ -283,8 +294,9 @@ async function sesionRobot() {
             mirados++; const y = Math.min(r.bottom - 2, innerHeight - 2), x = r.left + Math.min(20, r.width / 2);
             const en = document.elementFromPoint(x, y); if (en && !e.contains(en) && !en.contains(e)) mal.push((e.textContent || '').trim().slice(0, 40) + ' ← ' + (en.className || en.tagName)); });
           const ult = bloques[bloques.length - 1], ur = ult && ult.getBoundingClientRect();
-          return { mirados, mal, ultimoArribaDelPie: !!(ur && pr && ur.bottom <= pr.top + 1), ultimo: ult ? (ult.textContent || '').trim().slice(0, 40) : '' };
+          return { mirados, mal, ultimoArribaDelPie: !!(ur && pr && ur.bottom <= pr.top + 1), ultimo: ult ? (ult.textContent || '').trim().slice(0, 40) : '', alFondo, alturas };
         });
+        if (tapa.alturas.length > 1) console.log('         (la página cambió de alto mientras bajaba: ' + tapa.alturas.join(' → ') + ')');
         chk('paso final, scrolleado al fondo: nada queda tapado por el pie (' + tapa.mirados + ' bloques mirados, último «' + tapa.ultimo + '»)', tapa.mirados > 0 && !tapa.mal.length && tapa.ultimoArribaDelPie, tapa);
         if (OUT) await pg.screenshot({ path: path.join(OUT, 'mi_viernes_' + MODO + '_' + ancho + '_final_fondo.png') });
         if (OUT) await pg.screenshot({ path: path.join(OUT, 'mi_viernes_' + MODO + '_' + ancho + '_final.png'), fullPage: true });
