@@ -3666,6 +3666,7 @@ html.panel-abierto.panel-gutter{scrollbar-gutter:stable}
 .crm-warn b{color:var(--b)}
 .crm-row{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--border);font-size:12px}
 .crm-row:last-child{border:none}
+.crm-cons{margin:8px 0 4px;border-top:1px solid var(--border)}.crm-cons-row{align-items:center;gap:10px;border-bottom:none}.crm-cons-row .crm-row-v{flex:0 1 260px;min-width:0}.crm-cons-row select{width:100%}.crm-cons-h{font-size:11.5px;color:var(--ink3);line-height:1.4;padding:0 0 6px}
 .crm-row-l{color:var(--ink3);font-weight:500}
 .crm-row-v{color:var(--ink);font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
 .crm-ped{background:#fff;border:1px solid var(--border);border-radius:4px;padding:8px 10px;margin-bottom:4px;font-size:12px}
@@ -61614,6 +61615,64 @@ if('serviceWorker' in navigator){
     });
   };
 
+  /* (1058, 4/12/2026) «Conseguido por» en la ficha del cliente. Regla de Tadeo: un cliente es de quien lo CONSIGUIÓ, no de
+     quien lo entrega; si lo consiguió un representante, el CRM no le hace campañas. Lee `crm_conseguido_por_pantalla`
+     (valor guardado, si es automático y las opciones) y escribe `crm_conseguido_por_directo` (1055). Opciones: Maleu y
+     los representantes activos; uno que dejó aparece solo si ese cliente ya lo tiene. La copia en memoria vence a los
+     2 minutos (la ficha se abre seguido y el valor lo puede cambiar otro aparato). */
+  var _CONS={};   // clave -> {t, d}
+  function _consClave(tel,key){ var d=String(tel||'').replace(/\D/g,'').slice(-10); return d.length===10?'t:'+d:'k:'+String(key||'').toLowerCase(); }
+  function _consPintar(){
+    var el=document.getElementById('crmConsCtl'); if(!el) return;
+    var tel=el.getAttribute('data-tel')||'', key=el.getAttribute('data-key')||'', c=_CONS[_consClave(tel,key)], d=c&&c.d;
+    var lbl='<span class="crm-row-l">Conseguido por</span>';
+    if(!d){ el.innerHTML='<div class="crm-row">'+lbl+'<span class="crm-row-v" style="color:var(--ink3)">'+(c&&c.err?'No se pudo leer':'Cargando…')+'</span></div>'
+      +(c&&c.err?'<div class="crm-cons-h">'+_fpE(c.err)+' <button type="button" class="pf-cam" onclick="crmConsLeer(1)">Reintentar</button></div>':''); return; }
+    if(!d.existe){ el.innerHTML='<div class="crm-row">'+lbl+'<span class="crm-row-v" style="color:var(--ink3)">Sin ficha en el CRM</span></div>'; return; }
+    var cur=d.guardado||'', ops=(d.opciones||[]).filter(function(o){ return o.activo || o.nombre===cur; });
+    if(cur && !ops.some(function(o){ return o.nombre===cur; })) ops.push({nombre:cur,activo:false});
+    var sel='<select id="crmConsSel" onchange="crmConsElegir(this.value)"'+(c.vuelo?' disabled':'')+' aria-label="Conseguido por">'
+      +'<option value=""'+(cur?'':' selected')+'>Automático'+(d.auto?' ('+_fpE(d.auto)+')':'')+'</option>'
+      +ops.map(function(o){ return '<option value="'+_fpE(o.nombre)+'"'+(o.nombre===cur?' selected':'')+'>'+_fpE(o.nombre)+(o.activo?'':' (ya no reparte)')+'</option>'; }).join('')
+      +'</select>';
+    var ef=d.conseguido_por||'', esRep=ef && ef.toLowerCase()!=='maleu';
+    var h=c.vuelo?'Guardando…'
+      :(esRep?'Es cliente de '+ef+': el CRM no le hace campañas.':'Es cliente de Maleu: entra en las campañas del CRM.');
+    el.innerHTML='<div class="crm-row crm-cons-row">'+lbl+'<span class="crm-row-v">'+sel+'</span></div><div class="crm-cons-h">'+_fpE(h)+'</div>';
+  }
+  window.crmConsHtml=function(tel,key){
+    var t=String(tel||'').replace(/\D/g,''); if(t.length<10&&!key) return '';
+    var html='<div id="crmConsCtl" class="crm-cons" data-tel="'+_fpE(t)+'" data-key="'+_fpE(key||'')+'"></div>';
+    setTimeout(function(){ _consPintar(); window.crmConsLeer(0); },0);
+    return html;
+  };
+  window.crmConsLeer=function(forzar){
+    var el=document.getElementById('crmConsCtl'); if(!el) return;
+    var tel=el.getAttribute('data-tel')||'', key=el.getAttribute('data-key')||'', k=_consClave(tel,key), c=_CONS[k];
+    if(c&&(c.vuelo||(c.leyendo&&!forzar))) return;
+    if(!forzar && c && c.d && Date.now()-c.t<120000) return;
+    _CONS[k]={t:c&&c.t||0,d:c&&c.d||null,leyendo:1}; _consPintar();
+    _jntRpc('crm_conseguido_por_pantalla',{tel:tel,key:key}).then(function(d){
+      if(!d||d.ok===false) throw new Error((d&&d.err)||'sin respuesta');
+      _CONS[k]={t:Date.now(),d:d}; _consPintar();
+    }).catch(function(e){ _CONS[k]={t:0,d:null,err:'No pude leer de quién es este cliente ('+e.message+').'}; _consPintar(); });
+  };
+  window.crmConsElegir=function(valor){
+    var el=document.getElementById('crmConsCtl'); if(!el) return;
+    var tel=el.getAttribute('data-tel')||'', key=el.getAttribute('data-key')||'', k=_consClave(tel,key), c=_CONS[k];
+    if(!c||!c.d) return;
+    var antes=JSON.parse(JSON.stringify(c.d)), d=c.d;
+    // Al instante en la pantalla; si la base dice que no, vuelve a como estaba.
+    d.guardado=valor||null; d.automatico=!valor; d.conseguido_por=valor||d.auto||null; c.vuelo=1; _consPintar();
+    _jntRpc('crm_conseguido_por_directo',{tel:tel,key:d.key||key,valor:valor}).then(function(r){
+      if(!r||!r.ok) throw new Error((r&&r.err)||'no se guardó');
+      d.guardado=r.automatico?null:r.conseguido_por; d.automatico=!!r.automatico; d.conseguido_por=r.conseguido_por||null;
+      if(r.automatico) d.auto=r.conseguido_por||d.auto;
+      _CONS[k]={t:Date.now(),d:d}; _consPintar();
+      toast('Guardado: '+(r.automatico?'automático ('+(r.conseguido_por||'Maleu')+')':r.conseguido_por));
+    }).catch(function(e){ _CONS[k]={t:Date.now(),d:antes}; _consPintar(); toast('No se guardó: '+e.message,5000); });
+  };
+
   // Ficha instantanea a partir del item de la lista (todo menos historial/productos,
   // que requieren leer las hojas). Mismo layout que renderFichaCliente.
   function renderFichaSkeleton(li){
@@ -61639,7 +61698,7 @@ if('serviceWorker' in navigator){
       + (li.tel ? '<button class="crm-edit-btn" onclick="crmEditarMeta()">Editar ficha</button>'
                 : '<button class="crm-edit-btn" onclick="crmAgregarTel()">Agregar teléfono</button>')
       + '<button class="crm-edit-btn" onclick="crmFusionarConInit()">Fusionar con…</button>'
-    + '</div>' + resBtnsSk;
+    + '</div>' + resBtnsSk + window.crmConsHtml(li.tel, li.key);
     var alertH = li.deuda > 0 ? '<div class="crm-warn" style="background:var(--rb);border-color:var(--r);color:var(--r)"><b>Saldo deudor:</b> $' + fmt$(li.deuda) + ' en pedidos entregados sin cobrar</div>' : '';
     var pctCob = li.facturado > 0 ? Math.round(li.cobrado / li.facturado * 100) : 100;
     var kpis = '<div class="crm-kpis">'
@@ -61731,7 +61790,7 @@ if('serviceWorker' in navigator){
       + (c.tel ? '<button class="crm-edit-btn" onclick="crmEditarMeta()">Editar ficha</button>'
                : '<button class="crm-edit-btn" onclick="crmAgregarTel()">Agregar teléfono</button>')
       + '<button class="crm-edit-btn" onclick="crmFusionarConInit()">Fusionar con…</button>'
-    + '</div>' + resBtns;
+    + '</div>' + resBtns + window.crmConsHtml(c.tel, c.key || (_cliLi && _cliLi.key));
 
     var pctCob = c.totalFacturado > 0 ? Math.round(c.totalCobrado / c.totalFacturado * 100) : 100;
     var kpisHtml = '<div class="crm-kpis">'
