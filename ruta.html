@@ -1625,6 +1625,10 @@ details.np-mas[open]{padding-bottom:6px}
 .mv-rec{margin:12px 0 0;padding:12px 0 0;border-top:1px solid var(--border)}
 .mv-rec-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px;font-size:18px;color:var(--brown)}
 .mv-ok{font-size:14px;font-weight:700;color:var(--green)}
+.mv-fin-linea{display:flex;align-items:center;gap:10px;width:100%;min-height:56px;margin:12px 0;padding:0 16px;border:1px solid var(--green);border-radius:14px;background:var(--green-light);color:var(--green);font:inherit;font-size:17px;font-weight:700;text-align:left;cursor:pointer}
+.mv-fin-linea span{flex:1}
+.mv-fin-linea small{font-size:14px;font-weight:600;color:var(--muted);white-space:nowrap}
+.mv-fin-linea svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
 .mv-listo{display:flex;align-items:center;justify-content:center;gap:8px;margin:14px 0 0;min-height:56px;border-radius:14px;background:var(--green-light);color:var(--green);font-size:17px;font-weight:700}
 .mv-cuadre{margin:14px 0 0;font-size:14px;color:var(--muted)}
 .mv-cuadre>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700}
@@ -14349,13 +14353,17 @@ function mvPedir(forzar) {
   /* (1047) Lo que se suma: el orden de las paradas del día, las bolsas que esperan en lo de Tadeo y quién lleva cada
      pedido. Si no contesta, el recorrido sale igual (sin eso). */
   var pExtra = _baseRpc('mv_recorrido_extra', { p: p }).then(function (x) { return x && x.ok ? x : null; }, function () { return null; });
-  return Promise.all([_baseRpc('mi_viernes_pantalla', { p: p }), pCat, pExtra]).then(function (rr) {
+  /* (4/12/2026) Cuándo se contó por última vez cada producto en cada depósito: «Contá lo que hay» queda hecha si hoy ya se
+     contó todo lo que pide, aunque se haya contado desde Productos › CONTEO. Sin el dato, queda como antes (el tilde). */
+  var pCnt = _baseRpc('conteo_ultimo_base', {}).then(function (x) { return x && typeof x === 'object' && !Array.isArray(x) ? x : null; }, function () { return null; });
+  return Promise.all([_baseRpc('mi_viernes_pantalla', { p: p }), pCat, pExtra, pCnt]).then(function (rr) {
     var d = rr[0];
     _mv.pidiendo = false;
     if (!d || !d.ok) throw new Error((d && (d.err || d.message)) || 'la base no contestó');
     /* (1062) La reserva de un representante no es una parada: no se saca del depósito ni se lleva (ya la tiene). */
     if (Array.isArray(d.pedidos)) d.pedidos = d.pedidos.filter(function (x) { return !_esReservaRep(x); });
     _mvExtra(d, rr[2]);
+    d.contados = rr[3] || null;
     /* Un «Salgo hoy» que todavía está viajando a la base le gana a una respuesta que salió antes. */
     if (_mv.adelando && _mv.d && _mv.d.dia === d.dia) d.adel = _mv.d.adel;
     _mv.d = _mvMezclar(d); _mv.t = Date.now(); _mv.err = '';
@@ -14952,11 +14960,46 @@ function _mvPasoListo(ps, tics) {
   if (ps.tipo === 'espera') return _mvBolsaDadaLocal(ps);
   if (ps.tipo === 'entrega') return _mvEntregado(ps.p);
   if (ps.tipo === 'fin') return ps.provs.every(function (v) { return v.rec; });
-  if (ps.tipo === 'contar' || ps.tipo === 'casa') return !!tics[ps.id + '||listo'] || (ps.tipo === 'contar' && !ps.filas.length);
+  /* (4/12/2026, Organizador) POR LOS HECHOS, no solo por el tilde: «Contá» está hecha si hoy ya se contó en el Depósito
+     Ustariz todo lo que pide (desde acá o desde Productos › CONTEO); «¿Qué te llevás?», si ya se recibió todo lo del día y
+     nada del Depósito Ustariz pasa del ideal (no hay nada que llevarse, o ya se lo llevó). */
+  if (ps.tipo === 'contar') return !!tics[ps.id + '||listo'] || !ps.filas.length || _mvContadoHoy(ps);
+  if (ps.tipo === 'casa') return !!tics[ps.id + '||listo'] || ((ps.provs || []).every(function (v) { return v.rec; }) && _mvCasaSinSobrante());
   if (ps.tipo === 'equipo') return ps.peds.every(function (p) { return p.ent; });
   if (ps.tipo === 'carne') return ps.cargada || !!tics[ps.id + '||listo'];
   if (!ps.filas.length) return true;   /* un freezer sin nada que sacar no queda pendiente (27/11: el contador decía 8 con el paso 1 vacío) */
   return ps.filas.every(function (f) { return _mvHecha(ps, f, tics); });
+}
+/* (4/12/2026) ¿Ya se contó hoy en el Depósito Ustariz TODO lo que pide «Contá»? `d.contados` = conteo_ultimo_base
+   ({"abbr|deposito": ms}). Vale un conteo desde el día del recorrido (o desde hoy, si se adelantó). Sin el dato: no. */
+function _mvContadoHoy(P) {
+  var d = _mv.d, c = d && d.contados; if (!c || !P || !(P.filas || []).length) return false;
+  var hoy = _mvHoyIso(), desde = d.dia && d.dia < hoy ? d.dia : hoy;
+  return P.filas.every(function (f) {
+    var ts = Number(c[f.a + '|ustariz']) || 0;
+    return ts > 0 && new Date(ts).toLocaleDateString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' }) >= desde;
+  });
+}
+/* (4/12/2026) ¿Nada del Depósito Ustariz pasa del ideal? Es lo mismo que sugiere «¿Qué te llevás?» (`_mvCasaFilas`), sin lo
+   que se tipeó: si no sugiere nada, no hay nada que llevarse. Sin el stock todavía: no (no saber no es «hecho»). */
+function _mvCasaSinSobrante() {
+  var C = _mv.cat && _mv.cat.productos; if (!C) return false;
+  var vistos = {}, sobra = false;
+  Object.keys(C).forEach(function (prov) {
+    (C[prov] || []).forEach(function (x) {
+      if (sobra || !x || !x.a || vistos[x.a]) return; vistos[x.a] = 1;
+      var s = _mvStk(x.a); if (!s || s.baja || _mvEsCarne(s) || s.ideal == null) return;
+      if (Math.floor(s.fU - s.rU + 1e-9) > 0 && Math.floor(s.fU - s.rU - s.ideal + 1e-9) > 0) sobra = true;
+    });
+  });
+  return !sobra;
+}
+function mvVerHoja(si) { _mv.verHoja = !!si; mvRender(true); try { window.scrollTo(0, 0); } catch (e) {} }
+/* (4/12/2026) La hoja de HOY sin ninguna parada pendiente (la de hoy y lo de después): el recorrido de hoy terminó. */
+function _mvHojaTerminada(d, ps, tics, H) {
+  if (!d || !_mvEsElDia(d) || !H.hoy) return false;
+  /* Una bolsa que «la retira después» no traba las paradas, pero el recorrido no termina hasta que se dé (1047). */
+  return H.idx.concat(H.despues).every(function (j) { return _mvPasoListo(ps[j], tics); }) && !_mvEspera(d).length;
 }
 /* (27/11/2026, Tadeo) LA SUB-TAB VIERNES SOLO EL VIERNES, Y HASTA QUE SE TERMINA. Desaparece cuando ya se recibió toda
    la mercadería del día (las OC de proveedor que llegan ese viernes, recibidas) y se dieron todas las bolsas: «después
@@ -15049,6 +15092,15 @@ function mvRender(forzar) {
     box.innerHTML = '<div class="mv-cargando"><b>' + _mvE(_mvDiaTxt(d.dia)) + '</b><br>No hay bolsas de representantes ni retiros para ese día.</div>';
     return;
   }
+  /* (4/12/2026, Organizador) Ninguna parada pendiente, por los hechos de la base: una sola línea plegada. Tocándola se ve la
+     hoja (para revisar o corregir algo) y «Plegar» la vuelve a cerrar. */
+  var terminado = _mvHojaTerminada(d, ps, tics, H);
+  if (terminado && !_mv.verHoja) {
+    box.innerHTML = '<button type="button" class="mv-fin-linea" onclick="mvVerHoja(true)" aria-expanded="false">'
+      + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg><span>Recorrido de hoy terminado</span>'
+      + '<small>' + H.idx.length + (H.idx.length === 1 ? ' parada' : ' paradas') + ' · Ver</small></button>';
+    return;
+  }
   var hechos = H.idx.filter(function (j) { return _mvPasoListo(ps[j], tics); }).length;
   /* (A + F) La hoja de ruta: la de hoy si hoy hay algo («Hoy, jueves 3/12 · tu hoja de ruta»; su día: «tu recorrido»;
      adelantado: «el recorrido del …, adelantado»); si no, la del próximo día con algo («Próximo recorrido · …»). */
@@ -15060,7 +15112,8 @@ function mvRender(forzar) {
   var h = '<div class="mv-top"><div class="mv-dia">' + _mvE(titulo) + '</div>'
     + '<div class="mv-prog"><div class="mv-bar"><i style="width:' + Math.round(100 * hechos / H.idx.length) + '%"></i></div><span>'
     + (fuera ? _mvE(_mvDiaTxt(P.dia)) : 'Parada ' + (k + 1) + ' de ' + H.idx.length) + '</span></div></div>';
-  var quien = adel ? _mvAdelQuien(_mvAdelanto()) : '';
+  if (terminado) h += '<div class="mv-adel"><span>Recorrido de hoy terminado.</span><button type="button" class="mv-lnk" onclick="mvVerHoja(false)">Plegar</button></div>';
+  var quien =adel ? _mvAdelQuien(_mvAdelanto()) : '';
   if (adel) h += '<div class="mv-adel"><span>' + (quien ? 'Lo adelantó ' + _mvE(quien) + ' a hoy.' : 'Lo adelantaste a hoy.') + '</span><button type="button" class="mv-lnk" onclick="mvAdelantar(false)">Deshacer</button></div>';
   else if (!elDia && d.dia > hoyIso) {
     /* Lo que queda para después (el día del recorrido): se puede traer entero a hoy. */
@@ -15152,7 +15205,13 @@ function _mvAccion(d, ps, P, tics, H, i) {
   }
   if (P.tipo === 'carne' && !listo) return { txt: 'Cargar la carne', on: 'mvCargarCarne()', cls: 'mv-sig mv-accion' };
   /* (3/12) Las dos paradas que escriben: mientras viaja, «Guardando…» y apagado (un botón que guarda lo dice). */
-  if ((P.tipo === 'contar' || P.tipo === 'casa') && !listo) {
+  /* (4/12/2026) Hecha por los hechos (contado hoy desde otro lado, nada pasa del ideal) pero con un número tocado y sin
+     guardar: el botón de guardar vuelve, para corregir. */
+  var Lx = (P.tipo === 'contar' || P.tipo === 'casa') ? _mvLl(d.dia) : null;
+  var cambio = !!Lx && (P.tipo === 'contar'
+    ? Object.keys(Lx.cnt || {}).some(function (a) { return Lx.cnt[a] !== '' && (Lx.st['c|' + a] || '') !== 'ok'; })
+    : Object.keys(Lx.casa || {}).some(function (a) { return Number(Lx.casa[a]) > 0 && (Lx.st['k|' + a] || '') !== 'ok'; }));
+  if ((P.tipo === 'contar' || P.tipo === 'casa') && (!listo || cambio)) {
     var L = _mvLl(d.dia);
     if (L.envia) return { txt: 'Guardando…', on: '', cls: 'mv-sig mv-accion', dis: true };
     if (P.tipo === 'contar') return { txt: 'Guardar el conteo', on: 'mvContarGuardar()', cls: 'mv-sig mv-accion', dis: !_mvCntFilas(d, P).some(function (f) { return f.v !== ''; }) };
@@ -15444,7 +15503,8 @@ function _mvContarHTML(d, P) {
   _mvCatFresco(45000);
   var tics = _mvTics(d.dia), h = '';
   h += _mvEsperanCntHTML(P);
-  if (_mvPasoListo(P, tics) && P.filas.length) h += '<div class="mv-listo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg> Conteo guardado</div>';
+  if (_mvPasoListo(P, tics) && P.filas.length) h += '<div class="mv-listo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg> '
+    + (tics[P.id + '||listo'] ? 'Conteo guardado' : 'Ya se contó hoy') + '</div>';
   if (!P.filas.length) return h + '<div class="mv-vacio">Este recorrido no tocó nada del Depósito Ustariz: no hay nada que contar.</div>' + _mvQuedanHTML(P);
   if (!_mv.cat) return h + '<div class="mv-cargando">' + (_mv.catErr ? 'No pude traer el stock: ' + _mvE(_mv.catErr) : 'Buscando lo que dice el ERP…') + '</div>';
   var F = _mvCntFilas(d, P);
