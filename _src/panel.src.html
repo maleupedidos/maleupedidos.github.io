@@ -20333,7 +20333,8 @@ function _enVivoPuede(canal) {
   if (rol === 'admin') return true;
   if (rol === 'vendedor') return !!u && (canal === 'erp:red:' + u || !!_ENV_HOJAS_REP[canal]);
   /* (6/11/2026, 576) + los tres que escucha Ruta: solo traen ids, Ruta despues pide lo suyo. Antes, 15 s de respaldo. */
-  if (rol === 'repartidor') return !!u && (canal === 'erp:reparto:' + u || canal === 'erp:pedidos' || canal === 'erp:compras' || canal === 'erp:stock');
+  /* (4/12/2026, 1053) + erp:recorrido (los tildes, el orden y las bolsas del Recorrido: solo {t, op, n, dias}). */
+  if (rol === 'repartidor') return !!u && (canal === 'erp:reparto:' + u || canal === 'erp:pedidos' || canal === 'erp:compras' || canal === 'erp:stock' || canal === 'erp:recorrido');
   /* (24/11/2026, 840) El robot escucha erp:pedidos: mide que lo que marca un representante llegue a Cobranza en menos de 2 s. */
   if (rol === 'robot') return canal === 'erp:pedidos';
   return false;
@@ -20488,6 +20489,84 @@ function _enVivoRevivir() {
 document.addEventListener('visibilitychange', _enVivoRevivir);
 try { window.addEventListener('online', function () { if (_ENV.tReconectar) { clearTimeout(_ENV.tReconectar); _ENV.tReconectar = null; } _ENV.intento = 0; _enVivoRevivir(); }); } catch (e) {}
 try { window.addEventListener('pageshow', _enVivoRevivir); } catch (e) {}
+
+/* ══ REFRESCAR EN VIVO: UNA REGLA PARA LAS PANTALLAS QUE SOLO TIENEN QUE VOLVER A PEDIR (4/12/2026, 1053) ══
+   Tadeo (10:34): «que cada movimiento que toque Lucas o yo desde su usuario se vea lo más cerca a tiempo real posible».
+   Ese día su Recibir mostraba un «Había» de antes de las entregas y el Recorrido de Lucas no se enteraba de nada del otro.
+
+   `_enVivoRefrescar(nombre, canales, recargar, op)` — para una pantalla que ante cualquier cambio vuelve a pedir su
+   lectura de siempre (no hay consulta nueva: la misma RPC que usa al entrar).
+   · Junta las señales 1 s (ENR_JUNTAR_MS): un «tildá todo» o una recepción de 11 renglones = una relectura.
+   · Pantalla oculta (otra tab, otra sub-tab, app en segundo plano): no relee; queda PENDIENTE y relee al volver a verla.
+   · Editando (`op.editando()`; por defecto, un campo con el foco): queda pendiente hasta que suelte.
+   · Una relectura a la vez: si llega otra señal mientras viaja, se relee una vez más al terminar.
+   · Sin conexión en vivo (cortado, rechazado, apagado): con la pantalla a la vista relee cada 30 s (ENR_RESPALDO_MS).
+   · `op.filtro(payload)` → false descarta la señal (p. ej. los tildes PRUEBA para quien mira el recorrido real).
+   Se mide en `window.__enVivoRef[nombre]`: señales, relecturas, cuándo llegó la última señal y cuándo terminó de pintar. */
+var ENR_JUNTAR_MS = 1000, ENR_RESPALDO_MS = 30000;
+var _ENR = { lista: [], reloj: null };
+function _enrEditandoGen() {
+  var ae = document.activeElement; if (!ae || ae === document.body) return false;
+  var tg = String(ae.tagName || '').toUpperCase();
+  if (tg === 'TEXTAREA' || tg === 'SELECT' || ae.isContentEditable) return true;
+  return tg === 'INPUT' && !/^(button|submit|checkbox|radio|reset|range|file|color)$/i.test(String(ae.type || ''));
+}
+function _enrVisible(r) {
+  if (document.visibilityState === 'hidden') return false;
+  try { return typeof r.visible === 'function' ? !!r.visible() : true; } catch (e) { return false; }
+}
+function _enrMedir(r) {
+  try { var w = window.__enVivoRef = window.__enVivoRef || {};
+    w[r.nombre] = { senales: r.senales, relecturas: r.relecturas, respaldos: r.respaldos, pend: r.pend, ultSenal: r.ultSenal, ultFin: r.ultFin, canales: r.canales.slice() };
+  } catch (e) {}
+}
+function _enrIntentar(r) {
+  if (!r.pend || r.vuelo || r.tJunta) return;
+  if (!_enrVisible(r)) return;                      /* queda pendiente: el reloj la larga cuando se vea */
+  var ed = false; try { ed = typeof r.editando === 'function' ? !!r.editando() : _enrEditandoGen(); } catch (e) {}
+  if (ed) return;                                   /* queda pendiente hasta que suelte el campo */
+  r.pend = false; r.vuelo = true; r.ult = Date.now(); r.relecturas++;
+  var fin = function () {
+    r.vuelo = false; r.ultFin = Date.now(); _enrMedir(r);
+    if (r.pend) r.tJunta = setTimeout(function () { r.tJunta = null; _enrIntentar(r); }, ENR_JUNTAR_MS);
+  };
+  var p; try { p = r.recargar(); } catch (e) { p = null; }
+  Promise.resolve(p).then(fin, fin);
+}
+function _enrReloj() {
+  var vivo = _ENV.estado === 'vivo';
+  _ENR.lista.forEach(function (r) {
+    if (r.pend) { _enrIntentar(r); return; }
+    /* Respaldo: sin en vivo (o con un canal de la pantalla sin unir), cada 30 s con la pantalla a la vista. */
+    var unidos = vivo && r.canales.every(function (c) { var x = _ENV.canales[c]; return !x || x.noPuede || x.unido; });
+    if (!unidos && Date.now() - r.ult > ENR_RESPALDO_MS && _enrVisible(r)) { r.respaldos++; r.pend = true; _enrIntentar(r); }
+  });
+}
+function _enVivoRefrescar(nombre, canales, recargar, op) {
+  op = op || {};
+  var r = _ENR.lista.filter(function (x) { return x.nombre === nombre; })[0];
+  if (!r) {
+    r = { nombre: nombre, canales: [], pend: false, vuelo: false, tJunta: null, ult: Date.now(), ultSenal: 0, ultFin: 0,
+          senales: 0, relecturas: 0, respaldos: 0 };
+    r.alCambio = function (p) {
+      try { if (typeof r.filtro === 'function' && !r.filtro(p)) return; } catch (e) {}
+      r.senales++; r.ultSenal = Date.now(); r.pend = true; _enrMedir(r);
+      if (!r.tJunta) r.tJunta = setTimeout(function () { r.tJunta = null; _enrIntentar(r); }, ENR_JUNTAR_MS);
+    };
+    /* Al volver de un corte, lo que pasó mientras tanto no llegó por señal: se relee (si se ve; si no, al verla). */
+    r.alVolver = function () { r.pend = true; _enrIntentar(r); };
+    _ENR.lista.push(r);
+  }
+  r.recargar = recargar; r.visible = op.visible; r.editando = op.editando; r.filtro = op.filtro;
+  (canales || []).forEach(function (c) {
+    if (r.canales.indexOf(c) >= 0) return;
+    r.canales.push(c);
+    if (typeof _enVivoEscuchar === 'function') _enVivoEscuchar(c, r.alCambio, r.alVolver);
+  });
+  if (!_ENR.reloj) _ENR.reloj = setInterval(_enrReloj, 1000);
+  _enrMedir(r);
+  return r;
+}
 
 /* ══ PEDIDOS EN VIVO (25/10/2026, tiempo real paso 3, rama supabase) ══
    Con la palanca `PED_EN_VIVO` en «si» (viaja con el permiso como `sb.pal.pedEnVivo`)
