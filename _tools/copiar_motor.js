@@ -113,7 +113,8 @@ const MOTORES = [
         /* (242) tareas, objetivo, escala y liquidaciones se copian; lo que hace efectos o necesita el PIN, no */
         '_rbTgLink_', '_roVendedorDeSesion_', '_roAvisarCumplio_', '_escalaRedVigilar_', '_alertaTecnica_', '_avisar_', '_avisarCanal_',
         '_avisarFallo_', '_mlAvisar_', '_hojaBaseMarcar_', '_uf_', '_crmPgConfig_', '_crmPgFetch_',
-        '_colsAbbr_', '_piezasLeer_', '_comisionPct', '_cuentas_', '_liqRedActiva_'])),
+        '_colsAbbr_', '_piezasLeer_', '_comisionPct', '_cuentas_', '_liqRedActiva_',
+        '_escalaPortal_' /* (1070) la quincena viene de la base */])),
       fs.readFileSync(path.join(RAIZ, '_src', 'dv_motor_shim.js'), 'utf8'), 'El motor del portal del vendedor (191)') },
   /* (200) Abastecimiento (`busqueda`). Lo que sale afuera (avisos, el contador de urlfetch, la
      config de la base) lo reemplaza el shim; los pagos los contesta `datos.pagos`. */

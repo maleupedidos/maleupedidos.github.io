@@ -149,6 +149,27 @@ function _avisarFallo_() { return ''; }
 function _mlAvisar_() { return ''; }
 function _hojaBaseMarcar_() {}
 function _uf_() { throw new Error('el motor no sale a internet'); }
+/* (1070, 4/12/2026) EL NIVEL VA POR QUINCENA. Lo que lleva la quincena en curso lo da la base (`ef.nivelQ`, la misma
+   `_red_nivel_corte` que calcula la comisión): reemplaza el «entregado este mes» de Apps Script. Sin `nivelQ` (una base
+   vieja) queda la cuenta del mes, como antes. */
+function _escalaPortal_(facturadoMes, pendiente, pendienteN) {
+  /* Sin `_escalaRedNivel_` ni `ESCALA_RED_DESDE_YM`: al no copiarse `_escalaPortal_`, el cierre ya no los trae. */
+  function niv(esc, f) { var n = esc.bandas[0].nivel; for (var i = 0; i < esc.bandas.length; i++) if (f >= esc.bandas[i].desde) n = esc.bandas[i].nivel; return n; }
+  try {
+    var esc = _escalaRedLeer_();
+    if (!esc || !esc.bandas || !esc.bandas.length) return null;
+    var nq = (_DV && _DV.ef && _DV.ef.nivelQ) || null;
+    var f = Math.round(Number(nq ? nq.fact : facturadoMes) || 0), pend = Math.round(Number(pendiente) || 0), sig = null;
+    for (var i = 0; i < esc.bandas.length; i++) { var b = esc.bandas[i]; if (b.desde > f && (!sig || b.desde < sig.desde)) sig = b; }
+    return {
+      nivel: niv(esc, f), facturado: f, desde: 202610,
+      quincena: nq ? String(nq.txt || '') : '',
+      siguiente: sig ? { nivel: sig.nivel, desde: sig.desde, falta: Math.round(sig.desde - f) } : null,
+      pendiente: pend > 0 ? { monto: pend, n: Number(pendienteN) || 0, facturado: f + pend, nivel: niv(esc, f + pend) } : null,
+      bandas: esc.bandas
+    };
+  } catch (e) { return null; }
+}
 /* Las consultas de la escala a la base: las contesta `ef.esc` (de la vista, solo sku, nivel y monto). */
 function _crmPgConfig_() { return { enabled: true, url: 'base', key: 'base' }; }
 function _crmPgFetch_(cfg, method, path) {

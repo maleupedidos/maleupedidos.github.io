@@ -66,6 +66,16 @@ const LEER = `(function(){
     chk('las dos funciones existen en el portal', hay === true, { hay });
     if (hay !== true) { console.log('\n  (red.html anterior al 1/10/2026)\n' + ok + ' ok, ' + mal + ' mal'); salir(1); }
 
+    /* ── 0. (1070, 4/12/2026) EL NIVEL VA POR QUINCENA: con `quincena` (la da la base) la tarjeta habla de la quincena ── */
+    console.log('\n== Por quincena (1070) ==');
+    await evaluar(cli, `renderEscala(${JSON.stringify({ nivel: 'inicial', facturado: 499300, quincena: 'del 1 al 15/12',
+      siguiente: { nivel: 'intermedio', desde: 1000000, falta: 500700 }, bandas: BANDAS })}, 'Diciembre'); 1`);
+    const q0 = await evaluar(cli, LEER);
+    chk('dice «Tu nivel de esta quincena» y no el mes', /Tu nivel de esta quincena/.test(q0.txt) && !/diciembre/i.test(q0.txt), q0);
+    chk('dice qué quincena y que el nivel vale para los pedidos de esa quincena',
+        /entregado del 1 al 15\/12 · el nivel que alcances vale para todos los pedidos de la quincena/.test(q0.txt), q0);
+    chk('ya no dice «vale para todo el mes»', !/vale para todo el mes/.test(q0.txt), q0);
+
     /* ── 1. EL CASO DE HOY: Marcos, lejos del corte ── */
     console.log('\n== Un vendedor en el nivel inicial ==');
     await evaluar(cli, `renderEscala(${JSON.stringify({

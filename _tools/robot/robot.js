@@ -904,9 +904,9 @@ const rpc = (fn, p) => ev(`(async function(){ var sb=await _sbPermiso(true); if(
     return { ok: !!r.ok, detalle: c.length ? c.length + ' barrios de representantes de baja · ' + c.map((x) => x.barrio + ' → ' + x.va_a).join(', ').slice(0, 300) + (r.malos ? ' · ' + r.malos + ' todavía van al de baja' : '') : 'no hay representantes de baja' };
   }, { topeMs: 10000 });
 
-  /* (1/12/2026, 984) LA ESCALA POR MES ENTERO (974), en seco y en enero de 2099: la 1ª quincena con el nivel del 15, el que
-     cruza el millón el 20 cobra Intermedio, la 2ª trae la diferencia de la 1ª ya liquidada, y si el mes baja nada baja. */
-  await paso('la escala de la Red vale para todo el mes (en seco)', async () => {
+  /* (4/12/2026, 1070) LA ESCALA POR QUINCENA (reemplaza la 974), en seco y en enero de 2099: cada quincena con lo suyo, el que
+     cruza el millón el 20 cobra Intermedio con toda la 2ª quincena, la 1ª no cambia y no hay diferencia entre quincenas. */
+  await paso('la escala de la Red va por quincena (en seco)', async () => {
     const r = await rpc('robot_escala_mes_probar', { p: { rep: REP } });
     if (r && r.salteado) return { ok: true, salteado: true, detalle: r.detalle };
     const casos = (r && r.casos) || [];
