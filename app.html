@@ -2594,6 +2594,9 @@ details.k-info>summary::before{content:"\24D8";font-weight:400}
 .vt-ytick{font-size:9.5px;fill:var(--ink3);font-family:inherit;font-variant-numeric:tabular-nums}
 .vt-avg{stroke:#CBB07A;stroke-dasharray:4 4;stroke-width:1}
 .vt-line{fill:none;stroke:var(--o);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.vt-r3{fill:none;stroke:#7A4A2A;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round;opacity:.85}
+.vt-pie-r3{color:#7A4A2A;font-weight:800}
+.vt-r3-c{display:block;font-size:10.5px;font-weight:500;color:#7A4A2A;margin-top:1px;white-space:nowrap}
 .vt-dot{fill:#fff;stroke:var(--o);stroke-width:2}
 .vt-dot.cur{fill:#E5662F;stroke:#fff;stroke-width:2.5}
 .vt-val{font-size:10.5px;font-weight:800;fill:var(--ink);font-family:inherit;font-variant-numeric:tabular-nums}
@@ -20148,7 +20151,7 @@ function _leerVersion(app){
    "El HTML no sabe que version es" dejo de ser cierto: el build le escribe
    adentro el CACHE_NAME de sw-panel.js, el mismo que deploy.sh obliga a subir en
    cada cambio. Si lo publicado dice otra cosa, esta pagina es vieja. Punto. */
-var _APP_CN_PAGINA='maleu-panel-v1485';
+var _APP_CN_PAGINA='maleu-panel-v1486';
 
 /* Devuelve [{k,v}] si lo publicado no es lo que esta pagina corre. */
 function _chequearVersiones(){
@@ -55542,6 +55545,19 @@ function rTendencia(){
     }
     serie=_full;
   }
+  /* (5/12/2026, pedido de Fede el 1/12) EL PROMEDIO DE 3 MESES: cada mes con sus dos anteriores, para ver la tendencia sin
+     el ruido de un mes suelto. Se calcula ANTES de recortar la ventana (el primer mes visible necesita los dos de atrás) y
+     con las mismas cuentas que el punto: entregas por `_rtEntregas`, y el ticket AGREGADO (facturado / entregas de los 3),
+     no el promedio de tres tickets. El mes en curso no lleva: un mes a medias tiraría el promedio abajo. */
+  if(isMonth&&!esProd){
+    serie.forEach(function(it){ if(it._peds)it.n=_rtEntregas(it._peds).tot; });
+    serie.forEach(function(it,i){
+      it.r3=null; if(i<2)return;
+      var tres=serie.slice(i-2,i+1);
+      if(metric==='ticket'){ var f3=0,n3=0; tres.forEach(function(q){ f3+=q.fact||0; n3+=q.n||0; }); it.r3=n3>0?f3/n3:null; }
+      else it.r3=tres.reduce(function(a,q){ return a+val(q); },0)/3;
+    });
+  }
   if(win>0 && serie.length>win)serie=serie.slice(-win);
   /* (15/11/2026) ENTREGAS, no filas: la misma cuenta que Inicio (`_rtEntregas`). */
   if(!esProd)serie.forEach(function(it){ if(it._peds){ it.n=_rtEntregas(it._peds).tot; it.pn=_rtEntregas(it._pp||[]).tot; } });
@@ -55725,7 +55741,12 @@ function rTendencia(){
 
   /* La escala arranca en 0 a proposito: con un piso recortado, una caida del 10%
      parece un derrumbe. */
-  var top=maxV>0?maxV*1.12:1;
+  /* (5/12/2026) El promedio de 3 meses de cada punto (null si no hay tres meses o si es el mes en curso). Entra en la escala:
+     el de un mes viene de meses que pueden estar fuera de la ventana, y más altos que todo lo visible. */
+  var r3s=serie.map(function(p,i){ return (isMonth&&p.r3!=null&&!(enCursoT&&i===serie.length-1))?p.r3:null; });
+  var hayR3=r3s.some(function(v){ return v!=null; });
+  var maxR3=hayR3?Math.max.apply(null,r3s.filter(function(v){ return v!=null; })):0;
+  var top=Math.max(maxV,maxR3)>0?Math.max(maxV,maxR3)*1.12:1;
   var X=function(i){ return n===1 ? padL+chartW/2 : padL+(i*chartW/(n-1)); };
   var Y=function(v){ return padT+chartH-(v/top)*chartH; };
 
@@ -55762,6 +55783,11 @@ function rTendencia(){
     +'<stop offset="100%" stop-color="#F07D47" stop-opacity="0"/></linearGradient></defs>';
   svg+='<path class="vt-area" d="'+areaD+'" fill="url(#vtGrad)"/>';
   svg+='<path class="vt-line" d="M'+pts.join(' L')+'"/>';
+  /* (5/12/2026) El promedio de 3 meses: continua y más fina, en marrón, para no confundirla con el promedio punteado. */
+  if(hayR3){
+    var r3d=''; r3s.forEach(function(v,i){ if(v==null)return; r3d+=(r3d?' L':'M')+X(i)+','+Y(v); });
+    if(r3d.indexOf(' L')>0)svg+='<path class="vt-r3" d="'+r3d+'"/>';
+  }
 
   /* Solo se rotulan tres puntos: el maximo, el minimo y el ultimo. Rotular los
      12 es exactamente lo que hacia que se chocaran. Y si el ultimo COINCIDE con
@@ -55877,6 +55903,12 @@ function rTendencia(){
   var _pAvg=valFmt(avg);
   pie+=(pie?' ':'')+'<span class="vt-pie-prom">- - -</span> el promedio de los '
     +values.length+' períodos: '+_pAvg+(/\.$/.test(_pAvg)?'':'.');
+  if(hayR3){
+    var _r3u=null; for(var _q=r3s.length-1;_q>=0;_q--)if(r3s[_q]!=null){ _r3u=_q; break; }
+    var _r3t=valFmt(r3s[_r3u]);
+    pie+=' <span class="vt-pie-r3">━</span> el promedio de 3 meses (cada mes con sus dos anteriores'
+      +(enCursoT?'; el mes en curso no lleva':'')+'): '+_r3t+' a '+_tendEsc(kpiLbl(serie[_r3u]))+(/\.$/.test(_r3t)?'':'.');
+  }
   /* Por qué este número NO es el de Inicio > Resumen (20/9/2026).
      Tadeo cruzó las dos pantallas y no coincidían: 51 contra 52 en la semana 38.
      No es un error de ninguna de las dos — cuentan cosas distintas y ninguna lo
@@ -56012,6 +56044,7 @@ function rTendencia(){
       h+='<div class="vt-cmp-d">'+(ch===null?(a1?'el anterior: '+valFmt(a0):'igual que el anterior'):((ch>=0?'+':'')+_dec(ch,0)+'% contra '+valFmt(a0)+' del anterior'))
         +((i===serie.length-1&&enCursoT)?' · va en curso':'')+'</div>';
     }
+    if(r3s[i]!=null)h+='<div class="vt-cmp-d">Promedio de 3 meses: '+valFmt(r3s[i])+'</div>';
     if(!_cmpAditiva&&metric!=='ticket')return h;
     var g={}; (p._vs||[]).forEach(function(v){
       var k=_cmpRep?(String(v.zona||'').trim()||'sin representante'):_tendSubcanal(v);
@@ -56099,8 +56132,12 @@ function rTendencia(){
       delta='↗ nuevo'; dCls='delta-up';
     }
     return '<div class="row"><div>'+tabLbl(p)+'</div><div class="num">'
-      +(esCasas?(p.nue||0):(metric==='prod'?(uniProd==='kg'?_dec(p.u||0,3):(p.u||0)):p.n))+'</div><div class="num">'
+      +(esCasas?(p.nue||0):(metric==='prod'?(uniProd==='kg'?_dec(p.u||0,3):(p.u||0)):p.n))
+      +(((metric==='ped'||esCasas)&&r3s[realIdx]!=null)?'<small class="vt-r3-c">3 meses: '+valFmt(r3s[realIdx])+'</small>':'')+'</div><div class="num">'
       +(esCasas?p.n:(metric==='prod'?p.n:((metric==='mb'||metric==='ticket')?valFmt(vv):('$'+f$(Math.round(p.fact))))))
+      /* (5/12/2026) El promedio de 3 meses del mes, en chico abajo: una 5ª columna no entra en el celular. Va con la métrica
+         elegida (facturado, entregas, ticket o margen); con «Entregas» la columna de arriba es Facturado y no se mezcla. */
+      +((r3s[realIdx]!=null&&metric!=='ped'&&!esCasas)?'<small class="vt-r3-c">3 meses: '+valFmt(r3s[realIdx])+'</small>':'')
       +'</div><div class="num '+dCls+'">'+delta+'</div></div>';
   }).join('');
   tableBox.innerHTML=thead+rows2;
