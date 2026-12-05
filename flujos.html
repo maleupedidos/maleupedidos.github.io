@@ -134,6 +134,11 @@ body.aprobado #editorIn .estados button,body.aprobado #editorIn .formas button,b
 body.multi .c-tir,body.multi .caja-mas{display:none!important}
 #banda{position:fixed;border:1.5px dashed var(--o);background:rgba(240,125,71,.08);z-index:50;pointer-events:none}
 .multi-lista{font-size:13px;color:var(--ink3);line-height:1.5}
+#selbar{position:fixed;z-index:40;display:flex;gap:4px;background:#fff;border:1px solid var(--cd);border-radius:10px;padding:4px;box-shadow:var(--shl)}
+#selbar button{border:0;background:transparent;padding:7px 11px;border-radius:7px;font:600 13px/1 inherit;color:var(--b);cursor:pointer;min-height:34px}
+#selbar button:hover{background:var(--cr)}
+#selbar button.peligro{color:var(--r)}
+#selbar [data-agrupar],#selbar [data-desagrupar]{background:var(--b);color:#fff}
 /* (5/12) Estirar: ocho agarraderas en los bordes y las esquinas de la caja (o la anotación «caja») elegida. Andan con
    mouse y con el dedo (pointer events; en pantallas táctiles son más grandes). */
 .c-tir{position:absolute;width:12px;height:12px;background:#fff;border:2px solid var(--o);border-radius:3px;box-sizing:border-box;z-index:6;display:none;touch-action:none}
@@ -1165,6 +1170,7 @@ document.addEventListener('dblclick', e => {
   if (!S.f || !e.target.closest || S.f.estado === 'aprobado' || (typeof SOLO !== 'undefined' && SOLO)) return;
   const c = e.target.closest('#plano [data-caja]'); if (!c || e.target.closest('.caja-mas')) return;
   if (S.sel !== c.dataset.caja) seleccionar(c.dataset.caja, true);
+  if (document.body.classList.contains('der-cerrada')) plegar('der', false);   // doble clic = escribirle el nombre: ahí sí el panel
   setTimeout(() => { const t = $('#e_titulo'); if (t) { t.focus({ preventScroll: true }); t.select(); } }, 30);
 });
 function editarEtiqueta(clave, cx, cy) {
@@ -1451,7 +1457,7 @@ function setMulti(keys) {
   if (keys.length === 1) { S.multi = []; return keys[0][0] === 'c' ? seleccionar(keys[0].slice(2), true) : anotSeleccionar(keys[0].slice(2), true); }
   if (!keys.length) return soltarTodo();
   S.sel = null; S.anot = null; S.flSel = null; S.multi = keys;
-  if (document.body.classList.contains('der-cerrada')) plegar('der', false);
+  // (5/12, Tadeo 20:18: «para tocar formas tipo flechas y para agrupar y demás, no hace falta la sección de detalle») Elegir NO abre el panel.
   document.body.classList.add('editando');
   pintarMulti(); renderEditor();
 }
@@ -1460,6 +1466,33 @@ function toggleMulti(k) {
   const m = miembros(k), act = elegidas();
   setMulti(m.every(x => act.includes(x)) ? act.filter(x => !m.includes(x)) : act.concat(m));
 }
+/* (5/12) Con varias elegidas, una barrita flotante arriba de la selección: Agrupar/Desagrupar, Duplicar, Borrar. Así no
+   hace falta el panel de Detalle. Se reubica cada vez que se redibujan las flechas (mover, zoom) y al scrollear. */
+function pintarSelbar() {
+  let b = $('#selbar');
+  const ks = (S.multi || []).length > 1 && S.f && !aprobado(S.f) && !(typeof SOLO !== 'undefined' && SOLO) ? S.multi : null;
+  if (!ks) { if (b) b.remove(); return; }
+  let r = null;
+  ks.forEach(k => { const el = $(k[0] === 'c' ? '#plano [data-caja="' + k.slice(2) + '"]' : '#plano div[data-anot="' + k.slice(2) + '"], #aflechas g[data-anot="' + k.slice(2) + '"]'); if (!el) return; const q = el.getBoundingClientRect(); r = r ? { l: Math.min(r.l, q.left), t: Math.min(r.t, q.top), rr: Math.max(r.rr, q.right) } : { l: q.left, t: q.top, rr: q.right }; });
+  if (!r) { if (b) b.remove(); return; }
+  const objs = ks.map(objDe).filter(Boolean), g = objs[0] && objs[0].grupo, todos = g && objs.every(o => o.grupo === g);
+  const h = (todos ? '<button type="button" data-desagrupar title="Ctrl+Shift+G">Desagrupar</button>' : '<button type="button" data-agrupar title="Ctrl+G">Agrupar</button>') +
+    '<button type="button" data-multi-duplicar title="Ctrl+D">Duplicar</button><button type="button" class="peligro" data-multi-borrar title="Supr">Borrar</button>';
+  if (!b) { b = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'selbar' })); b.addEventListener('mousedown', e => e.stopPropagation()); b.addEventListener('pointerdown', e => e.stopPropagation()); }
+  if (b.dataset.h !== h) { b.innerHTML = h; b.dataset.h = h; }
+  const l = $('#lienzo').getBoundingClientRect();
+  b.style.left = Math.max(l.left + 8, Math.min((r.l + r.rr) / 2 - b.offsetWidth / 2, l.right - b.offsetWidth - 8)) + 'px';
+  b.style.top = Math.max(l.top + 8, r.t - b.offsetHeight - 10) + 'px';
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('#selbar button'); if (!b) return;
+  e.stopPropagation();
+  if (b.matches('[data-agrupar]')) { agrupar(); return pintarSelbar(); }
+  if (b.matches('[data-desagrupar]')) { desagrupar(); $('#selbar') && ($('#selbar').dataset.h = ''); return pintarSelbar(); }
+  if (b.matches('[data-multi-duplicar]')) return duplicarMulti();
+  if (b.matches('[data-multi-borrar]')) { if (!b.classList.contains('armado')) { b.classList.add('armado'); b.textContent = 'Tocá de nuevo'; setTimeout(() => { if (b.isConnected) { b.classList.remove('armado'); b.textContent = 'Borrar'; } }, 4000); return; } return borrarMulti(); }
+}, true);
+document.addEventListener('scroll', () => { if ($('#selbar')) pintarSelbar(); }, true);
 function renderMultiEditor() {
   const objs = S.multi.map(objDe).filter(Boolean), g = objs[0] && objs[0].grupo, todos = g && objs.every(o => o.grupo === g);
   const nom = k => { const o = objDe(k); return k[0] === 'c' ? (o.titulo || relleno(o)) : ((ANOT[o.tipo] || {}).t || 'Anotación') + (o.texto || o.titulo ? ' «' + (o.texto || o.titulo).slice(0, 30) + '»' : ''); };
@@ -1469,7 +1502,7 @@ function renderMultiEditor() {
     '<div class="ayuda">Arrastrá cualquiera y se mueven todas. Shift+clic suma o saca una. ' + (todos ? 'Un clic en cualquiera del grupo lo elige entero; doble clic edita una sola.' : 'Agrupadas, un clic en cualquiera elige todas.') + '</div>' +
     '<div class="multi-lista">' + S.multi.map(k => '· ' + esc(nom(k))).join('<br>') + '</div></div>';
 }
-function agrupar() { if (S.multi.length < 2 || aprobado(S.f)) return; const g = nuevoId(); S.multi.forEach(k => { objDe(k).grupo = g; }); cambio(false); renderEditor(); }
+function agrupar() { if (S.multi.length < 2 || aprobado(S.f)) return; const g = nuevoId(); S.multi.forEach(k => { objDe(k).grupo = g; }); cambio(false); renderEditor(); pintarSelbar(); }
 function desagrupar() { if (aprobado(S.f)) return; const ks = S.multi.length > 1 ? S.multi : elegidas(); ks.forEach(k => { const o = objDe(k); if (o) delete o.grupo; }); cambio(false); renderEditor(); }
 function borrarMulti() {
   const f = S.f, cs = new Set(S.multi.filter(k => k[0] === 'c').map(k => k.slice(2))), as = new Set(S.multi.filter(k => k[0] === 'a').map(k => k.slice(2)));
@@ -1692,7 +1725,7 @@ function seleccionar(id, solo) {
   // (5/12, bug 8) Con el zoom automático, abrir el panel achicaba todo el diagrama y saltaba; con zoom a mano, la caja
   // quedaba detrás del panel. Ahora elegir una caja deja el zoom como está y corre la vista para que se vea.
   if (id && S.zoomAuto && S.zoomAplicado) S.zoomAuto = false;
-  if (id && document.body.classList.contains('der-cerrada')) plegar('der', false);
+  // (5/12, Tadeo 20:18: «para tocar formas tipo flechas y para agrupar y demás, no hace falta la sección de detalle») Elegir NO abre el panel.
   if (id && id !== '__datos') requestAnimationFrame(() => llevarAVista(id));
   document.body.classList.toggle('editando', !!id);
   renderEditor();
@@ -2022,6 +2055,7 @@ $('#cuerpo').addEventListener('click',e=>{
 },true);
 function trasAgregar(p) {
   cambio(); renderCab(); renderCuerpo(); seleccionar(p.id);
+  if (document.body.classList.contains('der-cerrada')) plegar('der', false);   // una caja nueva se nombra: el panel sí se abre
   setTimeout(() => { const t = $('#e_titulo'); if (t) { t.focus({preventScroll:true}); t.select(); } }, 30);
   setTimeout(() => llevarAVista(p.id), 90);   // (5/12, bug 3) si nació fuera de lo que se ve, la vista va a ella
 }
@@ -2100,6 +2134,7 @@ function agregarPaso(desdeId, rama) {
     f.pasos.splice(i + 1, 0, p);
   }
   cambio(); renderCab(); renderCuerpo(); seleccionar(p.id);
+  if (document.body.classList.contains('der-cerrada')) plegar('der', false);   // una caja nueva se nombra: el panel sí se abre
   setTimeout(() => { const t = $('#e_titulo'); if (t) { t.focus({preventScroll:true}); t.select(); } }, 30);
 }
 
@@ -2253,6 +2288,7 @@ function anotDibujarFlechas(R, RA, W, H) {
   });
   svg.innerHTML = d;
   pl.insertAdjacentHTML('beforeend', extra.join(''));
+  pintarSelbar();
 }
 /* ── (5/12) La flecha del proceso elegida: panel, puntas para reconectar, Supr ── */
 function flSelDe() {
@@ -2264,7 +2300,7 @@ function seleccionarFlecha(clave) {
   if (S.anot) { S.anot = null; document.querySelectorAll('#plano div[data-anot].sel').forEach(x => x.classList.remove('sel')); }
   S.sel = null; S.flSel = clave; S.multi = []; document.body.classList.remove('multi');
   document.querySelectorAll('#plano [data-caja].sel,[data-tarj].sel').forEach(x => x.classList.remove('sel'));
-  if (document.body.classList.contains('der-cerrada')) plegar('der', false);
+  // (5/12, Tadeo 20:18: «para tocar formas tipo flechas y para agrupar y demás, no hace falta la sección de detalle») Elegir NO abre el panel.
   document.body.classList.add('editando');
   dibujarFlechas(); renderEditor();
 }
@@ -2432,7 +2468,7 @@ function anotSeleccionar(id, solo) {
   if ((S.multi || []).length) { S.multi = []; document.body.classList.remove('multi'); }
   S.sel = null; S.anot = id; S.flSel = null;
   document.querySelectorAll('#plano [data-caja].sel,[data-tarj].sel').forEach(x => x.classList.remove('sel'));
-  if (id && document.body.classList.contains('der-cerrada')) plegar('der', false);
+  // (5/12, Tadeo 20:18: «para tocar formas tipo flechas y para agrupar y demás, no hace falta la sección de detalle») Elegir NO abre el panel.
   document.body.classList.toggle('editando', !!id);
   document.querySelectorAll('#plano div[data-anot]').forEach(x => x.classList.toggle('sel', x.dataset.anot === id));
   dibujarFlechas(); renderEditor();

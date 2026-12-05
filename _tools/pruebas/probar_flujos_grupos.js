@@ -67,7 +67,7 @@ const pos = (fr, id) => fr.evaluate(i => { const o = S.f.pasos.find(p => p.id ==
   // 3. Shift+clic en una anotación la suma, y Agrupar
   await fr.locator('#plano div[data-anot="t1"]').click({ modifiers: ['Shift'] }); await T(300);
   assert.deepEqual(await multi(), ['a:t1', 'c:v1', 'c:v3']);
-  await fr.locator('[data-agrupar]').click(); await T(300);
+  await fr.locator('#editorIn [data-agrupar]').click(); await T(300);
   const g = (await pos(fr, 'v1')).g; assert(g && (await pos(fr, 'v3')).g === g && (await pos(fr, 't1')).g === g, 'no quedaron agrupadas');
   assert(/Grupo/.test(await fr.locator('.ed-cab b').textContent()));
   pasa('Agrupar junta cajas y anotaciones en un grupo');
@@ -115,10 +115,30 @@ const pos = (fr, id) => fr.evaluate(i => { const o = S.f.pasos.find(p => p.id ==
   assert.equal(await fr.evaluate(() => [document.querySelector('#lienzo').scrollLeft, document.querySelector('#cuerpo').scrollTop].join()), sc0, 'arrastrar el vacío movió la pantalla');
   pasa('arrastrar el vacío (sin Shift) elige con el rectángulo y no mueve la pantalla');
   // 10. Borrar varias (dos toques) y se limpian sus flechas
-  await fr.locator('[data-multi-borrar]').click(); await T(100); await fr.locator('[data-multi-borrar]').click(); await T(400);
+  await fr.locator('#editorIn [data-multi-borrar]').click(); await T(100); await fr.locator('#editorIn [data-multi-borrar]').click(); await T(400);
   const q = await fr.evaluate(() => ({ ids: S.f.pasos.map(p => p.id), flechas: S.f.pasos.flatMap(p => p.siguientes.map(s => s.a)) }));
   assert(!q.ids.includes('p1') && !q.ids.includes('p2') && !q.flechas.includes('p2') && !q.flechas.includes('p1'), JSON.stringify(q));
   pasa('borrar varias (dos toques) se lleva también sus flechas');
+  // 12. (Tadeo 20:18) Con el panel cerrado, elegir NO lo abre; con varias, la barrita flotante agrupa sin el panel.
+  v = await vacio(); await page.mouse.click(fo.x + v.x, fo.y + v.y); await T(200);
+  await fr.evaluate(() => plegar('der', true)); await T(300);
+  const cerrado = () => fr.evaluate(() => document.body.classList.contains('der-cerrada'));
+  await fr.locator('[data-caja="p3"]').click(); await T(300);
+  assert.equal(await fr.evaluate(() => S.sel), 'p3'); assert(await cerrado(), 'elegir una caja abrió el panel');
+  await fr.locator('[data-caja="p4"]').click({ modifiers: ['Shift'] }); await T(300);
+  assert(await cerrado(), 'elegir varias abrió el panel');
+  assert(await fr.locator('#selbar').isVisible(), 'no apareció la barrita');
+  const sb = await fr.locator('#selbar').boundingBox(), b3 = await fr.locator('[data-caja="p3"]').boundingBox();
+  assert(sb.y + sb.height <= b3.y + 2, 'la barrita no está arriba de la selección');
+  await fr.locator('#selbar [data-agrupar]').click(); await T(300);
+  const gg = await fr.evaluate(() => [S.f.pasos.find(p => p.id === 'p3').grupo, S.f.pasos.find(p => p.id === 'p4').grupo]);
+  assert(gg[0] && gg[0] === gg[1], 'la barrita no agrupó'); assert(await fr.locator('#selbar [data-desagrupar]').isVisible());
+  assert(await cerrado(), 'agrupar abrió el panel');
+  pasa('con el panel cerrado, elegir no lo abre y la barrita flotante agrupa');
+  await fr.locator('[data-caja="p3"]').dblclick(); await T(400);
+  assert(!(await cerrado()), 'el doble clic no abrió el panel'); assert.equal(await fr.evaluate(() => document.activeElement.id), 'e_titulo');
+  pasa('el doble clic sí abre el panel, con el cursor en el nombre');
+  await page.keyboard.press('Escape'); await T(200);
   // 11. Todo llega al guardado (el grupo incluido)
   await T(1500);
   const gd = await page.evaluate(() => window.__guardados.at(-1));
