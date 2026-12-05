@@ -4,7 +4,9 @@
  * ruta.html suelto a 390, sin red (todo fetch cortado). Se le da a la pantalla un recorrido armado (`_mv.d`) y se cambia
  * el «hoy» con `_mvHoyIso` para probar un sábado. (3/12/2026, Tadeo) Ya no es solo del viernes: se ve todos los días y
  * solo se va el día del recorrido, cuando está terminado. Probado al revés: con `_mvTabVer` devolviendo siempre true, los casos
- * «se va» dan MAL. */
+ * «se va» dan MAL.
+ * (5/12/2026, Tadeo 13:44) Solo cuando hay recorrido hoy: un sábado o un jueves sin nada no se ve; una OC que llega hoy la
+ * hace aparecer; abrir Ruta guardada en RECORRIDO sin recorrido va a ARMADO. Probado al revés con `_mvHayHoy` → true. */
 'use strict';
 const { abrir, evaluar } = require('./cdp.js');
 const BASE = process.env.BASE || 'http://localhost:8155';
@@ -16,11 +18,11 @@ const INIT = `(function(){ window.fetch=function(){ return Promise.resolve({ok:t
   window.confirm=function(){return true;}; window.alert=function(){}; window.numAR=function(x){ return Number(String(x==null?'':x).split('.').join('').replace(',','.'))||0; };
   try{ localStorage.setItem('maleu_panel_session',JSON.stringify({usuario:'luqui',rol:'admin',nombre:'Lucas Moresco',ts:Date.now()})); localStorage.removeItem('mv_siempre'); localStorage.removeItem('mv_solo_prueba'); }catch(e){} })();`;
 /* Un viernes: una bolsa (dada o no) y una OC de proveedor (recibida o no). */
-const armar = (hoy, dada, rec) => `(function(){ var hoy=${JSON.stringify(hoy)};
+const armar = (hoy, dada, rec, llega) => `(function(){ var hoy=${JSON.stringify(hoy)};
   _mv.d={ok:true,dia:hoy,hoy:hoy,depositos:{ustariz:{nom:'Deposito Ustariz',de:'Tadeo Ustariz',usuario:'tadeo'}},capacidad:{},
     pedidos:[{k:'Red|990001',h:'Red',n:'990001',r:-990001,c:'PRUEBA Cliente',quien:'PRUEBA Rep A',red:true,dada:${dada},ent:false,lote:'',barrio:'',reparte:'',
       items:[{a:'TJyQ',nom:'Tarta Jamón y Queso',q:1,pieza:false,deps:{},provs:[{prov:'PRUEBA Proveedor',oc:'OC-PR1',q:1,cli:false}],falta:0}],pz:[]}],
-    provs:[{prov:'PRUEBA Proveedor',total:1000,lineas:[{a:'TJyQ',nom:'Tarta Jamón y Queso',q:1,rec:${rec},oc:'OC-PR1',para:[{k:'Red|990001',q:1}]}]}]};
+    provs:[{prov:'PRUEBA Proveedor',total:1000,lineas:[{a:'TJyQ',nom:'Tarta Jamón y Queso',q:1,rec:${rec},oc:'OC-PR1',llega:${JSON.stringify(llega || '')},para:[{k:'Red|990001',q:1}]}]}]};
   _mv.t=Date.now(); _mv.err=''; return 1; })()`;
 const VE = `(function(){ var t=document.querySelector('.tab[data-tab="viernes"]'); return !!t && getComputedStyle(t).display!=='none' && t.getBoundingClientRect().width>0; })()`;
 
@@ -34,7 +36,8 @@ const VE = `(function(){ var t=document.querySelector('.tab[data-tab="viernes"]'
     await cli.enviar('Page.navigate', { url: BASE + '/ruta.html?standalone=1' });
     if (!await esperar(cli, `typeof _mvTabPintar==='function'&&!!document.querySelector('.tab[data-tab="viernes"]')`)) throw new Error('ruta.html no arrancó');
     const VIE = '2026-11-27', SAB = '2026-11-28';
-    await evaluar(cli, `_mvHoyIso=function(){return ${JSON.stringify(VIE)};}; switchTab('nuevo'); 1`); await pausa(300);
+    /* El «hoy» es falso pero la hora de la copia (`_mv.t`) es la real: sin esto, toda copia es «de otro día». */
+    await evaluar(cli, `_mvDeOtroDia=function(){return false;}; _mvHoyIso=function(){return ${JSON.stringify(VIE)};}; switchTab('nuevo'); 1`); await pausa(300);
 
     await evaluar(cli, armar(VIE, false, false) + `; _mvTabPintar(); 1`);
     chk('viernes, bolsa sin dar y OC sin recibir: se ve', await evaluar(cli, VE));
@@ -55,9 +58,27 @@ const VE = `(function(){ var t=document.querySelector('.tab[data-tab="viernes"]'
     chk('al salir, se va de la barra', !(await evaluar(cli, VE)));
 
     await evaluar(cli, `_mvHoyIso=function(){return ${JSON.stringify(SAB)};}; ` + armar('2026-12-04', false, false) + `; _mvTabPintar(); 1`);
-    chk('sábado (el recorrido ya es del viernes siguiente): SE VE (3/12/2026: todos los días)', await evaluar(cli, VE));
+    chk('sábado, el recorrido es del viernes siguiente: NO se ve (5/12/2026)', !(await evaluar(cli, VE)));
+    await evaluar(cli, armar('2026-12-04', false, false, SAB) + `; _mvTabPintar(); 1`);
+    chk('sábado con una OC que llega hoy: aparece', await evaluar(cli, VE));
+    await evaluar(cli, armar('2026-12-04', false, true, SAB) + `; _mvTabPintar(); 1`);
+    chk('sábado con la OC de hoy ya recibida: se va', !(await evaluar(cli, VE)));
     await evaluar(cli, `_mvHoyIso=function(){return '2026-12-03';}; ` + armar('2026-12-04', false, false) + `; _mvTabPintar(); 1`);
-    chk('jueves (Lucas adelanta la búsqueda): se ve', await evaluar(cli, VE));
+    chk('jueves sin nada para hoy: NO se ve', !(await evaluar(cli, VE)));
+    await evaluar(cli, armar('2026-12-04', false, false) + `; _mv.d.adel={dia:'2026-12-04',hoy:'2026-12-03',por:'luqui',porNom:''}; _mvTabPintar(); 1`);
+    chk('jueves con el recorrido adelantado a hoy: se ve', await evaluar(cli, VE));
+    await evaluar(cli, `_mvHoyIso=function(){return '2026-12-04';}; _mv.d={ok:true,dia:'2026-12-04',hoy:'2026-12-04',depositos:{},capacidad:{},pedidos:[],provs:[]}; _mv.t=Date.now(); _mvTabPintar(); 1`);
+    chk('viernes sin ninguna OC ni bolsa: NO se ve', !(await evaluar(cli, VE)));
+    await evaluar(cli, `_mvHoyIso=function(){return ${JSON.stringify(SAB)};}; _mv.d=null; _mv.pidiendo=true; _mvTabPintar(); 1`);
+    chk('sábado sin el dato todavía: no se ve (aparece cuando llega)', !(await evaluar(cli, VE)));
+    await evaluar(cli, `_mv.pidiendo=false; 1`);
+    /* Abrir Ruta guardada en RECORRIDO un día sin recorrido: va a ARMADO, una vez. */
+    await evaluar(cli, `rutCurrentTab='viernes'; _mv.abrioVisto=false; _mv.entroAMano=false; ` + armar('2026-12-04', false, false) + `; _mvTabPintar(); 1`); await pausa(300);
+    chk('abre guardada en RECORRIDO sin recorrido hoy: pasa a ARMADO', await evaluar(cli, `rutCurrentTab==='armado'`));
+    chk('y RECORRIDO no queda en la barra', !(await evaluar(cli, VE)));
+    await evaluar(cli, `_mv.entroAMano=true; switchTab('viernes'); 1`); await pausa(300);
+    chk('si entrás a mano (Ir al Recorrido), no te saca', (await evaluar(cli, `rutCurrentTab==='viernes'`)) && (await evaluar(cli, VE)));
+    await evaluar(cli, `switchTab('armado'); 1`); await pausa(200);
     await evaluar(cli, `localStorage.setItem('mv_siempre','1'); _mvTabPintar(); 1`);
     chk('con mv_siempre (las pruebas) se ve siempre', await evaluar(cli, VE));
     await evaluar(cli, `localStorage.removeItem('mv_siempre'); _mvHoyIso=function(){return '2026-12-04';}; _mvTabPintar(); 1`);

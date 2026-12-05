@@ -1676,7 +1676,7 @@ details.np-mas[open]{padding-bottom:6px}
 
 <div class="tabs">
   <!-- (27/11/2026, 877) MI VIERNES: el recorrido de Lucas paso a paso (depósitos → proveedores → bolsas → lo de Tadeo).  (3/12/2026, Tadeo) Se llama RECORRIDO, no VIERNES: Lucas a veces lo adelanta (jueves). El id «viernes» queda: deuda de nombre. -->
-  <div class="tab" data-tab="viernes" onclick="switchTab('viernes')">RECORRIDO<span class="tab-count" id="tabViernesCount"></span></div>
+  <div class="tab" data-tab="viernes" onclick="_mv.entroAMano=true;switchTab('viernes')">RECORRIDO<span class="tab-count" id="tabViernesCount"></span></div>
   <div class="tab active" data-tab="armado" onclick="switchTab('armado')">ARMADO<span class="tab-count" id="tabArmadoCount"></span></div>
   <div class="tab" data-tab="ruta" onclick="switchTab('ruta')">RUTA<span class="tab-count" id="tabRutaCount"></span></div>
   <!-- (24/11/2026, Tadeo) COBRANZA salió de Ruta: es una tab propia del panel, al lado de Caja (solo admin). La pestaña
@@ -6873,7 +6873,7 @@ var _rutOcEnManoK={};
 /* (3/12/2026) La bolsa con OC sin recibir se da desde el RECORRIDO (ahí se retira del proveedor): este botón lleva a la
    parada de la bolsa de ese representante; si no la encuentra, deja el Recorrido abierto en la parada en curso. */
 function rutIrRecorrido(rep){
-  try{ switchTab('viernes'); window.scrollTo(0,0); }catch(e){ return; }
+  try{ _mv.entroAMano=true; switchTab('viernes'); window.scrollTo(0,0); }catch(e){ return; }
   var n=0, t=setInterval(function(){
     n++; try{
       if(typeof _mv==='undefined'||!_mv.d){ if(n>40) clearInterval(t); return; }
@@ -15076,21 +15076,44 @@ function _mvTerminado(d) {
       && ps.filter(function (p) { return p.tipo === 'bolsa'; }).every(function (p) { return p.dada; })
       /* (1047) las entregas hechas y ninguna bolsa esperando: el recorrido no se da por terminado en silencio */
       && ps.filter(function (p) { return p.tipo === 'entrega' || p.tipo === 'espera'; }).every(function (p) { return _mvPasoListo(p, _mvTics(d.dia)); })
-      && !_mvEspera(d).length
-      /* (3/12) y lo de «¿Qué te llevás a tu casa?» resuelto: si no, la pestaña se iba antes de la última parada. */
-      && ps.filter(function (p) { return p.tipo === 'casa'; }).every(function (p) { return _mvPasoListo(p, _mvTics(d.dia)); });
+      && !_mvEspera(d).length;
+  /* (5/12/2026) «¿Qué te llevás a tu casa?» ya no traba: desde el 4/12 es una sugerencia (_mvTraba) y la pantalla dice
+     «Recorrido de hoy terminado» con ella pendiente. Hasta hoy la pedía acá (3/12) y la sub-tab no se iba nunca si nadie
+     la tocaba. Si estás adentro igual no te saca, y la sugerencia sigue en la línea plegada. */
+}
+/* (5/12/2026, Tadeo 13:44) RECORRIDO SOLO CUANDO HAY RECORRIDO HOY. «Cuando no hay recorrido de búsqueda de proveedores,
+   yo lo ocultaría… entre Tatu, Lucas y yo estamos 100% enfocados en vender en zona Home». Hay recorrido hoy si queda para
+   hoy (o de antes) algo de retirar o armar: un proveedor, la carne, sacar de un depósito o una bolsa; o si hoy es el día
+   del recorrido (o se adelantó a hoy) y tiene alguna de esas paradas. Las entregas, las bolsas que esperan y lo de «Al
+   llegar a lo de Tadeo» solas no lo hacen aparecer: se hacen desde ARMADO y RUTA. Reemplaza el «todos los días» de v1449. */
+var MV_TIPOS_RECORRIDO = { dep: 1, prov: 1, carne: 1, bolsa: 1 };
+function _mvHayHoy(d) {
+  if (!d || !d.ok) return false;
+  var ps = _mvPasos(d), tics = _mvTics(d.dia), hoy = _mvHoyIso(), elDia = _mvEsElDia(d);
+  return ps.some(function (p) {
+    if (!MV_TIPOS_RECORRIDO[p.tipo]) return false;
+    /* El día del recorrido cuenta aunque esté hecho: que terminó lo decide _mvTerminado. */
+    if (elDia) return true;
+    return !!p.dia && p.dia <= hoy && _mvTraba(p, tics);
+  });
 }
 function _mvTabVer() {
   try { if (localStorage.getItem('mv_siempre') === '1' || localStorage.getItem('mv_solo_prueba') === '1' || window.__mvDia) return true; } catch (e) {}
-  /* (3/12/2026, Tadeo 8:24) Ya no solo el viernes: «no encasillarnos en el viernes, Lucas adelanta» (hoy jueves busca la carne). */
-  try { if (_mvDeOtroDia()) return true; return !_mvTerminado(_mv.d); } catch (e) { return true; }
+  /* Sin el dato de hoy todavía: el viernes se ve (no saber no es «no hay»); otro día, aparece cuando llegue. */
+  try { if (!_mv.d || _mvDeOtroDia()) return _mvHoyEsViernes(); return _mvHayHoy(_mv.d) && !_mvTerminado(_mv.d); } catch (e) { return true; }
 }
 function _mvTabPintar() {
   var t = document.querySelector('.tab[data-tab="viernes"]'); if (!t) return;
-  var ver = _mvTabVer();
+  var ver = _mvTabVer(), sabe = !!_mv.d && !_mvDeOtroDia();
+  /* (5/12) Ruta guardada en RECORRIDO y hoy no hay: al abrir va a ARMADO (una vez, ya con el dato). Si entrás a mano
+     (o con «Ir al Recorrido»), no te saca. */
+  if (sabe && !_mv.abrioVisto) {
+    _mv.abrioVisto = true;
+    if (!ver && rutCurrentTab === 'viernes' && !_mv.entroAMano) { try { switchTab('armado'); return; } catch (e) {} }
+  }
   t.style.display = (ver || rutCurrentTab === 'viernes') ? '' : 'none';
-  /* La primera vez (cualquier día): se pide el recorrido para saber si ya está terminado (la vista es liviana, 1 por minuto). */
-  if (ver && (!_mv.d || _mvDeOtroDia()) && !_mv.pidiendo && !_mv.err) { try { mvPedir(!!_mv.d); } catch (e) {} }
+  /* Se pide el recorrido cualquier día, con la sub-tab escondida también: es la que dice si hoy hay (liviana, 1 por minuto). */
+  if ((!_mv.d || _mvDeOtroDia()) && !_mv.pidiendo && !_mv.err) { try { mvPedir(!!_mv.d); } catch (e) {} }
 }
 function _mvContar() {
   try { _mvTabPintar(); } catch (eT) {}
@@ -19499,6 +19522,21 @@ function _mvVivoPrender(){
     return mvPedir(true);
   },{
     visible:function(){return rutCurrentTab==='viernes'&&_rutEstaMirando();},
+    editando:function(){return false;},
+    filtro:function(p){
+      if(!p||typeof p.prueba!=='boolean')return true;
+      var s=_mvSoyPrueba();
+      return s===null||p.prueba===s;
+    }
+  });
+  /* (5/12/2026) Con RECORRIDO escondido (hoy no hay) y Ruta a la vista: una OC, una compra de carne, un pedido o un
+     adelanto nuevos pueden hacer que hoy haya. Se relee y la sub-tab aparece en el momento. Sin la sub-tab escondida,
+     no hace nada (de eso se ocupa el de arriba). */
+  _enVivoRefrescar('recorrido-aparece',['erp:compras','erp:pedidos','erp:recorrido'],function(){
+    if(_mv.pidiendo)return new Promise(function(res){setTimeout(res,800);}).then(function(){return mvPedir(true);});
+    return mvPedir(true).then(function(){ try{ _mvTabPintar(); }catch(e){} });
+  },{
+    visible:function(){ var t=document.querySelector('.tab[data-tab="viernes"]'); return rutCurrentTab!=='viernes'&&!!t&&t.style.display==='none'&&_rutEstaMirando(); },
     editando:function(){return false;},
     filtro:function(p){
       if(!p||typeof p.prueba!=='boolean')return true;
