@@ -880,7 +880,10 @@ function _doGetDashboardVendedor(e) {
       } else fechaStr = String(fechaCell || '');
 
       // Stats semana/mes/total (solo pedidos no cancelados)
-      if (estado !== 'Cancelado') {
+      /* (5/12/2026, alerta #1031) La reserva del representante (1062, «Mercadería de Rama (a asignar)», $0) aparta
+         mercadería, no es una venta: no cuenta como pedido, igual que en Red e Inicio. Sigue en la lista. */
+      var _esReservaRep = /^mercader[ií]a de .+\(a asignar\)\s*$/i.test(cliente);
+      if (estado !== 'Cancelado' && !_esReservaRep) {
         totalFacturado += facturado; totalPedidos++; totalEnvio += envio; totalCom += comision;
         if (year === yearActual && semana === semanaActual) {
           semanaFacturado += facturado; semanaPedidos++; semanaEnvio += envio; semanaCom += comision;

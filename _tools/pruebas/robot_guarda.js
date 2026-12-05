@@ -59,7 +59,10 @@ window.__esPrueba=${ES_PRUEBA_FN};
       if(Array.isArray(x)){ x.forEach(function(y){ w(y,k); }); return; }
       if(typeof x==='object'){
         if(x.hoja!=null&&x.id!=null&&HOJAS.test(String(x.hoja))){ var kk='n:'+x.hoja+'|'+num(x.id); if(!S[kk])out.push(x.hoja+' #'+num(x.id)); }
-        Object.keys(x).forEach(function(c){ w(x[c],c); });
+        /* (5/12/2026, #1030) Un renglón de recepción de una OC de PRUEBA (proveedor y producto PRUEBA): sus «rows» son filas
+           de la OC, no de un pedido. Leídas como pedidos, el candado frenaba la recepción PRUEBA y la bolsa quedaba sin llegar. */
+        var ocPrueba=x.prov!=null&&PR.test(String(x.prov))&&PR.test(String(x.abbr||x.prod||''));
+        Object.keys(x).forEach(function(c){ if(ocPrueba&&/^rows?$/i.test(c))return; w(x[c],c); });
         return;
       }
       var v=String(x).trim();
@@ -84,6 +87,19 @@ window.__esPrueba=${ES_PRUEBA_FN};
         window.__bloqueos.push(it); try{ if(window.__posts)window.__posts.push(it); }catch(e){}
         return Promise.resolve(new Response(JSON.stringify({ok:false,error:'robot: escritura bloqueada, no es PRUEBA',bloqueado:bad}),{status:418,headers:{'Content-Type':'application/json'}}));
       }
+      /* (5/12/2026, #1030) EL ALTA DE UN PEDIDO PRUEBA ANOTA SU NÚMERO ANTES DE CONTESTAR. Un pedido recién creado no está en
+         D.pedidos, y el robot lo anotaba después (marcarPrueba): el cobro que sale solo al volver el alta («Ya me pagó» sin
+         señal) o el pago a cuenta de la propina llegaban antes y el candado los frenaba. Solo si el cliente es PRUEBA. */
+      var pa=b&&(b.p||b), altaPrueba=/alta/i.test(s)&&pa&&PR.test(String(pa.nombre||pa.cliente||''));
+      if(altaPrueba)return f.apply(this,arguments).then(function(r){
+        return r.clone().text().then(function(t){
+          var mm=/"n"\\s*:\\s*"?(\\d+)/.exec(t)||/"ref"\\s*:\\s*"?(\\d+)/.exec(t);
+          if(mm){ var h=HOJAS.test(String(pa.canal||''))?String(pa.canal):'Home', ks=['n:'+h+'|'+mm[1],'r:-'+mm[1]];
+            window.__pruebaRefs.push(ks[0],ks[1]);
+            try{ var g=JSON.parse(localStorage.getItem('robot_prueba_refs')||'[]'); localStorage.setItem('robot_prueba_refs',JSON.stringify(g.concat(ks).slice(-400))); }catch(e){} }
+          return r;
+        },function(){ return r; });
+      });
     }
     return f.apply(this,arguments);
   };

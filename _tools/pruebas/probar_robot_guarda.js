@@ -57,7 +57,8 @@ async function pagina(br, conGuarda, html) {
     const u = route.request().url();
     if (u.startsWith(ORIGEN)) return route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><body>' + (html || '') + '</body>' });
     red.push({ u, b: route.request().postData() || '' });
-    return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
+    /* El alta contesta con su número, como pedido_alta_directo. */
+    return route.fulfill({ status: 200, contentType: 'application/json', body: /alta/.test(u) ? '{"ok":true,"n":"8888"}' : '{"ok":true}' });
   });
   await ctx.addInitScript('window.D=' + JSON.stringify(D) + ';' + (conGuarda ? GUARDA_INIT : ''));
   const pg = await ctx.newPage();
@@ -116,6 +117,10 @@ const post = (pg, url, body) => pg.evaluate(async ([url, body]) => { const r = a
     ['una fila de planilla de PRUEBA (r 345)', SB + 'pedido_entregar_directo', { p: { row: 345 } }, true],
     ['una lectura (mi_viernes_pantalla)', SB + 'mi_viernes_pantalla', { p: { dia: '2026-12-04' } }, true],
     ['la limpieza del robot', SB + 'robot_limpiar', { p_corrida: 'x' }, true],
+    /* (5/12/2026, #1030) La recepción: las filas de una OC PRUEBA salen; las de una OC real, no. */
+    ['la recepción de la OC PRUEBA (filas de la OC, no de pedidos)', SB + 'recepcion_hoja_directo', { p: { recepcion: { deposito: 'prueba', groups: [{ prov: 'PRUEBA', prod: 'PRUEBA', abbr: 'PRUEBA', qtyRecibida: 1, rows: [1516], ocs: ['OC-9038'] }] } } }, true],
+    ['la recepción de una OC real con las mismas filas', SB + 'recepcion_hoja_directo', { p: { recepcion: { deposito: 'ustariz', groups: [{ prov: 'Proveedor Real', prod: 'Ravioles', abbr: 'RAV', qtyRecibida: 1, rows: [1516], ocs: ['OC-100'] }] } } }, false],
+    ['proveedor PRUEBA con un producto real', SB + 'recepcion_hoja_directo', { p: { recepcion: { groups: [{ prov: 'PRUEBA', prod: 'Ravioles', abbr: 'RAV', rows: [1516] }] } } }, false],
   ];
   for (const [que, url, body, sale] of CASOS) {
     const antes = red.length, st = await post(pg, url, body), llego = red.length > antes;
@@ -129,6 +134,18 @@ const post = (pg, url, body) => pg.evaluate(async ([url, body]) => { const r = a
   chk('un pedido PRUEBA nuevo: sin anotar no sale (418); anotado en robot_prueba_refs sale, aun después de recargar', sinAnotar === 418 && anotado === 200 && red.length === antes + 1, { sinAnotar, anotado });
   const bloq = await pg.evaluate(() => window.__bloqueos.length);
   chk('después de recargar, __bloqueos arranca de cero y el robot lo informa al final', bloq === 0, bloq);
+  /* (5/12/2026, #1030) El alta de un cliente real no anota nada: el cobro de su número no sale. El alta PRUEBA anota su
+     número ANTES de contestar: el cobro que sale apenas vuelve (sin esperar al robot) ya pasa. */
+  await post(pg, SB + 'pedido_alta_directo', { p: { canal: 'Home', nombre: 'Cliente Real' } });
+  const cobroReal = await post(pg, SB + 'pedido_cobrar_directo', { p: { hoja: 'Home', id: '8888', row: 0 } });
+  const cobroPrueba = await pg.evaluate(async (SB) => {
+    const r = await fetch(SB + 'pedido_alta_directo', { method: 'POST', body: JSON.stringify({ p: { canal: 'Home', nombre: 'PRUEBA Robot' } }) });
+    const j = await r.json();
+    const c = await fetch(SB + 'pedido_cobrar_directo', { method: 'POST', body: JSON.stringify({ p: { hoja: 'Home', id: String(j.n), row: 0 } }) });
+    return { n: j.n, st: c.status };
+  }, SB);
+  chk('alta de un cliente real: el cobro de su número no sale (418)', cobroReal === 418, cobroReal);
+  chk('alta PRUEBA: el cobro que sale apenas vuelve el alta pasa (200), sin que el robot lo anote', cobroPrueba.n === '8888' && cobroPrueba.st === 200, cobroPrueba);
   await ctx.close();
 
   /* El control: sin el candado, la escritura real SÍ habría salido. */
