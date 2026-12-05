@@ -210,10 +210,10 @@ const foto = async (pg, nombre, hoja) => { if (!OUT) return;
     /* Al llegar: primero, apartarla. */
     P = await pasos(pg);
     const lleg = P.filter((p) => ['aparte', 'contar', 'fin', 'casa'].includes(p.tipo)).map((p) => p.tipo);
-    chk('3: al llegar, la primera parada es apartar la bolsa (' + lleg.join(' → ') + ')', lleg.join(',') === 'aparte,contar,fin,casa', lleg);
+    chk('3: al llegar, la primera parada es apartar la bolsa (' + lleg.join(' → ') + ')', lleg.join(',') === 'aparte,contar,casa', lleg);   /* (1074) contá y recibí es UNA parada */
     await irA(pg, 'llegar:aparte:' + RUF); await T(300);
     const tA = await txt(pg);
-    chk('3: «Bolsa de Rufino · 6 productos» · no va a stock y no se cuenta · «1 de 4»', /Bolsa de Rufino · 6 productos/.test(tA) && /no va a stock y no se cuenta/.test(tA) && /Al llegar a lo de Tadeo · 1 de 4/.test(tA), tA.slice(0, 500));
+    chk('3: «Bolsa de Rufino · 6 productos» · no va a stock y no se cuenta · «1 de 3»', /Bolsa de Rufino · 6 productos/.test(tA) && /no va a stock y no se cuenta/.test(tA) && /Al llegar a lo de Tadeo · 1 de 3/.test(tA), tA.slice(0, 500));
     chk('3: la acción es «Dejé la bolsa aparte»', await pg.evaluate(() => document.querySelector('.mv-pie .mv-accion').textContent.trim() === 'Dejé la bolsa aparte'));
     await foto(pg, 'llegada_bolsa_aparte' + sfx);
     const ra = await tocar(pg, pg.locator('.mv-pie .mv-accion')); await T(800);
@@ -223,7 +223,8 @@ const foto = async (pg, nombre, hoja) => { if (!OUT) return;
     await foto(pg, 'llegada_bolsa_aparte_hecha' + sfx);
     await irA(pg, 'llegar:contar'); await T(500);
     const tC = await txt(pg);
-    chk('3: «Contá lo que hay» dice que la bolsa que espera no se cuenta', /La bolsa que espera no se cuenta\./.test(tC) && /La de Rufino está aparte/.test(tC), tC.slice(0, 400));
+    /* (1074) La parada abre «Contá y recibí»; la bolsa que espera la descuenta la base (`deposito_esperado_pantalla`, «espera»). */
+    chk('3: «Contá y recibí» es una parada con su botón', /Contá y recibí/.test(tC) && /Abrir «Contá y recibí»/.test(tC), tC.slice(0, 400));
     const pb = await pg.evaluate(() => _mvPasos(_mv.d).find((p) => p.tipo === 'contar').pendB);
     chk('3: lo de Ustariz de la bolsa se suma al conteo (el ERP la descuenta al darla): TV 3', pb.TV === 3, pb);
     chk('3: el recorrido no termina en silencio', !(await pg.evaluate(() => _mvTerminado(_mv.d))));

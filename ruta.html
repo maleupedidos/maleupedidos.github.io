@@ -14827,7 +14827,10 @@ function _mvPasos(d) {
   fin.provs.forEach(function (v) { v.filas.forEach(function (f) { c.retiro += f.llega; c.dejas += f.deja; }); });
   recorrido.forEach(function (p) { (p.items || []).forEach(function (it) { if (!it.pieza) c.bolsas += (Number(it.q) || 0) - (Number(it.falta) || 0); }); });
   fin.cuadre = c;
-  pasos.push(fin);
+  /* (5/12/2026, 1074) CONTÁ Y RECIBÍ: «Contá lo que hay» y «Recibí lo de stock» son UNA parada que abre la pantalla
+     compartida con Compras › Recibir (`cyrAbrir`, en el panel). El esperado lo calcula la base (`deposito_esperado_pantalla`),
+     el mismo para las dos: el 4/12 esta parada decía 19 y Recibir 20. La parada sabe qué proveedores faltan recibir. */
+  pasos.forEach(function (x) { if (x.tipo === 'contar') { x.provs = fin.provs; x.t = 'Contá y recibí'; x.s = 'Depósito Ustariz (principal) · lo que había y lo que entra'; } });
   /* 6c. ¿QUÉ TE LLEVÁS A TU CASA? Primero se llena el Depósito Ustariz hasta el ideal (UN total de Maleu, en la fila de
      Ustariz: Tadeo 3/12 14:04) y lo que pasa se lo lleva Lucas (N11). Solo congelados: la carne y los embutidos nunca van
      a Moresco (Tadeo 3/12 12:35). Las filas salen del stock de ese momento (`_mvCasaFilas`), no del recorrido. */
@@ -14970,7 +14973,7 @@ function _mvPasoListo(ps, tics) {
   /* (4/12/2026, Organizador) POR LOS HECHOS, no solo por el tilde: «Contá» está hecha si hoy ya se contó en el Depósito
      Ustariz todo lo que pide (desde acá o desde Productos › CONTEO); «¿Qué te llevás?», si ya se recibió todo lo del día y
      nada del Depósito Ustariz pasa del ideal (no hay nada que llevarse, o ya se lo llevó). */
-  if (ps.tipo === 'contar') return !!tics[ps.id + '||listo'] || !ps.filas.length || _mvContadoHoy(ps);
+  if (ps.tipo === 'contar') return !!tics[ps.id + '||listo'] || ((ps.provs || []).every(function (v) { return v.rec; }) && (!ps.filas.length || _mvContadoHoy(ps)));
   if (ps.tipo === 'casa') return !!tics[ps.id + '||listo'] || ((ps.provs || []).every(function (v) { return v.rec; }) && _mvCasaSinSobrante());
   if (ps.tipo === 'equipo') return ps.peds.every(function (p) { return p.ent; });
   if (ps.tipo === 'carne') return ps.cargada || !!tics[ps.id + '||listo'];
@@ -15245,11 +15248,12 @@ function _mvAccion(d, ps, P, tics, H, i) {
   /* (3/12) Las dos paradas que escriben: mientras viaja, «Guardando…» y apagado (un botón que guarda lo dice). */
   /* (4/12/2026) Hecha por los hechos (contado hoy desde otro lado, nada pasa del ideal) pero con un número tocado y sin
      guardar: el botón de guardar vuelve, para corregir. */
-  var Lx = (P.tipo === 'contar' || P.tipo === 'casa') ? _mvLl(d.dia) : null;
+  var Lx = P.tipo === 'casa' ? _mvLl(d.dia) : null;
   var cambio = !!Lx && (P.tipo === 'contar'
     ? Object.keys(Lx.cnt || {}).some(function (a) { return Lx.cnt[a] !== '' && (Lx.st['c|' + a] || '') !== 'ok'; })
     : Object.keys(Lx.casa || {}).some(function (a) { return Number(Lx.casa[a]) > 0 && (Lx.st['k|' + a] || '') !== 'ok'; }));
-  if ((P.tipo === 'contar' || P.tipo === 'casa') && (!listo || cambio)) {
+  if (P.tipo === 'contar' && !listo) return { txt: 'Abrir «Contá y recibí»', on: 'mvCyrAbrir()', cls: 'mv-sig mv-accion' };
+  if (P.tipo === 'casa' && (!listo || cambio)) {
     var L = _mvLl(d.dia);
     if (L.envia) return { txt: 'Guardando…', on: '', cls: 'mv-sig mv-accion', dis: true };
     if (P.tipo === 'contar') return { txt: 'Guardar el conteo', on: 'mvContarGuardar()', cls: 'mv-sig mv-accion', dis: !_mvCntFilas(d, P).some(function (f) { return f.v !== ''; }) };
@@ -15420,7 +15424,7 @@ function _mvPasoHTML(d, P, i, tics) {
     });
     return h + '</ul><button type="button" class="mv-btn mv-sec" onclick="switchTab(\'ruta\')">Entregarlos en RUTA</button>';
   }
-  if (P.tipo === 'contar') return h + _mvContarHTML(d, P);
+  if (P.tipo === 'contar') return h + _mvCyrHTML(d, P);
   if (P.tipo === 'casa') return h + _mvCasaHTML(d, P);
   /* 6b. Recibir. (3/12/2026) Se fue el párrafo «salió del auto»: con PEPS (1015) lo de la bolsa que había en stock sale
      del depósito y lo nuevo del proveedor entra entero a stock; lo que va por pasamanos no toca el stock (`_kardex_bolsa`,
@@ -15537,6 +15541,31 @@ function _mvCntEnAuto(b, e) {
   if (e > 0) p.push((p.length ? '' : _mvQ(e) + ' más ') + (p.length ? _mvQ(e) + ' ' : '') + (e === 1 ? 'va' : 'van') + ' en una entrega sin hacer');
   return p.length ? ' (' + p.join(' y ') + ')' : '';
 }
+/* (5/12/2026, 1074) La parada «Contá y recibí»: qué falta y el botón que abre la pantalla compartida. */
+function _mvCyrHTML(d, P) {
+  var provs = P.provs || [], sin = provs.filter(function (v) { return !v.rec; }), rec = provs.filter(function (v) { return v.rec; });
+  var h = '<div class="mv-sub">En una sola pantalla: primero lo que había en el Depósito Ustariz (si ya lo contaste hace poco, lo salteás) y después lo que entra de cada proveedor. Se guarda todo junto.</div>';
+  if (sin.length) h += '<div class="mv-sub">Por recibir: <b>' + sin.map(function (v) { return _mvE(v.prov); }).join(', ') + '</b></div>';
+  if (rec.length) h += '<div class="mv-sub">Ya recibido: ' + rec.map(function (v) { return _mvE(v.prov); }).join(', ') + '</div>';
+  if (P.filas.length && _mvContadoHoy(P)) h += '<div class="mv-sub">Hoy ya contaste lo que había.</div>';
+  return h + '<button type="button" class="mv-btn" onclick="mvCyrAbrir()">Abrir «Contá y recibí»</button>';
+}
+function mvCyrAbrir() {
+  var d = _mv.d; if (!d) return;
+  if (typeof cyrAbrir !== 'function') { showToast('Esta pantalla necesita el ERP completo'); return; }
+  var P = _mvPasos(d).filter(function (x) { return x.tipo === 'contar'; })[0];
+  cyrAbrir({ dep: 'ustariz', desde: 'recorrido', abbrs: ((P && P.filas) || []).map(function (f) { return f.a; }), provs: ((P && P.provs) || []).filter(function (v) { return !v.rec; }).map(function (v) { return v.prov; }),
+    listo: function () { if (P) _mvTicSet([P.id + '||listo'], true); mvPedir(true); } });
+}
+/* Lo que este teléfono acaba de dar o entregar y todavía viaja a la base: ya no está afuera (la pantalla no lo resta). */
+function cyrFueraSigue(z) {
+  try {
+    if ((z.por === 'bolsa' || z.por === 'espera') && z.r != null && typeof entregados === 'object' && entregados && entregados['Red|R' + z.r]) return false;
+    if (z.por === 'entrega' && z.h && z.r != null && typeof findByKey === 'function') { var e = findByKey(z.h + '|R' + z.r); if (e && isEntregado(e)) return false; }
+  } catch (x) {}
+  return true;
+}
+window.cyrFueraSigue = cyrFueraSigue;
 function _mvContarHTML(d, P) {
   _mvCatFresco(45000);
   var tics = _mvTics(d.dia), h = '';
@@ -15721,7 +15750,7 @@ function mvSiguiente() {
   var falta = (P.tipo === 'dep' || P.tipo === 'prov') ? P.filas.filter(function (f) { return !_mvHecha(P, f, tics); }).length : 0;
   if (falta && !confirm('Te ' + (falta === 1 ? 'falta 1 renglón' : 'faltan ' + falta + ' renglones') + ' sin tildar en esta parada.\n\n¿Seguís igual?')) return;
   /* (3/12) Las paradas de llegada que escriben: pasar sin guardar se pregunta (no se pierde: queda en el teléfono). */
-  if (P.tipo === 'contar' && !_mvPasoListo(P, tics) && !confirm('Todavía no guardaste el conteo.\n\n¿Seguís igual?')) return;
+  if (P.tipo === 'contar' && !_mvPasoListo(P, tics) && !confirm('Todavía no guardaste «Contá y recibí».\n\n¿Seguís igual?')) return;
   if (P.tipo === 'entrega' && !_mvPasoListo(P, tics) && !confirm('Todavía no le entregaste a ' + _mvPrimer(P.p.c) + '.\n\n¿Pasás al siguiente igual?')) return;
   if (P.tipo === 'aparte' && !_mvPasoListo(P, tics) && !confirm('Todavía no marcaste que dejaste aparte la bolsa de ' + _mvPrimer(P.rep) + '.\n\n¿Seguís igual?')) return;
   if (P.tipo === 'bolsa' && !P.dada && !P.esp && !confirm('Todavía no le diste la bolsa a ' + _mvPrimer(P.rep) + '.\n\n¿Pasás al siguiente igual?')) return;

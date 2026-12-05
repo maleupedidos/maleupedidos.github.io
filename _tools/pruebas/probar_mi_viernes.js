@@ -264,7 +264,7 @@ async function sesionRobot() {
           return { listo: _mvPasoListo(P, _mvTics(_mv.d.dia)), n: F.length, inputs: document.querySelectorAll('.mv-paso .mv-num input').length, acc: document.querySelector('.mv-pie .mv-accion').textContent,
             filas: F.map((f) => f.a + '=' + f.v).join(' '), txt: document.querySelector('.mv-paso').innerText.slice(0, 160).replace(/\s+/g, ' ') }; }, P.tipo);
         console.log('         ' + P.tipo + ': ' + L.filas);
-        if (P.tipo === 'contar') chk('paso ' + (i + 1) + ': «Contá lo que hay», un número por producto que tocó el recorrido (' + L.n + ') y «Guardar el conteo»', (L.n === 0 || L.inputs === L.n) && (L.n === 0 || L.acc === (L.listo ? 'Siguiente parada' : 'Guardar el conteo')), L);   /* (4/12) hecha por los hechos: ya se contó hoy */
+        if (P.tipo === 'contar') chk('paso ' + (i + 1) + ': «Contá y recibí» (1074): una parada que abre la pantalla compartida', L.acc === (L.listo ? 'Siguiente parada' : 'Abrir «Contá y recibí»'), L);   /* (4/12) hecha por los hechos: ya se contó hoy */
         else chk('paso ' + (i + 1) + ': «¿Qué te llevás a tu casa?», con lo que pasa del ideal ya puesto (' + L.n + ') y la acción del pie (' + L.acc + ')', L.inputs <= L.n && (L.listo ? L.acc === 'Siguiente parada' : /^(Me llevo \d+ unidad(es)?|No me llevo nada)$/.test(L.acc)), L);
         if (OUT) await pg.screenshot({ path: path.join(OUT, 'mi_viernes_' + MODO + '_' + ancho + '_' + P.tipo + '.png'), fullPage: true });
       }

@@ -286,34 +286,20 @@ async function textoPasos(pg) {
     }
     /* ── LL: «Al llegar a lo de Tadeo» en tres paradas (3/12/2026, arreglo 3º del flujo recorrido-pantalla) ── */
     if (!process.env.SIN_LL) {
+    /* (5/12/2026, 1074) «Contá lo que hay» y «Recibí lo de stock» son UNA parada, «Contá y recibí», que abre la pantalla
+       compartida con Compras › Recibir (la prueba de esa pantalla es probar_conta_y_recibi.js). Acá: el orden de las
+       paradas, el pie y lo que le pasa a la pantalla (los productos que tocó el recorrido y el proveedor por recibir). */
     const ids = await pg.evaluate(() => _mvPasos(_mv.d).map((p) => p.id));
     const iCnt = ids.indexOf('llegar:contar'), iFin = ids.indexOf('fin'), iCasa = ids.indexOf('llegar:casa');
-    chk('LL: tres paradas al final, en orden: contar → recibir → casa', iCnt >= 0 && iFin === iCnt + 1 && iCasa === iFin + 1 && iCasa === ids.length - 1, ids);
-    await pg.evaluate((i) => mvIr(i), iCnt);
-    await pg.waitForFunction(() => document.querySelectorAll('.mv-paso .mv-num input').length > 0, null, { timeout: 15000 }).catch(() => {});
-    const c0 = await pg.evaluate(() => ({ txt: document.querySelector('.mv-paso').innerText, filas: [].map.call(document.querySelectorAll('.mv-paso .mv-num input'), (x) => x.getAttribute('data-a') + '=' + x.value), acc: document.querySelector('.mv-pie .mv-accion').textContent }));
-    chk('LL contar: «Contá lo que hay», 1 de 3, antes de bajar lo del auto', /Al llegar a lo de Tadeo · 1 de 3/i.test(c0.txt) && /Contá lo que hay/.test(c0.txt) && /antes de bajar lo del auto/.test(c0.txt), c0.txt.slice(0, 300));
-    chk('LL contar: lo que tocó el recorrido (Pizza y Tarta Verdura del depósito, Tarta JyQ del proveedor), sin la carne (' + c0.filas.join(' ') + ')', c0.filas.length === 3 && c0.filas.indexOf('PMa=10') >= 0 && c0.filas.indexOf('TV=4') >= 0 && c0.filas.indexOf('TJyQ=3') >= 0, c0.filas);
-    chk('LL contar: el ERP espera sin lo de la bolsa sin dar, y lo dice', /El ERP dice 10 \(2 más ya van en una bolsa\)/.test(c0.txt) && /todavía no diste ya salió del depósito/.test(c0.txt), c0.txt);
-    chk('LL contar: la acción del pie es «Guardar el conteo»', c0.acc === 'Guardar el conteo', c0.acc);
-    /* Escribiendo, un repintado de atrás no le saca el teclado. */
-    await pg.locator('.mv-paso input[data-a="TV"]').fill('3');
-    const foco = await pg.evaluate(() => { const a = document.activeElement; mvRender(); return document.activeElement === a && a.getAttribute('data-a') === 'TV' && a.value === '3'; });
-    chk('LL contar: con un número a medio escribir, un repintado de atrás no le saca el campo', foco);
-    await pg.evaluate(() => document.activeElement.blur()); await T(500);
-    chk('LL contar: dice la diferencia («Contaste 1 de menos»)', /Contaste 1 de menos/.test(await pg.evaluate(() => document.querySelector('.mv-paso').innerText)));
-    estado.contar = []; estado.acomodar = 1;
-    await pg.locator('.mv-pie .mv-accion').click(); await T(300);
-    chk('LL contar: mientras viaja, «Guardando…» y apagado', await pg.evaluate(() => { const b = document.querySelector('.mv-pie .mv-accion'); return b.textContent === 'Guardando…' && b.disabled; }));
-    await pg.waitForFunction(() => /Conteo guardado/.test(document.querySelector('.mv-paso').innerText), null, { timeout: 20000 }).catch(() => {});
-    const cP = {}; estado.contar.forEach((p) => { (cP[p.abbr] = cP[p.abbr] || []).push(p); });
-    chk('LL contar: manda el conteo de Ustariz con lo de la bolsa sin dar sumado (PMa 12, TV 4, TJyQ 3)', ['PMa', 'TV', 'TJyQ'].every((a) => cP[a]) && cP.PMa.slice(-1)[0].cantidad === 12 && cP.TV.slice(-1)[0].cantidad === 4 && cP.TJyQ.slice(-1)[0].cantidad === 3 && estado.contar.every((p) => p.deposito === 'ustariz' && /\S/.test(p.clientOpId || '')), estado.contar);
-    chk('LL contar: «se está acomodando» se reintenta solo, con el mismo clientOpId', cP.PMa && cP.PMa.length === 2 && cP.PMa[0].clientOpId === cP.PMa[1].clientOpId, cP.PMa);
-    chk('LL contar: guardado, la parada queda lista', await pg.evaluate((i) => _mvPasoListo(_mvPasos(_mv.d)[i], _mvTics(_mv.d.dia)), iCnt));
-    /* Recibir: sin el párrafo «salió del auto». */
-    await pg.evaluate((i) => mvIr(i), iFin); await T(200);
-    const r0 = await pg.evaluate(() => document.querySelector('.mv-paso').innerText);
-    chk('LL recibir: 2 de 3, «Recibir de PRUEBA Proveedor» y sin el párrafo «salió del auto»', /Al llegar a lo de Tadeo · 2 de 3/i.test(r0) && /Recibir de PRUEBA Proveedor/.test(r0) && !/salió del auto/.test(r0), r0);
+    chk('LL: dos paradas al final, en orden: contá y recibí → casa', iCnt >= 0 && iFin < 0 && iCasa === iCnt + 1 && iCasa === ids.length - 1, ids);
+    await pg.evaluate((i) => mvIr(i), iCnt); await T(300);
+    const c0 = await pg.evaluate(() => ({ txt: document.querySelector('.mv-paso').innerText, acc: document.querySelector('.mv-pie .mv-accion').textContent }));
+    chk('LL contá y recibí: «Contá y recibí», 1 de 2, con lo que falta recibir', /Al llegar a lo de Tadeo · 1 de 2/i.test(c0.txt) && /Contá y recibí/.test(c0.txt) && /Por recibir: PRUEBA Proveedor/.test(c0.txt), c0.txt.slice(0, 400));
+    chk('LL contá y recibí: la acción del pie es «Abrir «Contá y recibí»»', c0.acc === 'Abrir «Contá y recibí»', c0.acc);
+    const ab = await pg.evaluate(() => { var v = window.cyrAbrir, got = null; window.cyrAbrir = function (o) { got = o; }; try { mvCyrAbrir(); } finally { window.cyrAbrir = v; }
+      return got && { dep: got.dep, desde: got.desde, abbrs: got.abbrs, provs: got.provs, listo: typeof got.listo }; });
+    chk('LL contá y recibí: abre la pantalla con Ustariz, lo que tocó el recorrido (PMa, TV, TJyQ; sin la carne) y PRUEBA Proveedor',
+      ab && ab.dep === 'ustariz' && ['PMa', 'TV', 'TJyQ'].every((a) => ab.abbrs.indexOf(a) >= 0) && ab.abbrs.indexOf('CLo') < 0 && ab.provs.join() === 'PRUEBA Proveedor' && ab.listo === 'function', ab);
     /* ¿Qué te llevás a tu casa? */
     await pg.evaluate((i) => mvIr(i), iCasa);
     await pg.waitForFunction(() => document.querySelectorAll('.mv-paso .mv-num input').length > 0, null, { timeout: 15000 }).catch(() => {});
