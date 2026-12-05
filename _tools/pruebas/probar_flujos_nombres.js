@@ -11,6 +11,7 @@ const NOMBRES = [
   { grupo: 'Proveedores', tipo: 'proveedor', id: 'b9f4fca0-0000-0000-0000-000000000001', nombre: 'Le Unike', detalle: 'proveedor', buscar: 'le unike le unike' },
   { grupo: 'Proveedores', tipo: 'proveedor', id: 'a4497c92-0000-0000-0000-000000000002', nombre: 'Carmin y Fuegos', detalle: 'proveedor', buscar: 'carmin y fuegos frigorifico first' },
   { grupo: 'Proveedores', tipo: 'proveedor', id: 'fe11620f-0000-0000-0000-000000000003', nombre: 'Bocado', detalle: 'detectado', buscar: 'bocado' },
+  { grupo: 'Proveedores', tipo: 'proveedor', id: 'c494f0c9-0000-0000-0000-000000000004', nombre: 'Mamma Nicoletta', detalle: 'detectado', buscar: 'mamma nicoletta' },
   { grupo: 'Equipo', tipo: 'equipo', id: 'Santos Bullrich', nombre: 'Santos Bullrich', detalle: 'Tatu', buscar: 'santos bullrich tatu' },
   { grupo: 'Equipo', tipo: 'equipo', id: 'Lucas Moresco', nombre: 'Lucas Moresco', detalle: '', buscar: 'lucas moresco' },
   { grupo: 'Representantes', tipo: 'representante', id: 'Lourdes Thomas', nombre: 'Lourdes Thomas', detalle: 'Lou', buscar: 'lourdes thomas lou' },
@@ -58,7 +59,7 @@ const lista = fr => fr.evaluate(() => { const b = document.querySelector('#suger
   assert(l.abierta, 'la lista no se abrió al enfocar'); assert.deepEqual(l.grupos, ['Proveedores', 'Equipo', 'Representantes']); assert.equal(l.items.length, NOMBRES.length);
   console.log('PASS al enfocar: 3 grupos, ' + l.items.length + ' nombres');
   await t.fill(''); await t.pressSequentially('Le', { delay: 40 }); await page.waitForTimeout(200);
-  l = await lista(fr); assert.deepEqual(l.items, ['Le Unike'], 'con «Le» tendría que quedar solo Le Unike: ' + l.items);
+  l = await lista(fr); assert.deepEqual(l.items, ['Le Unike'], 'con «Le» tendría que quedar solo Le Unike (no Mamma Nicoletta, que lo tiene en el medio): ' + l.items);
   if (process.env.FOTO) await page.screenshot({ path: process.env.FOTO });
   await fr.locator('#sugerencias .sg-it', { hasText: 'Le Unike' }).click(); await page.waitForTimeout(1500);
   let c = await caja(fr, 'per');
