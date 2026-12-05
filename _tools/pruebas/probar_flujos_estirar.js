@@ -96,8 +96,13 @@ const caja = (fr, id) => fr.evaluate(i => { const p = S.f.pasos.find(q => q.id =
   const vacio = () => fr.evaluate(() => { const l = document.querySelector('#lienzo').getBoundingClientRect(); for (let y = l.top + 40; y < l.bottom - 120; y += 25) for (let x = l.left + 40; x < l.right - 40; x += 25) { const e = document.elementFromPoint(x, y); if (e && ['lienzo', 'escenario', 'plano', 'flechas', 'aflechas'].includes(e.id)) return { x, y }; } return null; });
   const vac = await vacio(); assert(vac, 'no encontré un lugar vacío');
   await fr.locator('[data-caja="p1"]').click(); await T(250); await fr.evaluate(() => document.activeElement.blur());
-  await page.mouse.move(fo.x + vac.x, fo.y + vac.y); await page.mouse.down(); await page.mouse.move(fo.x + vac.x + 120, fo.y + vac.y + 60, { steps: 8 }); await page.mouse.up(); await T(250);
-  assert.equal(await fr.evaluate(() => S.sel), 'p1', 'arrastrar el fondo soltó la caja');
+  // (Tadeo 19:55) La pantalla se mueve SOLO con Espacio + arrastrar, y eso no suelta lo elegido.
+  const sc0 = await fr.evaluate(() => [document.querySelector('#lienzo').scrollLeft, document.querySelector('#cuerpo').scrollTop].join());
+  await page.keyboard.down('Space');
+  await page.mouse.move(fo.x + vac.x, fo.y + vac.y); await page.mouse.down(); await page.mouse.move(fo.x + vac.x + 120, fo.y + vac.y + 60, { steps: 8 }); await page.mouse.up();
+  await page.keyboard.up('Space'); await T(250);
+  assert.equal(await fr.evaluate(() => S.sel), 'p1', 'Espacio + arrastrar soltó la caja');
+  assert.notEqual(await fr.evaluate(() => [document.querySelector('#lienzo').scrollLeft, document.querySelector('#cuerpo').scrollTop].join()), sc0, 'Espacio + arrastrar no movió la pantalla');
   const v2 = await vacio(), cx = fo.x + v2.x, cy = fo.y + v2.y;
   await page.mouse.click(cx, cy); await T(250);
   assert.equal(await fr.evaluate(() => S.sel), null, 'el clic en el vacío no soltó la caja');
@@ -106,7 +111,7 @@ const caja = (fr, id) => fr.evaluate(i => { const p = S.f.pasos.find(q => q.id =
   assert.equal(await fr.evaluate(() => S.anot), null, 'no soltó la anotación');
   await fr.evaluate(() => seleccionarFlecha('p2:0')); await T(200); await page.mouse.click(cx, cy); await T(250);
   assert.equal(await fr.evaluate(() => S.flSel), null, 'no soltó la flecha'); assert.equal(await fr.locator('g.sel[data-flecha]').count(), 0);
-  pasa('un clic en el vacío suelta caja, anotación o flecha; arrastrar el fondo no suelta nada');
+  pasa('un clic en el vacío suelta caja, anotación o flecha; Espacio + arrastrar mueve la pantalla sin soltar');
   assert.equal(errs.length, 0, errs.join('\n'));
   if (process.env.FOTO) await page.screenshot({ path: process.env.FOTO });
   await ctx.close();

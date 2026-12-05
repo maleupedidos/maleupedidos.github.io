@@ -106,6 +106,14 @@ const pos = (fr, id) => fr.evaluate(i => { const o = S.f.pasos.find(p => p.id ==
   await page.keyboard.up('Shift'); await T(300);
   const mr = await multi(); assert(mr.includes('c:p1') && mr.includes('c:p2') && !mr.includes('c:p4'), JSON.stringify(mr));
   pasa('Shift+arrastrar en el vacío elige con un rectángulo');
+  // 9b. (Tadeo 19:55) Arrastrar el vacío SIN Shift también elige con el rectángulo, y NO mueve la pantalla.
+  v = await vacio(); await page.mouse.click(fo.x + v.x, fo.y + v.y); await T(200);
+  const sc0 = await fr.evaluate(() => [document.querySelector('#lienzo').scrollLeft, document.querySelector('#cuerpo').scrollTop].join());
+  const q1 = await fr.locator('[data-caja="p1"]').boundingBox(), q2 = await fr.locator('[data-caja="p2"]').boundingBox();
+  await page.mouse.move(q1.x - 30, q1.y - 25); await page.mouse.down(); await page.mouse.move(q2.x + q2.width + 20, q2.y + q2.height + 10, { steps: 10 }); await page.mouse.up(); await T(300);
+  const mr2 = await multi(); assert(mr2.includes('c:p1') && mr2.includes('c:p2') && !mr2.includes('c:p4'), JSON.stringify(mr2));
+  assert.equal(await fr.evaluate(() => [document.querySelector('#lienzo').scrollLeft, document.querySelector('#cuerpo').scrollTop].join()), sc0, 'arrastrar el vacío movió la pantalla');
+  pasa('arrastrar el vacío (sin Shift) elige con el rectángulo y no mueve la pantalla');
   // 10. Borrar varias (dos toques) y se limpian sus flechas
   await fr.locator('[data-multi-borrar]').click(); await T(100); await fr.locator('[data-multi-borrar]').click(); await T(400);
   const q = await fr.evaluate(() => ({ ids: S.f.pasos.map(p => p.id), flechas: S.f.pasos.flatMap(p => p.siguientes.map(s => s.a)) }));
