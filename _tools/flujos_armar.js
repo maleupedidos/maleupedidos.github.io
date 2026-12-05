@@ -60,6 +60,8 @@ function _rpc(fn, p) {
 }
 let _filaPut = Promise.resolve();
 async function api(metodo, url, cuerpo) {
+  /* (5/12, 1076) Los nombres del ERP para nombrar una caja: proveedores, equipo y representantes. */
+  if (metodo === 'GET' && url === '/api/nombres') { const l = await _rpc('flujos_nombres_pantalla', {}); return Array.isArray(l) ? l : []; }
   const m = String(url).match(/^\\/api\\/flujos(?:\\/([^/?#]+))?$/);
   if (!m) throw new Error('ruta desconocida: ' + url);
   const id = m[1] ? decodeURIComponent(m[1]) : null;
