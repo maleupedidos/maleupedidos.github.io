@@ -130,6 +130,10 @@ body.aprobado #editorIn .estados button,body.aprobado #editorIn .formas button,b
 .caja:hover .caja-mas,.caja.sel .caja-mas,.caja:focus-within .caja-mas{opacity:1}
 .caja-mas.lado{right:-34px;top:calc(50% - 13px)}
 .caja-mas.abajo{bottom:-34px;left:calc(50% - 13px)}
+/* (5/12) Varias elegidas y grupos: sin agarraderas ni «+» (se estira de a una), y el rectángulo de Shift+arrastrar. */
+body.multi .c-tir,body.multi .caja-mas{display:none!important}
+#banda{position:fixed;border:1.5px dashed var(--o);background:rgba(240,125,71,.08);z-index:50;pointer-events:none}
+.multi-lista{font-size:13px;color:var(--ink3);line-height:1.5}
 /* (5/12) Estirar: ocho agarraderas en los bordes y las esquinas de la caja (o la anotación «caja») elegida. Andan con
    mouse y con el dedo (pointer events; en pantallas táctiles son más grandes). */
 .c-tir{position:absolute;width:12px;height:12px;background:#fff;border:2px solid var(--o);border-radius:3px;box-sizing:border-box;z-index:6;display:none;touch-action:none}
@@ -1025,7 +1029,7 @@ function cajaAtajos(p) {
 }
 function cajaHTML(p, num) {
   const k = formaDe(p), lugar = '" data-caja="' + p.id + '" data-forma="' + k + '"' + (p.h ? ' data-h="' + p.h + '"' : '') + ' style="left:' + (p.pos.x + S.off.x) + 'px;top:' + (p.pos.y + S.off.y) + 'px' + (p.w ? ';width:' + p.w + 'px' : '') + '">';
-  const sel = S.sel === p.id ? ' sel' : '';
+  const sel = S.sel === p.id || enMulti('c:' + p.id) ? ' sel' : '';
   if (k === 'paso') // el paso se dibuja igual que antes del 2/12
     return '<div class="caja ' + (esMapa() ? 'ok' : ESTADOS[p.estado] ? p.estado : 'amarillo') + sel + lugar +
       (esMapa() ? '<span class="cn">' + tituloCaja(p) + '</span>' : '<span class="cn">' + num + '</span> · ' + tituloCaja(p)) + (p.quien ? '<small>' + esc(p.quien) + '</small>' : '') + cajaAtajos(p) + '</div>';
@@ -1160,7 +1164,7 @@ document.addEventListener('dblclick', e => {
 document.addEventListener('dblclick', e => {
   if (!S.f || !e.target.closest || S.f.estado === 'aprobado' || (typeof SOLO !== 'undefined' && SOLO)) return;
   const c = e.target.closest('#plano [data-caja]'); if (!c || e.target.closest('.caja-mas')) return;
-  if (S.sel !== c.dataset.caja) seleccionar(c.dataset.caja);
+  if (S.sel !== c.dataset.caja) seleccionar(c.dataset.caja, true);
   setTimeout(() => { const t = $('#e_titulo'); if (t) { t.focus({ preventScroll: true }); t.select(); } }, 30);
 });
 function editarEtiqueta(clave, cx, cy) {
@@ -1221,7 +1225,7 @@ function aplicarZoom(sinAnclar) {
 let mov = null;
 function empezarMov(id, x, y, toque) {
   const p = S.f && S.f.pasos.find(q => q.id === id); if (!p || !p.pos) return;
-  mov = { id, el: $('#plano [data-caja="' + id + '"]'), x0: x, y0: y, px: p.pos.x, py: p.pos.y, activo: false, toque };
+  mov = { id, el: $('#plano [data-caja="' + id + '"]'), x0: x, y0: y, px: p.pos.x, py: p.pos.y, activo: false, toque, acompanan: S.mod ? null : fotoAcompanan('c:' + id) };
   if (toque) mov.timer = setTimeout(() => { if (mov && !mov.activo) { mov.activo = true; mov.el.classList.add('levantada'); if (navigator.vibrate) navigator.vibrate(15); } }, 350);
 }
 // Agarrar una flecha corre su codo: arriba/abajo si baja de una caja a otra, de costado si va de costado.
@@ -1320,7 +1324,8 @@ function moverMov(x, y) {
     const g = guia || $('#plano').appendChild(Object.assign(document.createElement('div'), { className: 'guia' }));
     g.style.top = (par + S.off.y) + 'px';
   } else if (guia) guia.remove();
-  guiarDistancias(p, par != null && Math.abs(par - yLibre) < 30);
+  if (mov.acompanan) moverAcompanan(mov.acompanan, p.pos.x - mov.px, p.pos.y - mov.py);
+  else guiarDistancias(p, par != null && Math.abs(par - yLibre) < 30);
   mov.el.style.left = (p.pos.x + S.off.x) + 'px'; mov.el.style.top = (p.pos.y + S.off.y) + 'px';
   dibujarFlechas(); aplicarZoom();
 }
@@ -1333,7 +1338,7 @@ function terminarMov(abrir) {
   // y el doble clic caía sobre un elemento que ya no existía (2/12).
   if (m.flecha) { if (m.activo) { cambio(false); dibujarFlechas(); } else if (abrir !== false) seleccionarFlecha(m.clave); return; }
   if (m.activo) { m.el.classList.remove('levantada'); cambio(false); dibujar(); if (S.sel && S.sel !== m.id && S.sel !== '__datos') seleccionar(m.id); }   // (5/12, bug 17)
-  else if (abrir) seleccionar(m.id);
+  else if (abrir) { if (S.mod) toggleMulti('c:' + m.id); else seleccionar(m.id); }
 }
 $('#cuerpo').addEventListener('mousedown', e => {
   if (espacio || e.button !== 0) return;
@@ -1405,8 +1410,8 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') abrirPaleta(
    debería dejar de seleccionar la última forma tocada») Un clic o un toque en el vacío del dibujo suelta lo elegido
    (caja, anotación o flecha). Si se arrastró (para moverse por el dibujo), no suelta nada. */
 function soltarTodo() {
-  if (!S.sel && !S.anot && !S.flSel) return;
-  S.sel = null; S.anot = null; S.flSel = null;
+  if (!S.sel && !S.anot && !S.flSel && !(S.multi || []).length) return;
+  S.sel = null; S.anot = null; S.flSel = null; S.multi = []; document.body.classList.remove('multi');
   document.body.classList.remove('editando');
   document.querySelectorAll('#plano [data-caja].sel,#plano div[data-anot].sel,[data-tarj].sel').forEach(x => x.classList.remove('sel'));
   dibujarFlechas(); renderEditor();
@@ -1420,8 +1425,131 @@ document.addEventListener('pointerdown', e => {
 }, true);
 document.addEventListener('pointerup', e => {
   const v = vacio; vacio = null;
-  if (!v || v.id !== e.pointerId || Math.hypot(e.clientX - v.x, e.clientY - v.y) > 5 || espacio) return;
+  if (!v || v.id !== e.pointerId || Math.hypot(e.clientX - v.x, e.clientY - v.y) > 5 || espacio || e.shiftKey) return;
   soltarTodo();
+}, true);
+/* ───────── (5/12, Tadeo 19:38: «para poder seleccionar 2 formas a la misma vez? y que tenga la opción de Agrupar?»)
+   Varias elegidas: Shift+clic (o Ctrl+clic) suma o saca una forma; Shift+arrastrar en el vacío elige con un rectángulo.
+   Con varias elegidas se mueven juntas y el panel ofrece Agrupar, Duplicar y Borrar. Un grupo guarda `grupo` en cada
+   forma (cajas y anotaciones): un clic en cualquiera elige el grupo entero y arrastrarla mueve todo; doble clic edita
+   una sola. Ctrl+G agrupa, Ctrl+Shift+G desagrupa. Se guarda en el mismo JSON del flujo (sin migración). ───────── */
+S.multi = [];
+const enMulti = k => (S.multi || []).length > 1 && S.multi.includes(k);
+const objDe = k => { const id = k.slice(2); return k[0] === 'c' ? S.f.pasos.find(p => p.id === id) : anotDe(id); };
+function miembros(k) {
+  const o = objDe(k); if (!o || !o.grupo) return [k];
+  return S.f.pasos.filter(p => p.grupo === o.grupo).map(p => 'c:' + p.id).concat((S.f.anotaciones || []).filter(a => a.grupo === o.grupo).map(a => 'a:' + a.id));
+}
+function pintarMulti() {
+  document.body.classList.toggle('multi', (S.multi || []).length > 1);
+  document.querySelectorAll('#plano [data-caja]').forEach(e => e.classList.toggle('sel', S.sel === e.dataset.caja || enMulti('c:' + e.dataset.caja)));
+  document.querySelectorAll('#plano div[data-anot]').forEach(e => e.classList.toggle('sel', S.anot === e.dataset.anot || enMulti('a:' + e.dataset.anot)));
+  dibujarFlechas();
+}
+function setMulti(keys) {
+  keys = [...new Set(keys)].filter(objDe);
+  if (keys.length === 1) { S.multi = []; return keys[0][0] === 'c' ? seleccionar(keys[0].slice(2), true) : anotSeleccionar(keys[0].slice(2), true); }
+  if (!keys.length) return soltarTodo();
+  S.sel = null; S.anot = null; S.flSel = null; S.multi = keys;
+  if (document.body.classList.contains('der-cerrada')) plegar('der', false);
+  document.body.classList.add('editando');
+  pintarMulti(); renderEditor();
+}
+function elegidas() { return S.multi.length > 1 ? S.multi.slice() : S.sel && S.sel !== '__datos' ? ['c:' + S.sel] : S.anot ? ['a:' + S.anot] : []; }
+function toggleMulti(k) {
+  const m = miembros(k), act = elegidas();
+  setMulti(m.every(x => act.includes(x)) ? act.filter(x => !m.includes(x)) : act.concat(m));
+}
+function renderMultiEditor() {
+  const objs = S.multi.map(objDe).filter(Boolean), g = objs[0] && objs[0].grupo, todos = g && objs.every(o => o.grupo === g);
+  const nom = k => { const o = objDe(k); return k[0] === 'c' ? (o.titulo || relleno(o)) : ((ANOT[o.tipo] || {}).t || 'Anotación') + (o.texto || o.titulo ? ' «' + (o.texto || o.titulo).slice(0, 30) + '»' : ''); };
+  $('#editorIn').innerHTML = '<div class="ed-cab"><b>' + (todos ? 'Grupo <small>' + objs.length + ' formas</small>' : objs.length + ' formas elegidas') + '</b><button class="btn chico peligro" data-multi-borrar>Borrar</button><button class="btn chico" data-multi-cerrar>Listo</button></div>' +
+    '<div class="ed-cuerpo"><div class="botonera">' + (todos ? '<button class="btn chico prim" data-desagrupar title="Ctrl+Shift+G">Desagrupar</button>' : '<button class="btn chico prim" data-agrupar title="Ctrl+G">Agrupar</button>') +
+    '<button class="btn chico" data-multi-duplicar title="Ctrl+D">Duplicar</button></div>' +
+    '<div class="ayuda">Arrastrá cualquiera y se mueven todas. Shift+clic suma o saca una. ' + (todos ? 'Un clic en cualquiera del grupo lo elige entero; doble clic edita una sola.' : 'Agrupadas, un clic en cualquiera elige todas.') + '</div>' +
+    '<div class="multi-lista">' + S.multi.map(k => '· ' + esc(nom(k))).join('<br>') + '</div></div>';
+}
+function agrupar() { if (S.multi.length < 2 || aprobado(S.f)) return; const g = nuevoId(); S.multi.forEach(k => { objDe(k).grupo = g; }); cambio(false); renderEditor(); }
+function desagrupar() { if (aprobado(S.f)) return; const ks = S.multi.length > 1 ? S.multi : elegidas(); ks.forEach(k => { const o = objDe(k); if (o) delete o.grupo; }); cambio(false); renderEditor(); }
+function borrarMulti() {
+  const f = S.f, cs = new Set(S.multi.filter(k => k[0] === 'c').map(k => k.slice(2))), as = new Set(S.multi.filter(k => k[0] === 'a').map(k => k.slice(2)));
+  f.pasos = f.pasos.filter(p => !cs.has(p.id)); f.pasos.forEach(p => { p.siguientes = p.siguientes.filter(x => !cs.has(x.a)); });
+  f.arreglos.forEach(a => { if (cs.has(a.paso)) a.paso = ''; });
+  if (f.anotaciones) { f.anotaciones = f.anotaciones.filter(a => !as.has(a.id) && !(a.tipo === 'flecha' && [a.de, a.a].some(e => e && e.id != null && (cs.has(e.id) || as.has(e.id))))); if (!f.anotaciones.length) delete f.anotaciones; }
+  S.multi = []; document.body.classList.remove('editando', 'multi'); cambio(); renderTodo();
+}
+function duplicarMulti() {
+  const f = S.f; if (aprobado(f) || (typeof SOLO !== 'undefined' && SOLO)) return;
+  const d = 40, nuevo = {}, grupos = {}, keys = [];
+  S.multi.forEach(k => { nuevo[k.slice(2)] = nuevoId(); });
+  const g2 = g => g ? (grupos[g] = grupos[g] || nuevoId()) : undefined;
+  S.multi.filter(k => k[0] === 'c').forEach(k => {
+    const o = JSON.parse(JSON.stringify(objDe(k))); o.id = nuevo[k.slice(2)];
+    o.siguientes = o.siguientes.filter(x => nuevo[x.a] && S.multi.includes('c:' + x.a)).map(x => Object.assign({}, x, { a: nuevo[x.a] }));
+    if (o.pos) o.pos = { x: o.pos.x + d, y: o.pos.y + d }; if (o.grupo) o.grupo = g2(o.grupo); else delete o.grupo;
+    f.pasos.push(o); keys.push('c:' + o.id);
+  });
+  S.multi.filter(k => k[0] === 'a').forEach(k => {
+    const o = JSON.parse(JSON.stringify(objDe(k))), pts = S.aflPts && S.aflPts[o.id]; o.id = nuevo[k.slice(2)];
+    if (o.pos) o.pos = { x: o.pos.x + d, y: o.pos.y + d };
+    if (o.tipo === 'flecha') ['de', 'a'].forEach((e, i) => { const q = o[e]; o[e] = q.id != null && nuevo[q.id] ? { id: nuevo[q.id], x: q.x + d, y: q.y + d } : (q.id != null && pts ? { x: pts[i].x + d, y: pts[i].y + d } : { x: (q.x || 0) + d, y: (q.y || 0) + d }); });
+    if (o.grupo) o.grupo = g2(o.grupo); else delete o.grupo;
+    (f.anotaciones = f.anotaciones || []).push(o); keys.push('a:' + o.id);
+  });
+  cambio(false); dibujar().then(() => setMulti(keys));
+}
+// Las demás del grupo (o de lo elegido) acompañan a la que se arrastra.
+function fotoAcompanan(k) {
+  const ks = (enMulti(k) ? S.multi : miembros(k)).filter(x => x !== k); if (!ks.length) return null;
+  return ks.map(x => { const o = objDe(x); return { k: x, o, x: o && o.pos ? o.pos.x : 0, y: o && o.pos ? o.pos.y : 0, de: o && o.de ? Object.assign({}, o.de) : null, a: o && o.a ? Object.assign({}, o.a) : null, el: $(x[0] === 'c' ? '#plano [data-caja="' + x.slice(2) + '"]' : '#plano div[data-anot="' + x.slice(2) + '"]') }; });
+}
+function moverAcompanan(lista, dx, dy) {
+  (lista || []).forEach(m => {
+    if (!m.o) return;
+    if (m.o.pos) { m.o.pos = { x: m.x + dx, y: m.y + dy }; if (m.el) { m.el.style.left = (m.o.pos.x + S.off.x) + 'px'; m.el.style.top = (m.o.pos.y + S.off.y) + 'px'; } }
+    ['de', 'a'].forEach(e => { if (m[e] && m[e].id == null) m.o[e] = { x: m[e].x + dx, y: m[e].y + dy }; });
+  });
+}
+$('#editor').addEventListener('click', e => {
+  if (!(S.multi || []).length || !e.target.closest) return;
+  if (e.target.closest('[data-multi-cerrar]')) { e.stopPropagation(); return soltarTodo(); }
+  if (e.target.closest('[data-agrupar]')) { e.stopPropagation(); return agrupar(); }
+  if (e.target.closest('[data-desagrupar]')) { e.stopPropagation(); return desagrupar(); }
+  if (e.target.closest('[data-multi-duplicar]')) { e.stopPropagation(); return duplicarMulti(); }
+  const b = e.target.closest('[data-multi-borrar]');
+  if (b) { e.stopPropagation(); if (!b.classList.contains('armado')) { b.classList.add('armado'); b.textContent = 'Tocá de nuevo'; setTimeout(() => { if (b.isConnected) { b.classList.remove('armado'); b.textContent = 'Borrar'; } }, 4000); return; } return borrarMulti(); }
+}, true);
+document.addEventListener('keydown', e => {
+  if (!S.f || esCampo(document.activeElement) || S.vista !== 'diagrama') return;
+  const k = (e.key || '').toLowerCase(), mod = e.ctrlKey || e.metaKey;
+  if (mod && k === 'g') { e.preventDefault(); if (e.shiftKey) desagrupar(); else agrupar(); return; }
+  if (S.multi.length < 2) return;
+  if (mod && k === 'd') { e.preventDefault(); e.stopImmediatePropagation(); duplicarMulti(); }
+  else if (e.key === 'Delete' || e.key === 'Supr') { e.preventDefault(); const b = $('#editorIn [data-multi-borrar]'); if (b) b.click(); }
+  else if (e.key === 'Escape') soltarTodo();
+}, true);
+// Shift+arrastrar en el vacío: el rectángulo.
+let banda = null;
+document.addEventListener('pointerdown', e => {
+  S.mod = e.shiftKey || e.ctrlKey || e.metaKey;
+  if (!e.shiftKey || !S.f || S.vista !== 'diagrama' || S.nuevaFlecha || !e.target.closest || !e.target.closest('#lienzo') || e.target.closest(VACIO_NO)) return;
+  e.preventDefault(); e.stopImmediatePropagation(); vacio = null;
+  banda = { x: e.clientX, y: e.clientY, el: document.body.appendChild(Object.assign(document.createElement('div'), { id: 'banda' })) };
+}, true);
+document.addEventListener('pointermove', e => {
+  if (!banda) return;
+  const x = Math.min(banda.x, e.clientX), y = Math.min(banda.y, e.clientY);
+  Object.assign(banda.el.style, { left: x + 'px', top: y + 'px', width: Math.abs(e.clientX - banda.x) + 'px', height: Math.abs(e.clientY - banda.y) + 'px' });
+});
+document.addEventListener('pointerup', e => {
+  if (!banda) return;
+  const r = banda.el.getBoundingClientRect(); banda.el.remove(); banda = null;
+  if (r.width < 6 && r.height < 6) return;
+  const toca = q => q.width && q.left < r.right && q.right > r.left && q.top < r.bottom && q.bottom > r.top;
+  let ks = elegidas();
+  document.querySelectorAll('#plano [data-caja]').forEach(el => { if (toca(el.getBoundingClientRect())) ks = ks.concat(miembros('c:' + el.dataset.caja)); });
+  document.querySelectorAll('#plano div[data-anot], #aflechas g[data-anot]').forEach(el => { if (el.dataset.tipo === 'caja' && !(el.getBoundingClientRect().left >= r.left && el.getBoundingClientRect().right <= r.right)) return; if (toca(el.getBoundingClientRect())) ks = ks.concat(miembros('a:' + el.dataset.anot)); });
+  setMulti(ks);
 }, true);
 let espacio = false, arrastre = null;
 const esCampo = el => el && /INPUT|TEXTAREA|SELECT/.test(el.tagName);
@@ -1553,7 +1681,9 @@ $('#cuerpo').addEventListener('click', e => {
 });
 
 /* ───────────────────────── Editor ───────────────────────── */
-function seleccionar(id) {
+function seleccionar(id, solo) {
+  if (id && !solo && S.f && id !== '__datos') { const p = S.f.pasos.find(q => q.id === id); if (p && p.grupo && miembros('c:' + id).length > 1) return setMulti(miembros('c:' + id)); }
+  if ((S.multi || []).length) { S.multi = []; document.body.classList.remove('multi'); document.querySelectorAll('#plano div[data-anot].sel').forEach(x => x.classList.remove('sel')); }
   if (S.flSel) { S.flSel = null; dibujarFlechas(); }
   if (S.anot) { S.anot = null; document.querySelectorAll('#plano div[data-anot].sel').forEach(x => x.classList.remove('sel')); dibujarFlechas(); }
   S.sel = id;
@@ -1599,6 +1729,7 @@ function cambiarForma(p, k) {
 function renderEditor() {
   const ed = $('#editorIn'), f = S.f;
   if (!f) { ed.innerHTML = '<div class="ed-cuerpo"><div class="ayuda">Acá vas a editar cada caja del flujo.</div></div>'; return; }
+  if ((S.multi || []).length > 1) return renderMultiEditor();
   if (S.anot && anotDe(S.anot)) return renderAnotEditor();
   if (S.flSel && flSelDe()) return renderFlechaEditor();
   const p = f.pasos.find(x => x.id === S.sel);
@@ -2064,7 +2195,7 @@ function llavePath(a) {
 }
 const anotXY = a => 'left:' + (a.pos.x + S.off.x) + 'px;top:' + (a.pos.y + S.off.y) + 'px';
 function anotHTML(a) {
-  const sel = S.anot === a.id ? ' sel' : '', base = ' data-anot="' + a.id + '" data-tipo="' + a.tipo + '"';
+  const sel = S.anot === a.id || enMulti('a:' + a.id) ? ' sel' : '', base = ' data-anot="' + a.id + '" data-tipo="' + a.tipo + '"';
   if (a.tipo === 'caja') {
     const c = ANOT_COLOR[a.color] || ANOT_COLOR.crema;
     return '<div class="anot a-caja' + sel + '"' + base + ' style="' + anotXY(a) + ';width:' + a.w + 'px;height:' + a.h + 'px;background:' + c[0] + ';border-color:' + c[1] + '">' +
@@ -2110,7 +2241,7 @@ function anotDibujarFlechas(R, RA, W, H) {
     } else pts = [ra ? borde(ra, pB) : pA, rb ? borde(rb, pA) : pB];
     pts = pts.filter((q, i) => i === 0 || Math.hypot(q.x - pts[i - 1].x, q.y - pts[i - 1].y) > .5);
     if (pts.length < 2) return;
-    const camino = 'M' + pts.map(q => q.x.toFixed(1) + ',' + q.y.toFixed(1)).join(' L'), sel = S.anot === a.id;
+    const camino = 'M' + pts.map(q => q.x.toFixed(1) + ',' + q.y.toFixed(1)).join(' L'), sel = S.anot === a.id || enMulti('a:' + a.id);
     d += '<g class="a-fl' + (sel ? ' sel' : '') + (a.linea === 'punteada' ? ' punt' : '') + '" data-anot="' + a.id + '" data-tipo="flecha"><path class="fl" d="' + camino + '" marker-end="url(#' + (sel ? 'aPuntaO' : 'aPunta') + ')"/>' +
       '<path class="toque" d="' + camino + '"><title>Flecha libre · doble clic: escribirle un texto</title></path></g>';
     const mid = puntoMedio(pts); S.aflMedio[a.id] = mid;
@@ -2129,7 +2260,7 @@ function flSelDe() {
 }
 function seleccionarFlecha(clave) {
   if (S.anot) { S.anot = null; document.querySelectorAll('#plano div[data-anot].sel').forEach(x => x.classList.remove('sel')); }
-  S.sel = null; S.flSel = clave;
+  S.sel = null; S.flSel = clave; S.multi = []; document.body.classList.remove('multi');
   document.querySelectorAll('#plano [data-caja].sel,[data-tarj].sel').forEach(x => x.classList.remove('sel'));
   if (document.body.classList.contains('der-cerrada')) plegar('der', false);
   document.body.classList.add('editando');
@@ -2294,7 +2425,9 @@ function anotRepintar(a) {
   if (el) el.outerHTML = anotHTML(a);
   dibujarFlechas(); aplicarZoom();
 }
-function anotSeleccionar(id) {
+function anotSeleccionar(id, solo) {
+  if (id && !solo && S.f) { const a = anotDe(id); if (a && a.grupo && miembros('a:' + id).length > 1) return setMulti(miembros('a:' + id)); }
+  if ((S.multi || []).length) { S.multi = []; document.body.classList.remove('multi'); }
   S.sel = null; S.anot = id; S.flSel = null;
   document.querySelectorAll('#plano [data-caja].sel,[data-tarj].sel').forEach(x => x.classList.remove('sel'));
   if (id && document.body.classList.contains('der-cerrada')) plegar('der', false);
@@ -2439,7 +2572,7 @@ $('#cuerpo').addEventListener('mousedown', e => {
   if (!pt && !el) return;
   e.preventDefault(); e.stopPropagation();
   const id = pt ? S.anot : (el.dataset.anot || el.dataset.anotEtq), a = anotDe(id); if (!a) return;
-  am = { id, modo: pt ? pt.dataset.punto : tir ? tir.dataset.tirador : 'mover', x0: e.clientX, y0: e.clientY, a0: JSON.parse(JSON.stringify(a)), activo: false, pts0: a.tipo === 'flecha' && S.aflPts ? S.aflPts[id] : null };
+  am = { id, modo: pt ? pt.dataset.punto : tir ? tir.dataset.tirador : 'mover', x0: e.clientX, y0: e.clientY, a0: JSON.parse(JSON.stringify(a)), activo: false, pts0: a.tipo === 'flecha' && S.aflPts ? S.aflPts[id] : null, acompanan: S.mod || pt || tir ? null : fotoAcompanan('a:' + id) };
 }, true);
 document.addEventListener('mousemove', e => {
   if (!am) return;
@@ -2451,6 +2584,7 @@ document.addEventListener('mousemove', e => {
     // (5/12) Las puntas pegadas a una caja también se mueven (se despegan), como en cualquier app de flujos: antes
     // arrastrar una flecha enganchada no hacía nada.
     ['de', 'a'].forEach((k, i) => { if (!b[k]) return; const q = b[k].id == null ? b[k] : (am.pts0 ? am.pts0[i] : null); if (q) a[k] = { x: g10(q.x + dx), y: g10(q.y + dy) }; });
+    if (am.acompanan) { moverAcompanan(am.acompanan, g10(dx), g10(dy)); dibujarFlechas(); }
   } else if (am.modo === 'se') { a.w = Math.max(80, g10(b.w + dx)); a.h = Math.max(50, g10(b.h + dy)); }
   else if (am.modo === 'e') { if (a.tipo === 'llave') a.largo = Math.max(30, g10(b.largo + dx)); else a.w = Math.max(60, g10(b.w + dx)); }
   else if (am.modo === 's') a.largo = Math.max(30, g10(b.largo + dy));
@@ -2461,7 +2595,7 @@ document.addEventListener('mouseup', e => {
   if (!am) return;
   const m = am; am = null; document.body.classList.remove('a-moviendo');
   const a = anotDe(m.id); if (!a) return;
-  if (!m.activo) return anotSeleccionar(m.id);
+  if (!m.activo) return S.mod ? toggleMulti('a:' + m.id) : anotSeleccionar(m.id);
   if (m.modo === 'de' || m.modo === 'a') { const obj = objetoBajo(e.clientX, e.clientY, a.id); if (obj) a[m.modo] = obj; }
   cambio(false); dibujar();
 });
@@ -2470,7 +2604,7 @@ document.addEventListener('dblclick', e => {
   const el = e.target.closest('#plano [data-anot],#plano [data-anot-etq]'); if (!el) return;
   e.stopPropagation(); e.preventDefault();
   const id = el.dataset.anot || el.dataset.anotEtq;
-  anotSeleccionar(id); anotEditarEnLugar(id);
+  anotSeleccionar(id, true); anotEditarEnLugar(id);
 }, true);
 document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-anot-cancelar]')) { S.nuevaFlecha = null; pintarAyudaFlecha(); } });
 document.addEventListener('keydown', e => {
