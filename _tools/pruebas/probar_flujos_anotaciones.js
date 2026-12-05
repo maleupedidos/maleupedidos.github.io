@@ -118,7 +118,7 @@ const chk = (c, m, x) => { if (c) { ok++; console.log('  ok  ', m); } else { mal
 
   // 6. Redimensionar: la caja por la esquina, la llave por la punta, el texto por el costado.
   await D.locator('#plano .a-caja').click({ position: { x: 8, y: 30 } }); await T(200);
-  const tc = await D.locator('#plano .a-caja .a-tir.se').boundingBox(), cj0 = (await an()).find(a => a.tipo === 'caja');
+  const tc = await D.locator('#plano .a-caja > .c-tir[data-ctir="se"]').boundingBox(), cj0 = (await an()).find(a => a.tipo === 'caja');
   await pg.mouse.move(tc.x + 6, tc.y + 6); await pg.mouse.down(); await pg.mouse.move(tc.x + 126, tc.y + 86, { steps: 6 }); await pg.mouse.up(); await T(300);
   const cj1 = (await an()).find(a => a.tipo === 'caja');
   chk(cj1.w > cj0.w && cj1.h > cj0.h && cj1.pos.x === cj0.pos.x, 'la caja se estiró por la esquina', [cj0, cj1]);
