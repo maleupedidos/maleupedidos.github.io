@@ -138,11 +138,17 @@ const chk = (c, m, x) => { if (c) { ok++; console.log('  ok  ', m); } else { mal
   await pg.keyboard.press('Control+y'); await T(400);
   chk((await an()).find(a => a.tipo === 'llave').largo === ll1.largo, 'Ctrl+Y lo rehace');
 
-  // 9. Acomodar: los pasos se mueven, las anotaciones quedan donde estaban.
-  const antesAc = await an();
+  // 9. Acomodar (cambió el 5/12, bug 6): las anotaciones ya no quedan donde estaban (quedaban en el aire): cada una viaja
+  //    con la caja que tenía más cerca, a la misma distancia. Lo que se mide: no se crea ni se pierde ninguna, conservan
+  //    todo menos el lugar, y cada una sigue a la misma distancia (±10) de su caja más cercana.
+  const cercana = () => D.evaluate(() => (S.f.anotaciones || []).filter(a => a.pos).map(a => { let m = null, d = Infinity; S.f.pasos.forEach(p => { const dd = Math.hypot(p.pos.x + CAJA_W / 2 - (a.pos.x + (a.w || 0) / 2), p.pos.y + altoCaja(p) / 2 - (a.pos.y + (a.h || a.largo || 0) / 2)); if (dd < d) { d = dd; m = p; } }); return { id: a.id, caja: m.id, dx: a.pos.x - m.pos.x, dy: a.pos.y - m.pos.y }; }));
+  const antesAc = await an(), relAntes = await cercana();
   await D.click('[data-acomodar="LR"]'); await D.click('[data-acomodar="LR"]'); await T(1500);
   const despAc = await an();
-  chk(JSON.stringify(antesAc) === JSON.stringify(despAc), 'Acomodar no toca las anotaciones');
+  const sinLugar = l => JSON.stringify(l.map(a => Object.assign({}, a, { pos: 0, de: a.de && a.de.id, a: a.a && a.a.id })));
+  chk(sinLugar(antesAc) === sinLugar(despAc), 'Acomodar no crea, no pierde ni cambia las anotaciones (salvo el lugar)');
+  const relDesp = await D.evaluate(r => r.map(x => { const a = S.f.anotaciones.find(y => y.id === x.id), p = S.f.pasos.find(y => y.id === x.caja); return { id: x.id, dx: a.pos.x - p.pos.x, dy: a.pos.y - p.pos.y }; }), relAntes);
+  chk(relAntes.every((x, i) => Math.abs(x.dx - relDesp[i].dx) <= 10 && Math.abs(x.dy - relDesp[i].dy) <= 10), 'Acomodar: cada anotación viaja con su caja más cercana', { relAntes, relDesp });
   await pg.keyboard.press('Control+z'); await T(800);
 
   // 10. Guardar, recargar y que siga todo.

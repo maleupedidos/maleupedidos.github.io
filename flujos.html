@@ -147,7 +147,18 @@ body.solo .caja-mas{display:none!important}
 .flota>*{pointer-events:auto}
 .flota-izq:empty{visibility:hidden}
 .flota-izq .leyenda{background:rgba(255,255,255,.94);border:1px solid var(--cd);border-radius:10px;padding:8px 12px;box-shadow:var(--sh);margin:0}
-.flota-der{display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.96);border:1px solid var(--cd);border-radius:12px;padding:6px;box-shadow:var(--shl);flex-wrap:wrap;justify-content:flex-end}
+.flota-der{display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.96);border:1px solid var(--cd);border-radius:12px;padding:6px;box-shadow:var(--shl);flex-wrap:nowrap;justify-content:flex-end}
+/* (5/12, bugs 11, 12, 16, 17) La barra y la leyenda en un renglón; con el lienzo angosto la leyenda queda en puntitos
+   (el nombre en el title) y la barra más compacta. El título del flujo pasa a su propio renglón si no entra. */
+.flota-izq .leyenda{white-space:nowrap}
+body.lienzo-angosto .flota-izq .leyenda .ley{font-size:0;gap:0}
+body.lienzo-angosto .flota-izq .leyenda{padding:8px 10px}
+body.lienzo-angosto .flota-der .flota-lbl{display:none}
+body.lienzo-angosto .flota-der .btn.chico{padding-left:9px;padding-right:9px}
+.cab{container-type:inline-size}
+@container (max-width: 1100px){ .cab-fila{flex-wrap:wrap} .cab-fila .titulo{flex:1 1 100%;max-width:none;width:auto;order:-1} }
+.caja .vacio{color:var(--ink4);font-weight:500;font-style:normal}
+.ed-cab b small{font-weight:500;color:var(--ink4);font-size:12px;margin-left:4px}
 .flota-der .btn{min-height:36px}
 .flota-sep{width:1px;align-self:stretch;background:var(--cd);margin:2px 2px}
 .zoom-pct{min-width:58px;font-variant-numeric:tabular-nums}
@@ -455,7 +466,7 @@ const FORMAS = {
   decision:  { t: 'Decisión',     c: 'Decisión',  tit: '¿…?',       lbl: 'La pregunta <small>«¿Llegó completo?»</small>' },
   documento: { t: 'Documento',    c: 'Doc.',      tit: 'Documento', lbl: 'Qué papel <small>remito, OC, hoja…</small>' },
   datos:     { t: 'Datos / Base', c: 'Base',      tit: 'Base',      lbl: 'Qué base o depósito <small>la base, la planilla, el freezer…</small>' },
-  persona:   { t: 'Persona',      c: 'Persona',   tit: 'Persona',   lbl: 'Quién <small>Lucas, el proveedor, el cliente…</small>' },
+  persona:   { t: 'Persona',      c: 'Persona',   tit: 'Persona',   lbl: 'Nombre <small>un proveedor, alguien del equipo, el cliente…</small>' },
   espera:    { t: 'Espera',       c: 'Espera',    tit: 'Espera',    lbl: 'Hasta cuándo <small>«hasta el jueves 14 h»</small>' },
   nota:      { t: 'Nota',         c: 'Nota',      tit: 'Nota',      lbl: 'Título' },
 };
@@ -485,9 +496,13 @@ const ICO_CAJA = {
 function numeros(f) { f = f || S.f; const m = {}; let n = 0; if (f && f.tipo !== 'mapa') f.pasos.forEach(p => { if (esPaso(p)) m[p.id] = ++n; }); return m; }
 function resumen(f) { const ps = f.pasos.filter(esPaso); return { pasos: f.tipo === 'mapa' ? f.pasos.length : ps.length, rojos: ps.filter(p => p.estado === 'rojo').length, amarillos: ps.filter(p => p.estado === 'amarillo').length }; }
 function nuevaCaja(k) {
-  if (k === 'paso') return { id: nuevoId(), titulo: esMapa() ? 'Caja nueva' : 'Paso nuevo', quien: '', estado: esMapa() ? 'ok' : 'amarillo', realidad: '', pantalla: '', registra: '', diferencia: '', verificado: false, siguientes: [] };
-  return { id: nuevoId(), forma: k, titulo: FORMAS[k].tit, texto: '', siguientes: [] };
+  // (5/12, bug 16) Nacen SIN título: el «Paso nuevo» / «Persona» / «Nota» es un relleno que se ve en gris y no se guarda,
+  // así una caja que nadie nombró no queda como basura con nombre.
+  if (k === 'paso') return { id: nuevoId(), titulo: '', quien: '', estado: esMapa() ? 'ok' : 'amarillo', realidad: '', pantalla: '', registra: '', diferencia: '', verificado: false, siguientes: [] };
+  return { id: nuevoId(), forma: k, titulo: '', texto: '', siguientes: [] };
 }
+const relleno = p => esPaso(p) ? (esMapa() ? 'Caja nueva' : 'Paso nuevo') : FORMAS[formaDe(p)].tit;
+const tituloCaja = p => p.titulo ? esc(p.titulo) : '<i class="vacio">' + esc(relleno(p)) + '</i>';
 const SOLO = matchMedia('(max-width: 899px)').matches;   /* (ERP) en el celular, solo lectura */
 if (SOLO) document.body.classList.add('solo');
 const S = { lista: [], f: null, sel: null, vista: 'diagrama', dir: 'TD', zoom: 1, zoomAuto: true, sucio: false, guardando: false, error: null, ultimo: null, filtro: '' };
@@ -532,9 +547,28 @@ async function api(metodo, url, cuerpo) {
   if (metodo === 'DELETE') { const r = await _rpc('flujo_borrar_directo', { id }); if (!r || !r.ok) throw new Error((r && r.error) || 'no se pudo borrar'); return r; }
   if (metodo === 'PUT') {
     if (SOLO) throw new Error('en el celular los flujos son de solo lectura');
-    const una = async () => {
+    const una = async (datos, reintento) => {
+      datos = datos || cuerpo;
       const antes = (S.f && S.f.id === id && S.mtime) ? S.mtime : '';
-      const r = await _rpc('flujo_guardar_directo', { id, datos: cuerpo, antes });
+      const r = await _rpc('flujo_guardar_directo', { id, datos, antes });
+      if (r && r.conflicto && !reintento && typeof fusionar === 'function' && S.base && S.f && S.f.id === id) {
+        /* (5/12, bug 10) Otro guardó en el medio: en vez de tirar lo mío y reabrir, junto las dos versiones (lo que cambié
+           yo gana, lo que no toqué queda como lo dejó el otro), guardo eso y sigo con lo que se tocó mientras viajaba. */
+        const rr = await _rpc('flujo_pantalla', { id });
+        if (rr && rr.ok && rr.flujo) {
+          const mezcla = fusionar(S.base, datos, normalizar(rr.flujo));
+          S.mtime = rr.mtime;
+          const res = await una(mezcla, true);
+          if (S.f && S.f.id === id) {
+            const sel = S.sel, an = S.anot;
+            S.f = normalizar(fusionar(datos, S.f, mezcla)); S.base = JSON.parse(JSON.stringify(mezcla));
+            S.sel = sel && S.f.pasos.some(p => p.id === sel) ? sel : (sel === '__datos' ? sel : null);
+            S.anot = an && (S.f.anotaciones || []).some(a => a.id === an) ? an : null;
+            setTimeout(() => { try { renderCab(); renderCuerpo(); } catch (e) {} }, 0);
+          }
+          return Object.assign({}, res, { base: mezcla });
+        }
+      }
       if (r && r.conflicto) {
         /* Alguien (Lucas, otra pestaña) guardó este flujo después de que lo abriste: no se pisa. Se vuelve a abrir. */
         setTimeout(() => { S.sucio = false; abrir(id, true); }, 0);
@@ -544,7 +578,7 @@ async function api(metodo, url, cuerpo) {
       if (S.f && S.f.id === id && r.mtime) S.mtime = r.mtime;
       return { ok: true, actualizado: r.actualizado };
     };
-    const p = _filaPut.then(una, una);
+    const p = _filaPut.then(() => una(), () => una());
     _filaPut = p.catch(() => {});
     return p;
   }
@@ -555,10 +589,30 @@ async function abrir(id, sinHash) {
   if (S.sucio) await guardar();
   try { S.f = normalizar(await api('GET', '/api/flujos/' + id)); await cargarLista(); const l = S.lista.find(x => x.id === id); S.mtime = l ? l.mtime : null; }
   catch (e) { S.f = null; renderTodo(); return; }
+  S.base = JSON.parse(JSON.stringify(S.f));   // (5/12, bug 10) lo que tiene la base, para juntar si otro guarda en el medio
   S.sel = null; S.anot = null; S.nuevaFlecha = null; pintarAyudaFlecha(); fotoInicial();
   if (!sinHash) history.replaceState(null, '', '#' + id);
+  // (5/12, bug 12) En el iPad (o una ventana angosta) con las dos columnas abiertas, al diagrama le quedaban 338 px y el
+  // título se cortaba: al abrir un flujo se pliega la lista de flujos (se abre con la franja de la izquierda).
+  if (innerWidth < 1180 && innerWidth >= 900 && !document.body.classList.contains('izq-cerrada')) plegar('izq', true);
   document.body.classList.add('abierto');
   renderTodo();
+}
+/* (5/12, bug 10) Juntar dos versiones: lo que cambié yo (contra `base`) gana; lo que no toqué queda como lo dejó el otro.
+   Caja por caja y anotación por anotación (por id), y los campos de arriba (título, preguntas, arreglos…) enteros. */
+function fusionar(base, mio, suyo) {
+  const J = x => JSON.stringify(x === undefined ? null : x), res = JSON.parse(J(suyo));
+  Object.keys(mio).forEach(k => { if (k !== 'pasos' && k !== 'anotaciones' && k !== 'actualizado' && J(mio[k]) !== J(base[k])) res[k] = JSON.parse(J(mio[k])); });
+  ['pasos', 'anotaciones'].forEach(L => {
+    const B = new Map((base[L] || []).map(x => [x.id, x])), M = new Map((mio[L] || []).map(x => [x.id, x]));
+    let out = (suyo[L] || []).filter(x => !(B.has(x.id) && !M.has(x.id) && J(B.get(x.id)) === J(x)));   // lo borré yo y el otro no lo tocó
+    out = out.map(x => { const m = M.get(x.id); return m && J(m) !== J(B.get(x.id)) ? m : x; });
+    (mio[L] || []).forEach(m => { if (!out.some(x => x.id === m.id) && (!B.has(m.id) || J(m) !== J(B.get(m.id)))) out.push(m); });   // nuevo mío, o lo cambié y el otro lo borró
+    if (out.length) res[L] = JSON.parse(J(out)); else delete res[L];
+  });
+  const ids = new Set((res.pasos || []).map(p => p.id));
+  (res.pasos || []).forEach(p => { p.siguientes = (p.siguientes || []).filter(x => ids.has(x.a)); });
+  return res;
 }
 function normalizar(f) {
   // Una caja con `forma` (decisión, documento, nota…) no lleva estado ni las tres preguntas: si se le pusieran por
@@ -569,6 +623,11 @@ function normalizar(f) {
   f.pasos.forEach(p => { p.siguientes = (p.siguientes || []).map(s => typeof s === 'string' ? { a: s } : s); p.siguientes.forEach(s => { delete s.via; }); }); // via = la curva del 27/11, reemplazada por el codo
   f.preguntas = f.preguntas || [];
   f.arreglos = f.arreglos || [];
+  // (5/12, bug 2) Flechas libres de largo cero (las dos puntas en el mismo lugar o en la misma caja): basura invisible.
+  if (f.anotaciones) {
+    f.anotaciones = f.anotaciones.filter(a => a.tipo !== 'flecha' || !a.de || !a.a || !((a.de.id != null && a.de.id === a.a.id) || (a.de.id == null && a.a.id == null && Math.hypot((a.de.x || 0) - (a.a.x || 0), (a.de.y || 0) - (a.a.y || 0)) < 20)));
+    if (!f.anotaciones.length) delete f.anotaciones;
+  }
   return f;
 }
 /* Deshacer y rehacer (27/11, Tadeo: «no puedo volver atrás con ctrl z»). Antes de cada cambio queda una foto del
@@ -632,11 +691,15 @@ async function guardar() {
   if (!S.f || !S.sucio) return;
   S.guardando = true; pintarGuardado();
   try {
-    const r = await api('PUT', '/api/flujos/' + S.f.id, S.f);
+    const enviado = JSON.stringify(S.f);
+    const r = await api('PUT', '/api/flujos/' + S.f.id, JSON.parse(enviado));
     S.f.actualizado = r.actualizado; S.ultimo = r.actualizado;
+    S.base = r.base || JSON.parse(enviado);
     await cargarLista();
     const l = S.lista.find(x => x.id === S.f.id); if (l) S.mtime = l.mtime;
-    S.sucio = false;
+    // (5/12) Si se siguió tocando mientras viajaba, queda pendiente (antes se marcaba guardado y se perdía).
+    S.sucio = JSON.stringify(Object.assign({}, S.f, { actualizado: 0 })) !== JSON.stringify(Object.assign(JSON.parse(enviado), { actualizado: 0 }));
+    if (S.sucio) { clearTimeout(tGuardar); tGuardar = setTimeout(guardar, 700); }
   } catch (e) { S.error = 'No se guardó: ' + e.message; }
   S.guardando = false; pintarGuardado();
 }
@@ -654,7 +717,11 @@ setInterval(async () => {
     const l = S.lista.find(x => x.id === S.f.id);
     const escribiendo = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !document.activeElement.classList.contains('buscar');
     if (l && l.mtime && S.mtime && l.mtime !== S.mtime && !escribiendo) {
-      const sel = S.sel; await abrir(S.f.id, true); S.sel = sel && (sel === '__datos' || S.f.pasos.some(p => p.id === sel)) ? sel : null; renderTodo();
+      // (5/12, bug 10) Se conserva lo elegido (caja o anotación). El deshacer arranca de nuevo a propósito: deshacer
+      // después de un cambio ajeno restauraría una foto vieja y le borraría lo suyo al otro.
+      const sel = S.sel, an = S.anot; await abrir(S.f.id, true);
+      S.sel = sel && (sel === '__datos' || S.f.pasos.some(p => p.id === sel)) ? sel : null;
+      S.anot = an && (S.f.anotaciones || []).some(a => a.id === an) ? an : null; renderTodo();
     } else pintarGuardado();
   } catch (e) {}
 }, 5000);
@@ -823,6 +890,34 @@ async function posicionesMermaid(f, dir) {
   tmp.remove();
   return pos;
 }
+/* (5/12, bug 6) Mermaid calcula con cajas más chicas que las de verdad y no conoce las anotaciones: «Acomodar» dejaba
+   Personas y Notas encimadas, y las flechas libres en el aire. Después de Mermaid se separa lo que se pisa (con el alto
+   real de cada caja) y cada anotación (y cada punta suelta de flecha) se mueve junto con la caja que tenía más cerca. */
+function separarEncimadas(f, dir) {
+  const ps = f.pasos.filter(p => p.pos), H = ps.map(altoCaja), aire = 30;
+  for (let vuelta = 0; vuelta < 300; vuelta++) {
+    let movio = false;
+    const ord = ps.map((p, i) => i).sort((a, b) => dir === 'LR' ? (ps[a].pos.x - ps[b].pos.x) || (ps[a].pos.y - ps[b].pos.y) : (ps[a].pos.y - ps[b].pos.y) || (ps[a].pos.x - ps[b].pos.x));
+    for (let i = 0; i < ord.length; i++) for (let j = i + 1; j < ord.length; j++) {
+      const A = ps[ord[i]], B = ps[ord[j]], ha = H[ord[i]], hb = H[ord[j]];
+      const ox = Math.min(A.pos.x + CAJA_W, B.pos.x + CAJA_W) - Math.max(A.pos.x, B.pos.x) + aire;
+      const oy = Math.min(A.pos.y + ha, B.pos.y + hb) - Math.max(A.pos.y, B.pos.y) + aire;
+      if (ox > 0 && oy > 0) { if (dir === 'LR') B.pos.y = g10(A.pos.y + ha + aire); else B.pos.x = g10(A.pos.x + CAJA_W + aire); movio = true; }
+    }
+    if (!movio) break;
+  }
+}
+function anclarAnotaciones(f) {
+  const out = [], ps = f.pasos.filter(p => p.pos);
+  const cerca = pt => { let m = null, d = Infinity; ps.forEach(p => { const dd = Math.hypot(p.pos.x + CAJA_W / 2 - pt.x, p.pos.y + altoCaja(p) / 2 - pt.y); if (dd < d) { d = dd; m = p; } }); return m; };
+  const anclar = (obj, pt) => { const p = cerca(pt); if (p) out.push({ obj, p, dx: obj.x - p.pos.x, dy: obj.y - p.pos.y }); };
+  (f.anotaciones || []).forEach(a => {
+    if (a.tipo === 'flecha') ['de', 'a'].forEach(k => { const e = a[k]; if (e && e.id == null && e.x != null) anclar(e, e); });
+    else if (a.pos) anclar(a.pos, { x: a.pos.x + (a.w || 0) / 2, y: a.pos.y + (a.h || a.largo || 0) / 2 });
+  });
+  return out;
+}
+function moverAnotaciones(ancla) { ancla.forEach(x => { x.obj.x = g10(x.p.pos.x + x.dx); x.obj.y = g10(x.p.pos.y + x.dy); }); }
 async function asegurarPosiciones(f) {
   const faltan = f.pasos.filter(p => !p.pos);
   if (!faltan.length) return;
@@ -846,7 +941,7 @@ function renderDiagrama() {
   S.diagramaId = S.f.id;
   const ayuda = 'Arrastrá las cajas · Arrastrá el fondo para moverte · Espacio + ruedita: zoom · Supr: borrar lo elegido · Doble clic en una anotación: escribirle';
   $('#flota').innerHTML =
-    '<div class="flota-izq">' + (esMapa() ? '' : '<div class="leyenda">' + Object.keys(ESTADOS).map(k => '<span class="ley ' + k + '"><i></i>' + ESTADOS[k].t + '</span>').join('') + '</div>') + '</div>' +
+    '<div class="flota-izq">' + (esMapa() ? '' : '<div class="leyenda">' + Object.keys(ESTADOS).map(k => '<span class="ley ' + k + '" title="' + ESTADOS[k].t + '"><i></i>' + ESTADOS[k].t + '</span>').join('') + '</div>') + '</div>' +
     '<div class="flota-der">' +
     '<button class="btn chico" data-deshacer="0" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">&#8630;</button>' +
     '<button class="btn chico" data-deshacer="1" title="Rehacer (Ctrl+Y)" aria-label="Rehacer">&#8631;</button>' +
@@ -907,10 +1002,10 @@ function cajaHTML(p, num) {
   const sel = S.sel === p.id ? ' sel' : '';
   if (k === 'paso') // el paso se dibuja igual que antes del 2/12
     return '<div class="caja ' + (esMapa() ? 'ok' : ESTADOS[p.estado] ? p.estado : 'amarillo') + sel + lugar +
-      (esMapa() ? '<span class="cn">' + esc(p.titulo || 'Sin título') + '</span>' : '<span class="cn">' + num + '</span> · ' + esc(p.titulo || 'Sin título')) + (p.quien ? '<small>' + esc(p.quien) + '</small>' : '') + cajaAtajos(p) + '</div>';
+      (esMapa() ? '<span class="cn">' + tituloCaja(p) + '</span>' : '<span class="cn">' + num + '</span> · ' + tituloCaja(p)) + (p.quien ? '<small>' + esc(p.quien) + '</small>' : '') + cajaAtajos(p) + '</div>';
   return '<div class="caja f-' + k + sel + lugar + (SVG_FORMA[k] || '') + '<div class="dentro">' +
     (k === 'nota' ? '<span class="tn">Nota</span>' : '') + (ICO_CAJA[k] || '') +
-    '<span class="cn">' + esc(p.titulo || 'Sin título') + '</span>' +
+    '<span class="cn">' + tituloCaja(p) + '</span>' +
     (p.texto && k !== 'decision' && k !== 'inicio' ? '<small>' + esc(p.texto) + '</small>' : '') + '</div>' + cajaAtajos(p) + '</div>';
 }
 const nombreForma = k => k === 'paso' && esMapa() ? 'Caja' : FORMAS[k].t;
@@ -1029,6 +1124,13 @@ document.addEventListener('dblclick', e => {
   const t = e.target.closest('#plano [data-flecha], #plano [data-etq-de]'); if (!t) return;
   editarEtiqueta(t.dataset.flecha || t.dataset.etqDe, e.clientX, e.clientY);
 });
+// (5/12, bug 9) Doble clic en una caja: la elige y pone el cursor en su nombre (con las sugerencias del ERP si es Persona).
+document.addEventListener('dblclick', e => {
+  if (!S.f || !e.target.closest || S.f.estado === 'aprobado' || (typeof SOLO !== 'undefined' && SOLO)) return;
+  const c = e.target.closest('#plano [data-caja]'); if (!c || e.target.closest('.caja-mas')) return;
+  if (S.sel !== c.dataset.caja) seleccionar(c.dataset.caja);
+  setTimeout(() => { const t = $('#e_titulo'); if (t) { t.focus({ preventScroll: true }); t.select(); } }, 30);
+});
 function editarEtiqueta(clave, cx, cy) {
   const [pid, j] = clave.split(':'), p = S.f.pasos.find(q => q.id === pid), s = p && p.siguientes[+j], pl = $('#plano');
   if (!s || !pl) return;
@@ -1054,7 +1156,9 @@ function aplicarZoom(sinAnclar) {
   const z0 = S.zoomAplicado;
   const ancla = z0 && !sinAnclar ? { x: (l.scrollLeft + l.clientWidth / 2 - es.offsetLeft) / z0, y: (c.scrollTop + c.clientHeight / 2 - es.offsetTop) / z0 } : null;
   // Hasta que lo toques, el diagrama entra entero en el ancho (en la compu, como mucho a tamaño real).
-  if (S.zoomAuto) { const disp = l.clientWidth - 40; S.zoom = Math.max(.3, Math.min(1, disp / S.plano.w)); }
+  // (5/12, bug 13) Nunca menos de 45 %: más chico no se lee. Si no entra, se scrollea (y arranca por la izquierda).
+  if (S.zoomAuto) { const disp = l.clientWidth - 40; S.zoom = Math.max(.45, Math.min(1, disp / S.plano.w)); }
+  document.body.classList.toggle('lienzo-angosto', l.clientWidth < 1100);   // (bug 11) la leyenda va en puntitos
   pl.style.transform = 'scale(' + S.zoom + ')';
   es.style.width = Math.round(S.plano.w * S.zoom) + 'px'; es.style.height = Math.round(S.plano.h * S.zoom) + 'px';
   // Margen libre alrededor (27/11, Tadeo: «mover un poco a la izq y a la derecha, por más que no haya info,
@@ -1063,8 +1167,9 @@ function aplicarZoom(sinAnclar) {
   // corriendo la vista.)
   es.style.margin = Math.round(c.clientHeight * .5) + 'px ' + Math.round(l.clientWidth * .5) + 'px';
   if (!z0) {
-    // Recién abierto: el diagrama centrado de costado y arrancando arriba.
-    l.scrollLeft = es.offsetLeft + es.offsetWidth / 2 - l.clientWidth / 2;
+    // Recién abierto: el diagrama centrado de costado y arrancando arriba. (5/12, bug 7) Si es más ancho que la pantalla,
+    // centrarlo lo cortaba de los dos lados: arranca por la izquierda.
+    l.scrollLeft = es.offsetWidth > l.clientWidth - 40 ? es.offsetLeft - 20 : es.offsetLeft + es.offsetWidth / 2 - l.clientWidth / 2;
     c.scrollTop = es.offsetTop - 30;
   } else if (ancla && S.zoom !== z0) {
     l.scrollLeft = es.offsetLeft + ancla.x * S.zoom - l.clientWidth / 2;
@@ -1195,7 +1300,7 @@ function terminarMov(abrir) {
   // Solo se redibuja si la flecha se movió: redibujar en cada clic suelto reemplazaba la flecha entre los dos clics
   // y el doble clic caía sobre un elemento que ya no existía (2/12).
   if (m.flecha) { if (m.activo) { cambio(false); dibujarFlechas(); } return; }
-  if (m.activo) { m.el.classList.remove('levantada'); cambio(false); dibujar(); }
+  if (m.activo) { m.el.classList.remove('levantada'); cambio(false); dibujar(); if (S.sel && S.sel !== m.id && S.sel !== '__datos') seleccionar(m.id); }   // (5/12, bug 17)
   else if (abrir) seleccionar(m.id);
 }
 $('#cuerpo').addEventListener('mousedown', e => {
@@ -1241,7 +1346,9 @@ async function clicDiagrama(e) {
       return;
     }
     const pos = await posicionesMermaid(S.f, ac.dataset.acomodar);
+    const ancla = anclarAnotaciones(S.f);   // (5/12, bug 6) cada anotación recuerda su caja más cercana
     S.f.pasos.forEach(p => { if (pos[p.id]) p.pos = pos[p.id]; p.siguientes.forEach(s => { delete s.codoX; delete s.codoY; }); }); // los codos movidos a mano ya no tienen sentido
+    separarEncimadas(S.f, ac.dataset.acomodar); moverAnotaciones(ancla);
     S.zoomAuto = true; S.zoomAplicado = null; cambio(false); return renderDiagrama();
   }
   const dh = e.target.closest('[data-deshacer]'); if (dh) return deshacer(dh.dataset.deshacer === '1');
@@ -1395,7 +1502,11 @@ $('#cuerpo').addEventListener('click', e => {
 function seleccionar(id) {
   if (S.anot) { S.anot = null; document.querySelectorAll('#plano div[data-anot].sel').forEach(x => x.classList.remove('sel')); dibujarFlechas(); }
   S.sel = id;
+  // (5/12, bug 8) Con el zoom automático, abrir el panel achicaba todo el diagrama y saltaba; con zoom a mano, la caja
+  // quedaba detrás del panel. Ahora elegir una caja deja el zoom como está y corre la vista para que se vea.
+  if (id && S.zoomAuto && S.zoomAplicado) S.zoomAuto = false;
   if (id && document.body.classList.contains('der-cerrada')) plegar('der', false);
+  if (id && id !== '__datos') requestAnimationFrame(() => llevarAVista(id));
   document.body.classList.toggle('editando', !!id);
   renderEditor();
   document.querySelectorAll('#plano [data-caja]').forEach(g => g.classList.toggle('sel', g.dataset.caja === id));
@@ -1439,9 +1550,9 @@ function renderEditor() {
   const k = formaDe(p);
   if (k !== 'paso') {
     ed.innerHTML =
-      '<div class="ed-cab"><b>' + FORMAS[k].t + '</b><button class="btn chico peligro" data-borrar-paso data-etq="Borrar" title="Borrar esta caja (tecla Supr)">Borrar</button><button class="btn chico" data-cerrar>Listo</button></div>' +
+      '<div class="ed-cab"><b>' + (p.titulo ? esc(p.titulo) + ' <small>' + FORMAS[k].t + '</small>' : FORMAS[k].t) + '</b><button class="btn chico peligro" data-borrar-paso data-etq="Borrar" title="Borrar esta caja (tecla Supr)">Borrar</button><button class="btn chico" data-cerrar>Listo</button></div>' +
       '<div class="ed-cuerpo">' + selectorForma(p) +
-      '<div><label class="lbl" for="e_titulo">' + FORMAS[k].lbl + '</label><input id="e_titulo" class="campo" data-p="titulo" value="' + esc(p.titulo) + '"' + (k === 'persona' ? ' data-sugiere="ref" autocomplete="off"' : '') + '>' + (k === 'persona' ? refErp(p.ref) : '') + '</div>' +
+      '<div><label class="lbl" for="e_titulo">' + FORMAS[k].lbl + '</label><input id="e_titulo" class="campo" data-p="titulo" value="' + esc(p.titulo) + '" placeholder="' + esc(relleno(p)) + '"' + (k === 'persona' ? ' data-sugiere="ref" autocomplete="off"' : '') + '>' + (k === 'persona' ? refErp(p.ref) : '') + '</div>' +
       '<div><label class="lbl" for="e_texto">' + (k === 'nota' ? 'Texto' : 'Aclaración <small>opcional' + (k === 'decision' || k === 'inicio' ? ', no se ve en la caja' : '') + '</small>') + '</label><textarea id="e_texto" class="campo" data-p="texto">' + esc(p.texto) + '</textarea></div>' +
       '<div class="sep"></div>' +
       '<div><span class="lbl">' + (k === 'decision' ? 'Salidas <small>cada flecha con su respuesta: Sí, No…</small>' : 'Flechas que salen de acá' + (k === 'nota' ? ' <small>opcional</small>' : '')) + '</span>' + flechasHTML(p, f) + '</div>' +
@@ -1455,7 +1566,7 @@ function renderEditor() {
     ed.innerHTML =
       '<div class="ed-cab"><b>Caja</b><button class="btn chico peligro" data-borrar-paso data-etq="Borrar" title="Borrar esta caja (tecla Supr)">Borrar</button><button class="btn chico" data-cerrar>Listo</button></div>' +
       '<div class="ed-cuerpo">' + selectorForma(p) +
-      '<div><label class="lbl" for="e_titulo">Nombre <small>(es lo que va en la caja)</small></label><input id="e_titulo" class="campo" data-p="titulo" value="' + esc(p.titulo) + '"></div>' +
+      '<div><label class="lbl" for="e_titulo">Nombre <small>(es lo que va en la caja)</small></label><input id="e_titulo" class="campo" data-p="titulo" value="' + esc(p.titulo) + '" placeholder="' + esc(relleno(p)) + '"></div>' +
       '<div><label class="lbl" for="e_quien">Subtítulo <small>la línea chica de abajo</small></label><input id="e_quien" class="campo" data-p="quien" value="' + esc(p.quien) + '"></div>' +
       '<div><label class="lbl" for="e_realidad">Notas <small>lo que hay que saber de esto</small></label><textarea id="e_realidad" class="campo" data-p="realidad">' + esc(p.realidad) + '</textarea></div>' +
       '<div class="sep"></div>' +
@@ -1468,7 +1579,7 @@ function renderEditor() {
   ed.innerHTML =
     '<div class="ed-cab"><b>Paso ' + nums[p.id] + '</b><button class="btn chico peligro" data-borrar-paso data-etq="Borrar" title="Borrar esta caja (tecla Supr)">Borrar</button><button class="btn chico" data-cerrar>Listo</button></div>' +
     '<div class="ed-cuerpo">' + selectorForma(p) +
-    '<div><label class="lbl" for="e_titulo">Qué pasa, en pocas palabras <small>(es lo que va en la caja)</small></label><input id="e_titulo" class="campo" data-p="titulo" value="' + esc(p.titulo) + '"></div>' +
+    '<div><label class="lbl" for="e_titulo">Qué pasa, en pocas palabras <small>(es lo que va en la caja)</small></label><input id="e_titulo" class="campo" data-p="titulo" value="' + esc(p.titulo) + '" placeholder="' + esc(relleno(p)) + '"></div>' +
     '<div><label class="lbl" for="e_quien">Quién lo hace</label><input id="e_quien" class="campo" data-p="quien" value="' + esc(p.quien) + '" placeholder="Lucas, yo, el representante…" data-sugiere="quienRef" autocomplete="off">' + refErp(p.quienRef) + '</div>' +
     '<div><span class="lbl">Cómo está</span><div class="estados">' + Object.keys(ESTADOS).map(k => '<button type="button" class="' + k + (p.estado === k ? ' act' : '') + '" data-estado="' + k + '">' + ESTADOS[k].t + '<small>' + ESTADOS[k].d + '</small></button>').join('') + '</div></div>' +
     '<div><label class="lbl" for="e_realidad">1 · En la vida real <small>quién, dónde, con qué</small></label><textarea id="e_realidad" class="campo" data-p="realidad">' + esc(p.realidad) + '</textarea></div>' +
@@ -1691,6 +1802,8 @@ $('#editor').addEventListener('click', async e => {
       x.siguientes.splice(k, 1, ...nuevos.map(s => ({ a: s.a, si: s.si })));
     });
     f.pasos.splice(f.pasos.indexOf(p), 1);
+    // (5/12, bug 4) Una flecha libre enganchada a esta caja quedaba apuntando al aire: se va con ella.
+    if (f.anotaciones) { f.anotaciones = f.anotaciones.filter(a => !(a.tipo === 'flecha' && ((a.de && a.de.id === p.id) || (a.a && a.a.id === p.id)))); if (!f.anotaciones.length) delete f.anotaciones; }
     f.arreglos.forEach(a => { if (a.paso === p.id) a.paso = ''; });
     S.sel = null; document.body.classList.remove('editando'); cambio(); renderTodo();
   }
@@ -1721,32 +1834,44 @@ $('#cuerpo').addEventListener('click',e=>{
 function trasAgregar(p) {
   cambio(); renderCab(); renderCuerpo(); seleccionar(p.id);
   setTimeout(() => { const t = $('#e_titulo'); if (t) { t.focus({preventScroll:true}); t.select(); } }, 30);
+  setTimeout(() => llevarAVista(p.id), 90);   // (5/12, bug 3) si nació fuera de lo que se ve, la vista va a ella
 }
-/* El «+ Agregar» de abajo (2/12). Con una caja elegida, la nueva cuelga de ella (si es una decisión, la 1ª salida
-   lleva «Sí» y la 2ª «No»). Sin nada elegido: un paso se engancha al último, como siempre; un Inicio va arriba de
-   todo apuntando a la primera caja; el resto queda suelto abajo. La nota nunca se engancha sola: va al costado. */
+/* (5/12, bugs 3 y 8) Que la caja elegida o recién creada se vea: corre la vista lo justo, sin tocar el zoom. Cuenta el
+   panel abierto (achica el lienzo) y la barra de abajo. */
+function llevarAVista(id) {
+  const el = $('#plano [data-caja="' + id + '"]') || $('#plano div[data-anot="' + id + '"]'), l = $('#lienzo'), c = $('#cuerpo');
+  if (!el || !l || !c) return;
+  const r = el.getBoundingClientRect(), vl = l.getBoundingClientRect(), vc = c.getBoundingClientRect(), fl = $('#flota .flota-der');
+  const izq = Math.max(vl.left, vc.left) + 24, der = Math.min(vl.right, vc.right) - 24, arr = Math.max(vl.top, vc.top) + 24;
+  const aba = Math.min(vl.bottom, vc.bottom) - (fl ? fl.offsetHeight + 30 : 110);
+  if (r.left < izq || r.right - r.left > der - izq) l.scrollLeft -= izq - r.left; else if (r.right > der) l.scrollLeft += r.right - der;
+  if (r.top < arr || r.bottom - r.top > aba - arr) c.scrollTop -= arr - r.top; else if (r.bottom > aba) c.scrollTop += r.bottom - aba;
+}
+/* El «+ Agregar» de abajo. (5/12, bugs 3 y 5) NO conecta nada: hasta hoy, con una caja elegida la nueva colgaba de ella
+   y, como la nueva quedaba elegida, agregar varias armaba una cadena (Tadeo quiso una lista de proveedores y le quedó un
+   proceso Le Unike → Sevuchitas → … → «Paso nuevo»). Para conectar está el + de la caja (abajo: hija; al costado:
+   hermana) o «Flechas que salen de acá». La caja nace al lado de la elegida o, sin nada elegido, en el medio de lo que
+   se ve (la Nota nacía a la derecha de todo, detrás del panel, y se volvía a agregar sin verla). */
+function lugarLibre(pos) {
+  const f = S.f, ocupa = (x, y) => f.pasos.some(q => q.pos && Math.abs(q.pos.x - x) < CAJA_W + 20 && Math.abs(q.pos.y - y) < Math.max(70, altoCaja(q) + 20));
+  let { x, y } = pos, n = 0;
+  while (ocupa(x, y) && n++ < 40) y += 100;
+  return { x: g10(x), y: g10(y) };
+}
 function agregarCaja(k) {
   const f = S.f; if (!f) return;
-  const p = nuevaCaja(k), sel = f.pasos.find(x => x.id === S.sel);
+  const p = nuevaCaja(k), sel = f.pasos.find(x => x.id === S.sel && x.pos);
   const conLugar = f.pasos.length && f.pasos.every(x => x.pos);
-  if (k === 'nota') {
-    if (conLugar) p.pos = sel ? { x: sel.pos.x + CAJA_W + 40, y: sel.pos.y } : { x: Math.max(...f.pasos.map(x => x.pos.x)) + CAJA_W + 60, y: Math.min(...f.pasos.map(x => x.pos.y)) };
-    f.pasos.push(p);
-  } else if (sel && formaDe(sel) !== 'nota') {
-    const hijos = sel.siguientes.length, s = { a: p.id };
-    if (formaDe(sel) === 'decision' && ['Sí', 'No'][hijos]) s.si = ['Sí', 'No'][hijos];
-    sel.siguientes.push(s);
-    if (conLugar) p.pos = { x: sel.pos.x + hijos * (CAJA_W + 40), y: debajo(sel) };
-    f.pasos.splice(f.pasos.indexOf(sel) + 1, 0, p);
-  } else if (k === 'paso') return agregarPaso(null, false);
-  else if (k === 'inicio' && conLugar) {
-    const primero = f.pasos.find(x => formaDe(x) !== 'nota');
-    if (primero) { p.pos = { x: primero.pos.x, y: Math.min(...f.pasos.map(x => x.pos.y)) - 100 }; if (!f.pasos.some(x => x.siguientes.some(s => s.a === primero.id))) p.siguientes = [{ a: primero.id }]; }
-    f.pasos.unshift(p);
-  } else {
-    if (conLugar) { const bajo = f.pasos.reduce((a, b) => b.pos.y > a.pos.y ? b : a); p.pos = { x: bajo.pos.x, y: debajo(bajo) }; }
-    f.pasos.push(p);
+  if (k === 'paso' && !conLugar) return agregarPaso(null, false);
+  if (conLugar) {
+    let pos;
+    if (sel) pos = { x: sel.pos.x + CAJA_W + 40, y: sel.pos.y };
+    else { const c = $('#plano') ? vistaCentro() : { x: 0, y: 0 }; pos = { x: c.x - CAJA_W / 2, y: c.y - 40 }; }
+    p.pos = lugarLibre(pos);
   }
+  if (k === 'inicio') f.pasos.unshift(p);
+  else if (sel) f.pasos.splice(f.pasos.indexOf(sel) + 1, 0, p);
+  else f.pasos.push(p);
   trasAgregar(p);
 }
 // «Crear los caminos Sí y No» de una decisión: dos pasos nuevos abajo, uno a cada lado.
@@ -1827,6 +1952,13 @@ document.addEventListener('keydown', e => {
   e.preventDefault(); b.click();
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.sel && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName)) { S.sel = null; document.body.classList.remove('editando'); renderEditor(); } });
+// (5/12, bug 18) Con el cursor en un campo de la caja (por ejemplo, recién creada), Escape no hacía nada: ahora la suelta.
+// Si la lista de nombres estaba abierta, el primer Escape solo la cierra (ese manejador hace preventDefault).
+$('#editor').addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || e.defaultPrevented || !S.sel || S.sel === '__datos' || !/INPUT|TEXTAREA/.test(e.target.tagName)) return;
+  e.preventDefault(); e.target.blur(); S.sel = null; document.body.classList.remove('editando');
+  document.querySelectorAll('#plano [data-caja].sel,[data-tarj].sel').forEach(x => x.classList.remove('sel')); renderEditor();
+});
 /* ───────────────────────── Anotaciones (4/12/2026) ─────────────────────────
    Tadeo: «lo que le falta a Flujos son "Formas" para poder tener más libertad de expresarme: cuadros de texto o boxes,
    llaves ("{" y "}"), libertad de poner flechas». Son ANOTACIONES, no pasos: viven en `f.anotaciones` (no en `pasos`),
@@ -1845,7 +1977,7 @@ const ANOT = {
   texto: { t: 'Texto', d: 'Un texto libre, sin borde', ico: '<path d="M8,5 H24 M16,5 V18"/>' },
   caja: { t: 'Caja', d: 'Un rectángulo para agrupar pasos, detrás de ellos', ico: '<rect x="3" y="3" width="26" height="16" rx="3" stroke-dasharray="3 2"/>' },
   llave: { t: 'Llave', d: 'Una llave { } que abarca un grupo, con su etiqueta', ico: '<path d="M13,2 Q9,2 9,6 V9 Q9,11 6,11 Q9,11 9,13 V16 Q9,20 13,20" fill="none"/><path d="M19,2 Q23,2 23,6 V9 Q23,11 26,11 Q23,11 23,13 V16 Q23,20 19,20" fill="none"/>' },
-  flecha: { t: 'Flecha', d: 'Una flecha libre: de cualquier caja o punto a otro', ico: '<path d="M4,18 L26,5" fill="none"/><path d="M19,4.2 L26,5 L22.6,11.2" fill="none"/>' },
+  flecha: { t: 'Flecha libre', d: 'Un dibujo: no es parte del proceso y «Acomodar» no la reacomoda. Para unir pasos usá el + de la caja o «Flechas que salen de acá»', ico: '<path d="M4,18 L26,5" fill="none"/><path d="M19,4.2 L26,5 L22.6,11.2" fill="none"/>' },
 };
 const ANOT_COLOR = { crema: ['#F5F2EB', '#D9CDA8', 'Crema'], naranja: ['#FFF1E8', '#F5B48F', 'Naranja'], azul: ['#EAF1F6', '#A9C3D6', 'Azul'], verde: ['#EDF5EA', '#B4D3A8', 'Verde'] };
 const LLAVE_T = 24;
@@ -1952,6 +2084,16 @@ function objetoBajo(cx, cy, fuera) {
     const c = el.closest('#plano [data-caja]'); if (c) return Object.assign({ id: c.dataset.caja }, centroDiag(c));
     const n = el.closest('#plano div[data-anot]'); if (n && n.dataset.anot !== fuera) return Object.assign({ id: n.dataset.anot }, centroDiag(n));
   }
+  // (5/12, bug 1) Sin pegarle justo: la caja (o anotación) más cercana a menos de 40 px de pantalla. Con zoom chico era
+  // muy fácil errarle, y la punta quedaba suelta: al mover o acomodar, la flecha apuntaba al aire.
+  let mejor = null, dmin = 40;
+  document.querySelectorAll('#plano [data-caja], #plano div[data-anot]').forEach(el => {
+    if (el.dataset.anot && el.dataset.anot === fuera) return;
+    const r = el.getBoundingClientRect(); if (!r.width) return;
+    const d = Math.hypot(Math.max(r.left - cx, 0, cx - r.right), Math.max(r.top - cy, 0, cy - r.bottom));
+    if (d < dmin) { dmin = d; mejor = el; }
+  });
+  if (mejor) return Object.assign({ id: mejor.dataset.caja || mejor.dataset.anot }, centroDiag(mejor));
   return null;
 }
 function vistaCentro() {
@@ -1988,6 +2130,8 @@ function agregarAnot(tipo) {
     if (elSel) { a.pos = { x: sel.pos.x - 40, y: sel.pos.y - 10 }; a.largo = g10(elSel.offsetHeight + 20); }
     else { a.pos = { x: g10(c.x), y: g10(c.y - 80) }; a.largo = 160; }
   }
+  // (5/12, bug 15) Dos seguidas nacían en el mismo punto, una arriba de la otra: la nueva se corre en diagonal.
+  for (let n = 0; n < 30 && (f.anotaciones || []).some(b => b.pos && Math.abs(b.pos.x - a.pos.x) < 24 && Math.abs(b.pos.y - a.pos.y) < 24); n++) { a.pos.x += 30; a.pos.y += 30; }
   (f.anotaciones = f.anotaciones || []).push(a);
   S.sel = null; S.anot = a.id; cambio(false);
   dibujar().then(() => { anotSeleccionar(a.id); anotEditarEnLugar(a.id); });
@@ -2011,6 +2155,9 @@ function nuevaFlechaClic(e) {
   const de = S.nuevaFlecha.de;
   if (!de) { S.nuevaFlecha.de = q; return pintarAyudaFlecha(); }
   if (q.id != null && q.id === de.id) return; // la misma caja: falta el otro extremo
+  // (5/12, bug 2) El mismo punto (dos clics en el vacío sin moverse): una flecha de largo cero no se dibuja, no se puede
+  // elegir ni borrar y queda para siempre. Se espera el segundo extremo.
+  if (q.id == null && de.id == null && Math.hypot(q.x - de.x, q.y - de.y) < 20) return;
   const a = { id: nuevoId(), tipo: 'flecha', de, a: q, forma: 'recta', linea: 'solida' };
   S.nuevaFlecha = null; pintarAyudaFlecha();
   (S.f.anotaciones = S.f.anotaciones || []).push(a);

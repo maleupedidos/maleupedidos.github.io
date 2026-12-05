@@ -70,9 +70,28 @@ async function api(metodo, url, cuerpo) {
   if (metodo === 'DELETE') { const r = await _rpc('flujo_borrar_directo', { id }); if (!r || !r.ok) throw new Error((r && r.error) || 'no se pudo borrar'); return r; }
   if (metodo === 'PUT') {
     if (SOLO) throw new Error('en el celular los flujos son de solo lectura');
-    const una = async () => {
+    const una = async (datos, reintento) => {
+      datos = datos || cuerpo;
       const antes = (S.f && S.f.id === id && S.mtime) ? S.mtime : '';
-      const r = await _rpc('flujo_guardar_directo', { id, datos: cuerpo, antes });
+      const r = await _rpc('flujo_guardar_directo', { id, datos, antes });
+      if (r && r.conflicto && !reintento && typeof fusionar === 'function' && S.base && S.f && S.f.id === id) {
+        /* (5/12, bug 10) Otro guardó en el medio: en vez de tirar lo mío y reabrir, junto las dos versiones (lo que cambié
+           yo gana, lo que no toqué queda como lo dejó el otro), guardo eso y sigo con lo que se tocó mientras viajaba. */
+        const rr = await _rpc('flujo_pantalla', { id });
+        if (rr && rr.ok && rr.flujo) {
+          const mezcla = fusionar(S.base, datos, normalizar(rr.flujo));
+          S.mtime = rr.mtime;
+          const res = await una(mezcla, true);
+          if (S.f && S.f.id === id) {
+            const sel = S.sel, an = S.anot;
+            S.f = normalizar(fusionar(datos, S.f, mezcla)); S.base = JSON.parse(JSON.stringify(mezcla));
+            S.sel = sel && S.f.pasos.some(p => p.id === sel) ? sel : (sel === '__datos' ? sel : null);
+            S.anot = an && (S.f.anotaciones || []).some(a => a.id === an) ? an : null;
+            setTimeout(() => { try { renderCab(); renderCuerpo(); } catch (e) {} }, 0);
+          }
+          return Object.assign({}, res, { base: mezcla });
+        }
+      }
       if (r && r.conflicto) {
         /* Alguien (Lucas, otra pestaña) guardó este flujo después de que lo abriste: no se pisa. Se vuelve a abrir. */
         setTimeout(() => { S.sucio = false; abrir(id, true); }, 0);
@@ -82,7 +101,7 @@ async function api(metodo, url, cuerpo) {
       if (S.f && S.f.id === id && r.mtime) S.mtime = r.mtime;
       return { ok: true, actualizado: r.actualizado };
     };
-    const p = _filaPut.then(una, una);
+    const p = _filaPut.then(() => una(), () => una());
     _filaPut = p.catch(() => {});
     return p;
   }
