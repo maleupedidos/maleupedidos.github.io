@@ -231,6 +231,11 @@ body.lienzo-angosto .flota-der .btn.chico{padding-left:9px;padding-right:9px}
 .flechas g.x .toque{cursor:ew-resize}
 .flechas g:hover .fl,.flechas g.moviendo .fl{stroke:var(--o);stroke-width:2.2}
 .flechas g:hover .fl{marker-end:url(#puntaO)}
+/* (5/12, Tadeo: «tengo que poder seleccionar cada forma… si aprieto una flecha me debería dejar apretarla») */
+.flechas g.sel .fl{stroke:var(--o);stroke-width:2.6;marker-end:url(#puntaO)}
+.p-punto{position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#fff;border:2.5px solid var(--o);cursor:crosshair;z-index:5;box-sizing:border-box}
+.p-punto:hover{transform:scale(1.25)}
+#pfGhost{stroke:var(--o);stroke-width:2;stroke-dasharray:6 4;pointer-events:none}
 body.arrastrando .flechas .toque{pointer-events:none}
 .flota-der .btn:disabled{opacity:.35;cursor:default}
 .etq{position:absolute;transform:translate(-50%,-50%);background:var(--cr);font-size:12px;color:var(--ink2);padding:1px 6px;border-radius:6px;white-space:nowrap;cursor:text;font-weight:600}
@@ -1108,11 +1113,17 @@ function dibujarFlechas() {
     }
     const camino = trazo(pts);
     const clave = p.id + ':' + j;
-    d += '<g class="' + eje + (mov && mov.clave === clave ? ' moviendo' : '') + '" data-flecha="' + clave + '" data-k="' + k + '" data-eje="' + eje + '" data-codo="' + codo + '"><path class="fl" d="' + camino + '" marker-end="url(#punta)"/><path class="toque" d="' + camino + '"><title>Arrastrá para correr la flecha · doble clic: escribirle un texto (Sí, No…)</title></path></g>';
+    d += '<g class="' + eje + (mov && mov.clave === clave ? ' moviendo' : '') + (S.flSel === clave ? ' sel' : '') + '" data-flecha="' + clave + '" data-k="' + k + '" data-eje="' + eje + '" data-codo="' + codo + '"><path class="fl" d="' + camino + '" marker-end="url(#punta)"/><path class="toque" d="' + camino + '"><title>Arrastrá para correr la flecha · doble clic: escribirle un texto (Sí, No…)</title></path></g>';
     if (s.si) etqs.push('<div class="etq" data-etq-de="' + clave + '" title="Doble clic para cambiarlo" style="left:' + lx + 'px;top:' + ly + 'px">' + esc(s.si) + '</div>');
     S.etqLugar = S.etqLugar || {}; S.etqLugar[clave] = { x: lx, y: ly };
+    if (S.flSel === clave) {   // las dos puntas, para cambiar de dónde sale o adónde va
+      S.pflPts = [pts[0], pts[pts.length - 1]];
+      etqs.push('<i class="p-punto" data-extremo="de" title="Arrastrá a otra caja: la flecha sale de ahí" style="left:' + pts[0].x + 'px;top:' + pts[0].y + 'px"></i>');
+      etqs.push('<i class="p-punto" data-extremo="a" title="Arrastrá a otra caja: la flecha va ahí" style="left:' + pts[pts.length - 1].x + 'px;top:' + pts[pts.length - 1].y + 'px"></i>');
+    }
   }));
   svg.innerHTML = d;
+  pl.querySelectorAll('.p-punto').forEach(x => x.remove());
   pl.insertAdjacentHTML('beforeend', etqs.join(''));
   anotDibujarFlechas(R, RA, W, H);
 }
@@ -1299,7 +1310,7 @@ function terminarMov(abrir) {
   const m = mov; mov = null;
   // Solo se redibuja si la flecha se movió: redibujar en cada clic suelto reemplazaba la flecha entre los dos clics
   // y el doble clic caía sobre un elemento que ya no existía (2/12).
-  if (m.flecha) { if (m.activo) { cambio(false); dibujarFlechas(); } return; }
+  if (m.flecha) { if (m.activo) { cambio(false); dibujarFlechas(); } else if (abrir !== false) seleccionarFlecha(m.clave); return; }
   if (m.activo) { m.el.classList.remove('levantada'); cambio(false); dibujar(); if (S.sel && S.sel !== m.id && S.sel !== '__datos') seleccionar(m.id); }   // (5/12, bug 17)
   else if (abrir) seleccionar(m.id);
 }
@@ -1500,6 +1511,7 @@ $('#cuerpo').addEventListener('click', e => {
 
 /* ───────────────────────── Editor ───────────────────────── */
 function seleccionar(id) {
+  if (S.flSel) { S.flSel = null; dibujarFlechas(); }
   if (S.anot) { S.anot = null; document.querySelectorAll('#plano div[data-anot].sel').forEach(x => x.classList.remove('sel')); dibujarFlechas(); }
   S.sel = id;
   // (5/12, bug 8) Con el zoom automático, abrir el panel achicaba todo el diagrama y saltaba; con zoom a mano, la caja
@@ -1545,12 +1557,13 @@ function renderEditor() {
   const ed = $('#editorIn'), f = S.f;
   if (!f) { ed.innerHTML = '<div class="ed-cuerpo"><div class="ayuda">Acá vas a editar cada caja del flujo.</div></div>'; return; }
   if (S.anot && anotDe(S.anot)) return renderAnotEditor();
+  if (S.flSel && flSelDe()) return renderFlechaEditor();
   const p = f.pasos.find(x => x.id === S.sel);
   if (!p) return renderDatos();
   const k = formaDe(p);
   if (k !== 'paso') {
     ed.innerHTML =
-      '<div class="ed-cab"><b>' + (p.titulo ? esc(p.titulo) + ' <small>' + FORMAS[k].t + '</small>' : FORMAS[k].t) + '</b><button class="btn chico peligro" data-borrar-paso data-etq="Borrar" title="Borrar esta caja (tecla Supr)">Borrar</button><button class="btn chico" data-cerrar>Listo</button></div>' +
+      '<div class="ed-cab"><b>' + (p.titulo ? esc(p.titulo) + ' <small>' + FORMAS[k].t + '</small>' : FORMAS[k].t) + '</b><button class="btn chico" data-duplicar title="Duplicar (Ctrl+D)">Duplicar</button><button class="btn chico peligro" data-borrar-paso data-etq="Borrar" title="Borrar esta caja (tecla Supr)">Borrar</button><button class="btn chico" data-cerrar>Listo</button></div>' +
       '<div class="ed-cuerpo">' + selectorForma(p) +
       '<div><label class="lbl" for="e_titulo">' + FORMAS[k].lbl + '</label><input id="e_titulo" class="campo" data-p="titulo" value="' + esc(p.titulo) + '" placeholder="' + esc(relleno(p)) + '"' + (k === 'persona' ? ' data-sugiere="ref" autocomplete="off"' : '') + '>' + (k === 'persona' ? refErp(p.ref) : '') + '</div>' +
       '<div><label class="lbl" for="e_texto">' + (k === 'nota' ? 'Texto' : 'Aclaración <small>opcional' + (k === 'decision' || k === 'inicio' ? ', no se ve en la caja' : '') + '</small>') + '</label><textarea id="e_texto" class="campo" data-p="texto">' + esc(p.texto) + '</textarea></div>' +
@@ -1564,7 +1577,7 @@ function renderEditor() {
   const nums = numeros(f), ordenPasos = f.pasos.filter(esPaso), i = ordenPasos.indexOf(p);
   if (esMapa()) {
     ed.innerHTML =
-      '<div class="ed-cab"><b>Caja</b><button class="btn chico peligro" data-borrar-paso data-etq="Borrar" title="Borrar esta caja (tecla Supr)">Borrar</button><button class="btn chico" data-cerrar>Listo</button></div>' +
+      '<div class="ed-cab"><b>Caja</b><button class="btn chico" data-duplicar title="Duplicar (Ctrl+D)">Duplicar</button><button class="btn chico peligro" data-borrar-paso data-etq="Borrar" title="Borrar esta caja (tecla Supr)">Borrar</button><button class="btn chico" data-cerrar>Listo</button></div>' +
       '<div class="ed-cuerpo">' + selectorForma(p) +
       '<div><label class="lbl" for="e_titulo">Nombre <small>(es lo que va en la caja)</small></label><input id="e_titulo" class="campo" data-p="titulo" value="' + esc(p.titulo) + '" placeholder="' + esc(relleno(p)) + '"></div>' +
       '<div><label class="lbl" for="e_quien">Subtítulo <small>la línea chica de abajo</small></label><input id="e_quien" class="campo" data-p="quien" value="' + esc(p.quien) + '"></div>' +
@@ -1577,7 +1590,7 @@ function renderEditor() {
   }
   const otros = f.pasos.filter(x => x.id !== p.id && !p.siguientes.some(s => s.a === x.id));
   ed.innerHTML =
-    '<div class="ed-cab"><b>Paso ' + nums[p.id] + '</b><button class="btn chico peligro" data-borrar-paso data-etq="Borrar" title="Borrar esta caja (tecla Supr)">Borrar</button><button class="btn chico" data-cerrar>Listo</button></div>' +
+    '<div class="ed-cab"><b>Paso ' + nums[p.id] + '</b><button class="btn chico" data-duplicar title="Duplicar (Ctrl+D)">Duplicar</button><button class="btn chico peligro" data-borrar-paso data-etq="Borrar" title="Borrar esta caja (tecla Supr)">Borrar</button><button class="btn chico" data-cerrar>Listo</button></div>' +
     '<div class="ed-cuerpo">' + selectorForma(p) +
     '<div><label class="lbl" for="e_titulo">Qué pasa, en pocas palabras <small>(es lo que va en la caja)</small></label><input id="e_titulo" class="campo" data-p="titulo" value="' + esc(p.titulo) + '" placeholder="' + esc(relleno(p)) + '"></div>' +
     '<div><label class="lbl" for="e_quien">Quién lo hace</label><input id="e_quien" class="campo" data-p="quien" value="' + esc(p.quien) + '" placeholder="Lucas, yo, el representante…" data-sugiere="quienRef" autocomplete="off">' + refErp(p.quienRef) + '</div>' +
@@ -2041,7 +2054,7 @@ function anotDibujarFlechas(R, RA, W, H) {
   };
   let d = '<defs><marker id="aPunta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5C3A2A"/></marker>' +
     '<marker id="aPuntaO" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#F07D47"/></marker></defs>';
-  const extra = []; S.aflMedio = {};
+  const extra = []; S.aflMedio = {}; S.aflPts = {};
   anots().filter(a => a.tipo === 'flecha' && a.de && a.a).forEach(a => {
     const ra = rect(a.de), rb = rect(a.a);
     const pA = ra ? centro(ra) : suelto(a.de), pB = rb ? centro(rb) : suelto(a.a);
@@ -2058,12 +2071,112 @@ function anotDibujarFlechas(R, RA, W, H) {
     d += '<g class="a-fl' + (sel ? ' sel' : '') + (a.linea === 'punteada' ? ' punt' : '') + '" data-anot="' + a.id + '" data-tipo="flecha"><path class="fl" d="' + camino + '" marker-end="url(#' + (sel ? 'aPuntaO' : 'aPunta') + ')"/>' +
       '<path class="toque" d="' + camino + '"><title>Flecha libre · doble clic: escribirle un texto</title></path></g>';
     const mid = puntoMedio(pts); S.aflMedio[a.id] = mid;
+    S.aflPts[a.id] = [{ x: pts[0].x - S.off.x, y: pts[0].y - S.off.y }, { x: pts[pts.length - 1].x - S.off.x, y: pts[pts.length - 1].y - S.off.y }];
     if (a.texto) extra.push('<div class="a-fl-etq' + (sel ? ' sel' : '') + '" data-anot-etq="' + a.id + '" style="left:' + mid.x + 'px;top:' + mid.y + 'px">' + esc(a.texto) + '</div>');
     if (sel) [['de', pts[0]], ['a', pts[pts.length - 1]]].forEach(([k, q]) => extra.push('<i class="a-punto" data-punto="' + k + '" title="Arrastrá la punta: sobre una caja se engancha; en un lugar vacío queda suelta" style="left:' + q.x + 'px;top:' + q.y + 'px"></i>'));
   });
   svg.innerHTML = d;
   pl.insertAdjacentHTML('beforeend', extra.join(''));
 }
+/* ── (5/12) La flecha del proceso elegida: panel, puntas para reconectar, Supr ── */
+function flSelDe() {
+  if (!S.flSel || !S.f) return null;
+  const [pid, j] = S.flSel.split(':'), p = S.f.pasos.find(q => q.id === pid), s = p && p.siguientes[+j];
+  return s ? { p, s, j: +j } : null;
+}
+function seleccionarFlecha(clave) {
+  if (S.anot) { S.anot = null; document.querySelectorAll('#plano div[data-anot].sel').forEach(x => x.classList.remove('sel')); }
+  S.sel = null; S.flSel = clave;
+  document.querySelectorAll('#plano [data-caja].sel,[data-tarj].sel').forEach(x => x.classList.remove('sel'));
+  if (document.body.classList.contains('der-cerrada')) plegar('der', false);
+  document.body.classList.add('editando');
+  dibujarFlechas(); renderEditor();
+}
+function soltarFlecha() { if (!S.flSel) return; S.flSel = null; document.body.classList.remove('editando'); dibujarFlechas(); renderEditor(); }
+function renderFlechaEditor() {
+  const x = flSelDe(), dst = S.f.pasos.find(q => q.id === x.s.a), nom = q => q ? (q.titulo || relleno(q)) : '?';
+  $('#editorIn').innerHTML =
+    '<div class="ed-cab"><b>Flecha <small>del proceso</small></b><button class="btn chico peligro" data-fl-borrar title="Borrar (tecla Supr)">Borrar</button><button class="btn chico" data-fl-cerrar>Listo</button></div>' +
+    '<div class="ed-cuerpo"><div class="ayuda">De «' + esc(nom(x.p)) + '» a «' + esc(nom(dst)) + '». Arrastrala para correrla; arrastrá una punta naranja a otra caja para cambiar de dónde sale o adónde va.</div>' +
+    '<div><label class="lbl" for="fl_si">Texto <small>Sí, No, «si llegó completo»…</small></label><input id="fl_si" class="campo" data-fl="si" value="' + esc(x.s.si || '') + '"></div>' +
+    '<div class="botonera"><button class="btn chico" data-fl-invertir>Darla vuelta</button><button class="btn chico" data-fl-enderezar>Ubicar sola</button></div></div>';
+}
+function borrarFlechaSel() {
+  const x = flSelDe(); if (!x) return;
+  x.p.siguientes.splice(x.j, 1); S.flSel = null; document.body.classList.remove('editando'); cambio(); dibujar(); renderEditor();
+}
+$('#editor').addEventListener('input', e => { const x = flSelDe(); if (!x || e.target.dataset.fl !== 'si') return; const v = e.target.value; if (v.trim()) x.s.si = v; else delete x.s.si; cambio(false); dibujarFlechas(); });
+$('#editor').addEventListener('click', e => {
+  if (!S.flSel || !e.target.closest) return;
+  const x = flSelDe(); if (!x) return;
+  if (e.target.closest('[data-fl-cerrar]')) { e.stopPropagation(); return soltarFlecha(); }
+  if (e.target.closest('[data-fl-borrar]')) { e.stopPropagation(); return borrarFlechaSel(); }
+  if (e.target.closest('[data-fl-enderezar]')) { delete x.s.codoX; delete x.s.codoY; cambio(); dibujarFlechas(); return; }
+  if (e.target.closest('[data-fl-invertir]')) {
+    const dst = S.f.pasos.find(q => q.id === x.s.a); if (!dst || dst.siguientes.some(t => t.a === x.p.id)) return;
+    x.p.siguientes.splice(x.j, 1); const s = { a: x.p.id }; if (x.s.si) s.si = x.s.si; dst.siguientes.push(s);
+    S.flSel = dst.id + ':' + (dst.siguientes.length - 1); cambio(); dibujar(); renderEditor(); return;
+  }
+}, true);
+// Arrastrar una punta de la flecha elegida hasta otra caja.
+let pp = null;
+$('#cuerpo').addEventListener('mousedown', e => {
+  const h = e.target.closest && e.target.closest('.p-punto'); if (!h || e.button !== 0 || !flSelDe()) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  pp = { extremo: h.dataset.extremo, fijo: S.pflPts[h.dataset.extremo === 'a' ? 0 : 1] };
+}, true);
+document.addEventListener('mousemove', e => {
+  if (!pp) return;
+  const svg = $('#flechas'); if (!svg) return;
+  let g = $('#pfGhost'); if (!g) { g = document.createElementNS('http://www.w3.org/2000/svg', 'line'); g.id = 'pfGhost'; svg.appendChild(g); }
+  const q = aPlano(e.clientX, e.clientY);
+  g.setAttribute('x1', pp.fijo.x); g.setAttribute('y1', pp.fijo.y); g.setAttribute('x2', q.x + S.off.x); g.setAttribute('y2', q.y + S.off.y);
+});
+document.addEventListener('mouseup', e => {
+  if (!pp) return;
+  const m = pp; pp = null; const gh = $('#pfGhost'); if (gh) gh.remove();
+  const x = flSelDe(); if (!x) return;
+  const obj = objetoBajo(e.clientX, e.clientY), d = obj && S.f.pasos.find(q => q.id === obj.id);
+  if (d && m.extremo === 'a' && d.id !== x.p.id && d.id !== x.s.a && !x.p.siguientes.some(t => t.a === d.id)) {
+    x.s.a = d.id; delete x.s.codoX; delete x.s.codoY; cambio();
+  } else if (d && m.extremo === 'de' && d.id !== x.p.id && d.id !== x.s.a && !d.siguientes.some(t => t.a === x.s.a)) {
+    x.p.siguientes.splice(x.j, 1); delete x.s.codoX; delete x.s.codoY; d.siguientes.push(x.s);
+    S.flSel = d.id + ':' + (d.siguientes.length - 1); cambio();
+  }
+  dibujar(); renderEditor();
+});
+document.addEventListener('keydown', e => {
+  if (!S.flSel || !S.f || esCampo(document.activeElement)) return;
+  if (e.key === 'Delete' || e.key === 'Supr' || e.key === 'Backspace') { e.preventDefault(); borrarFlechaSel(); }
+  else if (e.key === 'Escape') soltarFlecha();
+});
+
+/* ── (5/12) Duplicar, copiar y pegar: cajas y anotaciones (texto, caja, llave, flecha libre). Ctrl+D duplica lo elegido;
+   Ctrl+C / Ctrl+V copia y pega (cada pegada se corre un poco). La copia nace sin flechas del proceso y, si es una
+   flecha libre, suelta (corrida al costado de la original). ── */
+function copiaDe() {
+  if (S.anot && anotDe(S.anot)) return { tipo: 'anot', obj: JSON.parse(JSON.stringify(anotDe(S.anot))), pts: S.aflPts && S.aflPts[S.anot] };
+  const p = S.f && S.f.pasos.find(x => x.id === S.sel); if (p) return { tipo: 'caja', obj: JSON.parse(JSON.stringify(p)) };
+  return null;
+}
+function pegar(c, n) {
+  const f = S.f; if (!f || !c || aprobado(f) || (typeof SOLO !== 'undefined' && SOLO)) return;
+  const d = 40 * (n || 1), o = JSON.parse(JSON.stringify(c.obj)); o.id = nuevoId();
+  if (c.tipo === 'caja') { o.siguientes = []; if (o.pos) o.pos = lugarLibre({ x: o.pos.x + d, y: o.pos.y + d }); f.pasos.push(o); trasAgregar(o); return o.id; }
+  if (o.pos) o.pos = { x: g10(o.pos.x + d), y: g10(o.pos.y + d) };
+  if (o.tipo === 'flecha') ['de', 'a'].forEach((k, i) => { const q = o[k].id == null ? o[k] : (c.pts ? c.pts[i] : o[k]); o[k] = { x: g10((q.x || 0) + d), y: g10((q.y || 0) + d) }; });
+  (f.anotaciones = f.anotaciones || []).push(o); S.sel = null; S.anot = o.id; cambio(false);
+  dibujar().then(() => anotSeleccionar(o.id));
+  return o.id;
+}
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || !S.f || esCampo(document.activeElement) || S.vista !== 'diagrama') return;
+  const k = e.key.toLowerCase();
+  if (k === 'd') { const c = copiaDe(); if (c) { e.preventDefault(); pegar(c, 1); } }
+  else if (k === 'c') { const c = copiaDe(); if (c) { S.porta = c; S.pegadas = 0; } }
+  else if (k === 'v' && S.porta) { e.preventDefault(); pegar(S.porta, ++S.pegadas); }
+});
+document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-duplicar]')) { const c = copiaDe(); if (c) pegar(c, 1); } });
 function puntoMedio(pts) {
   let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
   let r = L / 2;
@@ -2106,7 +2219,7 @@ function anotRepintar(a) {
   dibujarFlechas(); aplicarZoom();
 }
 function anotSeleccionar(id) {
-  S.sel = null; S.anot = id;
+  S.sel = null; S.anot = id; S.flSel = null;
   document.querySelectorAll('#plano [data-caja].sel,[data-tarj].sel').forEach(x => x.classList.remove('sel'));
   if (id && document.body.classList.contains('der-cerrada')) plegar('der', false);
   document.body.classList.toggle('editando', !!id);
@@ -2212,7 +2325,7 @@ function renderAnotEditor() {
   const a = anotDe(S.anot), ed = $('#editorIn');
   const opc = (lbl, k, xs, def) => '<div><span class="lbl">' + lbl + '</span><div class="a-opc">' + xs.map(([v, t, ico]) => '<button type="button" class="' + ((a[k] || def) === v ? 'act' : '') + '" data-anot-set="' + k + '" data-v="' + v + '">' + (ico || '') + esc(t) + '</button>').join('') + '</div></div>';
   const campo = (lbl, k, area) => '<div><label class="lbl" for="a_' + k + '">' + lbl + '</label>' + (area ? '<textarea id="a_' + k + '" class="campo" data-anot-campo="' + k + '">' + esc(a[k]) + '</textarea>' : '<input id="a_' + k + '" class="campo" data-anot-campo="' + k + '" value="' + esc(a[k]) + '">') + '</div>';
-  let h = '<div class="ed-cab"><b>' + ANOT[a.tipo].t + ' <span class="a-tag">anotación</span></b><button class="btn chico peligro" data-anot-borrar title="Borrar (tecla Supr)">Borrar</button><button class="btn chico" data-anot-cerrar>Listo</button></div><div class="ed-cuerpo">';
+  let h = '<div class="ed-cab"><b>' + ANOT[a.tipo].t + ' <span class="a-tag">anotación</span></b><button class="btn chico" data-duplicar title="Duplicar (Ctrl+D)">Duplicar</button><button class="btn chico peligro" data-anot-borrar title="Borrar (tecla Supr)">Borrar</button><button class="btn chico" data-anot-cerrar>Listo</button></div><div class="ed-cuerpo">';
   if (a.tipo === 'caja') h += campo('Título', 'titulo') + opc('Color', 'color', Object.keys(ANOT_COLOR).map(k => [k, ANOT_COLOR[k][2], '<i class="a-mues" style="background:' + ANOT_COLOR[k][0] + ';border-color:' + ANOT_COLOR[k][1] + '"></i>']), 'crema');
   else h += campo(a.tipo === 'texto' ? 'Texto' : a.tipo === 'llave' ? 'Etiqueta' : 'Texto sobre la flecha <small>opcional</small>', 'texto', a.tipo === 'texto');
   if (a.tipo === 'llave') h += opc('Hacia dónde', 'dir', [['izq', '{  Izquierda'], ['der', '}  Derecha'], ['arriba', 'Arriba'], ['abajo', 'Abajo']], 'izq');
@@ -2250,7 +2363,7 @@ $('#cuerpo').addEventListener('mousedown', e => {
   if (!pt && !el) return;
   e.preventDefault(); e.stopPropagation();
   const id = pt ? S.anot : (el.dataset.anot || el.dataset.anotEtq), a = anotDe(id); if (!a) return;
-  am = { id, modo: pt ? pt.dataset.punto : tir ? tir.dataset.tirador : 'mover', x0: e.clientX, y0: e.clientY, a0: JSON.parse(JSON.stringify(a)), activo: false };
+  am = { id, modo: pt ? pt.dataset.punto : tir ? tir.dataset.tirador : 'mover', x0: e.clientX, y0: e.clientY, a0: JSON.parse(JSON.stringify(a)), activo: false, pts0: a.tipo === 'flecha' && S.aflPts ? S.aflPts[id] : null };
 }, true);
 document.addEventListener('mousemove', e => {
   if (!am) return;
@@ -2259,7 +2372,9 @@ document.addEventListener('mousemove', e => {
   const dx = (e.clientX - am.x0) / S.zoom, dy = (e.clientY - am.y0) / S.zoom;
   if (am.modo === 'mover') {
     if (b.pos) a.pos = { x: g10(b.pos.x + dx), y: g10(b.pos.y + dy) };
-    ['de', 'a'].forEach(k => { if (b[k] && b[k].id == null) a[k] = { x: g10(b[k].x + dx), y: g10(b[k].y + dy) }; });
+    // (5/12) Las puntas pegadas a una caja también se mueven (se despegan), como en cualquier app de flujos: antes
+    // arrastrar una flecha enganchada no hacía nada.
+    ['de', 'a'].forEach((k, i) => { if (!b[k]) return; const q = b[k].id == null ? b[k] : (am.pts0 ? am.pts0[i] : null); if (q) a[k] = { x: g10(q.x + dx), y: g10(q.y + dy) }; });
   } else if (am.modo === 'se') { a.w = Math.max(80, g10(b.w + dx)); a.h = Math.max(50, g10(b.h + dy)); }
   else if (am.modo === 'e') { if (a.tipo === 'llave') a.largo = Math.max(30, g10(b.largo + dx)); else a.w = Math.max(60, g10(b.w + dx)); }
   else if (am.modo === 's') a.largo = Math.max(30, g10(b.largo + dy));
