@@ -87,7 +87,7 @@ async function girarMouse(page, fr, id, g, shift) {
   assert.equal(await fr.evaluate(() => S.anot), 'L', 'elegida');
   assert.equal(await visibles(fr, 'L', '.a-giro'), 1, 'círculo de girar');
   assert.equal(await fr.locator('#plano .a-pico').count(), 0, 'sin rombo del pico');
-  assert.equal(await visibles(fr, 'L', '.c-tir'), 4, 'angosta: las cuatro agarraderas de los lados');
+  assert.equal(await visibles(fr, 'L', '.c-tir'), 2, 'angosta: solo las dos puntas (6/12, pedido 4: antes eran las cuatro de los lados)');
   assert.equal(await fr.evaluate(() => [...document.querySelectorAll('button')].filter(b => /^\s*Girar/.test(b.textContent) && b.offsetParent).length), 0, 'sin botón «Girar»');
   assert.equal(await fr.locator('[data-caja="c1"] .a-giro').count(), 0, 'una caja de paso no tiene círculo');
   pasa('elegida: círculo de girar y agarraderas (sin rombo); sin botón «Girar»; las cajas de pasos no giran');
