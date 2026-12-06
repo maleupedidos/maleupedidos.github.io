@@ -99,7 +99,7 @@ const dif = (a, b) => Object.keys(a).filter(k => JSON.stringify(a[k]) !== JSON.s
 
 async function compu(br) {
   const A = await abrir(br, { viewport: { width: 1366, height: 1000 } });
-  const probar = async (id, fn) => { try { await recargar(A); await fn(); } catch (e) { marcar(id, '?', 'la prueba reventó: ' + e.message.split('\n')[0]); } };
+  const probar = async (id, fn) => { if (process.env.PROBAR && !new RegExp(process.env.PROBAR).test(id)) return; try { await recargar(A); await fn(); } catch (e) { marcar(id, '?', 'la prueba reventó: ' + e.message.split('\n')[0]); } };
 
   // ── 1. Herramientas de una tecla, con nada elegido: ¿cambia algo?
   for (const k of ['v', 'h', 't', 'n', 's', 'r', 'o', 'l', 'd', 'p', 'e', 'c', 'f', 'm', 'g', '1', '2']) {
@@ -353,7 +353,8 @@ async function compu(br) {
   });
   await probar('flecha: doble clic escribe', async () => {
     const m = await medioFlecha(A); await A.page.mouse.dblclick(m.x, m.y); await T(400); const b = await est(A.fr);
-    marcar('flecha: doble clic escribe', /INPUT|TEXTAREA/.test(b.foco) ? '✅' : '❌', 'foco ' + b.foco);
+    await A.page.keyboard.press('Escape'); await T(200); await A.page.mouse.click(m.x, m.y); await T(400); await A.page.mouse.dblclick(m.x, m.y); await T(400); const c = await est(A.fr);
+    marcar('flecha: doble clic escribe', /INPUT|TEXTAREA/.test(b.foco) ? '✅' : '❌', 'doble clic sobre la flecha sin elegir: foco ' + b.foco + ' · ya elegida: foco ' + c.foco + (/INPUT/.test(c.foco) && !/INPUT/.test(b.foco) ? ' (el primer clic la redibuja y Chrome no dispara el dblclick: probable bug)' : ''));
   });
   await probar('flecha libre: Shift recta', async () => {
     marcar('flecha libre: Shift recta', '❌', 'nuevaFlechaClic (index.html ~2782) no mira shiftKey: dos clics, sin forzar horizontal/vertical');
@@ -371,9 +372,10 @@ async function compu(br) {
     marcar('elegir paso y escribir', /Hola/.test(t || '') ? '✅' : '❌', 'título después de escribir: «' + t + '»');
   });
   await probar('doble clic edita', async () => {
+    const c2 = centro(await bb(A, '[data-caja="c3"]')); await A.page.mouse.dblclick(c2.x, c2.y); await T(500); const d = await est(A.fr);
+    await recargar(A);
     const c = centro(await bb(A, '#plano div[data-anot="T"]')); await A.page.mouse.dblclick(c.x, c.y); await T(400); const b = await est(A.fr);
-    const c2 = centro(await bb(A, '[data-caja="c3"]')); await A.page.mouse.dblclick(c2.x, c2.y); await T(400); const d = await est(A.fr);
-    marcar('doble clic edita', (b.editando || /INPUT|TEXTAREA/.test(b.foco)) && /INPUT|TEXTAREA/.test(d.foco) ? '✅' : '❌', 'texto: ' + b.foco + (b.editando ? ' (en el lugar)' : '') + ' · paso: ' + d.foco + '#' + d.focoId + ' (en el panel, no en la caja)');
+    marcar('doble clic edita', (b.editando || /INPUT|TEXTAREA/.test(b.foco)) && /INPUT|TEXTAREA/.test(d.foco) ? '✅' : '❌', 'texto: ' + b.foco + (b.editando ? ' (en el lugar)' : '') + ' · paso: ' + d.foco + '#' + d.focoId + ' (el paso se escribe en el panel, no en la caja)');
   });
 
   // ── 15. Deshacer
@@ -385,7 +387,7 @@ async function compu(br) {
   // ── 16. Zoom y desplazamiento
   await probar('rueda = zoom', async () => {
     const v = await vacio(A), a = await est(A.fr); await A.page.mouse.move(v.x, v.y); await A.page.mouse.wheel(0, -300); await T(300); const b = await est(A.fr);
-    marcar('rueda = zoom', b.zoom !== a.zoom ? '✅' : '❌', 'rueda sola: zoom ' + a.zoom + ' → ' + b.zoom + ', scroll ' + [a.sy, b.sy] + ' (hoy la rueda scrollea; Ctrl+rueda hace zoom)');
+    marcar('rueda = zoom', b.zoom !== a.zoom ? '✅' : '❌', 'rueda sola: zoom ' + a.zoom + ' → ' + b.zoom + ', scroll ' + [a.sy, b.sy] + ' (la rueda sola no hace nada; Ctrl+rueda hace zoom)');
   });
   await probar('Ctrl+rueda = zoom', async () => {
     const v = await vacio(A), a = await est(A.fr); await A.page.mouse.move(v.x, v.y); await A.page.keyboard.down('Control'); await A.page.mouse.wheel(0, -200); await A.page.keyboard.up('Control'); await T(300); const b = await est(A.fr);
@@ -442,7 +444,7 @@ async function ipad(br) {
     await toque('touchEnd', []); await T(500);
   };
   const tap = async p => { await toque('touchStart', [{ x: p.x, y: p.y }]); await T(60); await toque('touchEnd', []); await T(450); };
-  const probar = async (id, fn) => { try { await recargar(A); await fn(); } catch (e) { marcar(id, '?', 'la prueba reventó: ' + e.message.split('\n')[0]); } };
+  const probar = async (id, fn) => { if (process.env.PROBAR && !new RegExp(process.env.PROBAR).test(id)) return; try { await recargar(A); await fn(); } catch (e) { marcar(id, '?', 'la prueba reventó: ' + e.message.split('\n')[0]); } };
 
   await probar('iPad: un toque elige', async () => {
     await tap(centro(await bb(A, '[data-caja="c3"]'))); const a = await est(A.fr);

@@ -66,7 +66,9 @@ async function arrastrarMouse(page, a, b, shift) {
 }
 async function girarMouse(page, fr, id, g, shift) {
   const c = centroBB(await LL(fr, id).boundingBox()), h = centroBB(await fr.locator('#plano div[data-anot="' + id + '"] > .a-giro').boundingBox());
-  await arrastrarMouse(page, h, aGrados(c, g, 160), shift);
+  // (6/12) El círculo está abajo a la izquierda (como Miro) y gira lo que se corre desde donde se agarró.
+  const ang0 = (await dato(fr, id)).ang || 0, hAng = Math.atan2(h.x - c.x, -(h.y - c.y)) * 180 / Math.PI;
+  await arrastrarMouse(page, h, aGrados(c, hAng + g - ang0, 160), shift);
   return (await dato(fr, id)).ang || 0;
 }
 
@@ -167,7 +169,7 @@ async function girarMouse(page, fr, id, g, shift) {
     const e = document.querySelector('#plano div[data-anot="L"] > ' + s), r = e.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
     return [[20, 0], [-20, 0], [0, 20], [0, -20]].slice(0, n).every(([dx, dy]) => document.elementFromPoint(cx + dx, cy + dy) === e) ? 1 : s; }));
   assert.deepEqual(area, [1, 1], 'iPad: tiradores de 44 px ' + JSON.stringify(area));
-  const gIpad = async gr => { const c = centroBB(await LL(fr).boundingBox()), h = centroBB(await LL(fr).locator('> .a-giro').boundingBox()); await dedo(h, aGrados(c, gr, 200)); return (await dato(fr, 'L')).ang; };
+  const gIpad = async gr => { const c = centroBB(await LL(fr).boundingBox()), h = centroBB(await LL(fr).locator('> .a-giro').boundingBox()), ang0 = (await dato(fr, 'L')).ang || 0, hAng = Math.atan2(h.x - c.x, -(h.y - c.y)) * 180 / Math.PI; await dedo(h, aGrados(c, hAng + gr - ang0, 200)); return (await dato(fr, 'L')).ang; };
   const a45 = await gIpad(45), a90 = await gIpad(92);
   assert(Math.abs(a45 - 45) <= 1 && a90 === 90, 'iPad: giró ' + a45 + ' y ' + a90);
   const h0 = (await dato(fr, 'L')).h, tsI = centroBB(await LL(fr).locator('> .c-tir[data-ctir="s"]').boundingBox());

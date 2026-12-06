@@ -7,7 +7,7 @@
 // (por ejemplo, un atajo de teclado en el iPad). p = categoría de prioridad; x = choca con algo que Tadeo ya usa.
 const fs = require('fs'), path = require('path');
 const R = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')), VER = process.argv[3] || '';
-const lineas = fs.readFileSync(path.join(__dirname, 'miro-checklist.md'), 'utf8').split('\n');
+const lineas = fs.readFileSync(path.join(__dirname, 'miro-checklist.md'), 'utf8').split(/\r?\n/);
 const NA = (n, p) => ({ c: 'N/A', i: 'N/A', n, p: p || 'fue' });
 const K = (c, n, p, x) => ({ c, i: '—', n, p, x });          // de teclado: en el iPad no corresponde
 const C = {
@@ -25,7 +25,7 @@ const C = {
   21: K('@Ctrl+C / Ctrl+V|@Ctrl+X', 'Copiar/pegar y cortar', 'cop'),
   22: K('@Ctrl+D', 'Duplicar', 'dup'), 23: K('@Alt+arrastrar', 'Alt+arrastrar', 'dup'), 24: K('@Alt+flechas', 'Alt+flechas', 'dup'),
   25: K('@Ctrl+clic suma', 'Ctrl+clic', 'sel'), 26: K('@Ctrl+A', 'Seleccionar todo', 'sel'), 27: K('@Enter edita|@Enter edita anotación', 'Enter edita', 'tex'),
-  28: K('@Esc deselecciona', 'Esc', 'sel'), 29: K('@Backspace borra', 'Backspace (Windows) borra; Supr ya borraba', 'sel'),
+  28: K('@Esc deselecciona', 'Esc', 'sel'), 29: K('@Backspace borra', 'Backspace no borra nada (solo una flecha elegida). Supr borra la anotación, pero un paso no se borró en la prueba (el «Borrar» del panel pide un segundo toque)', 'sel'),
   30: K('@Ctrl+G / Ctrl+Shift+G', 'Agrupar con teclado', 'agr'),
   31: K('@Ctrl+Shift+L', 'No hay bloqueo (la prueba mira si el objeto queda quieto)', 'blo'), 32: K('❌', 'No hay bloqueo protegido', 'blo'),
   33: K('@PgUp / PgDn', 'Traer al frente / adelantar', 'cap'), 34: K('@PgUp / PgDn', 'Mandar al fondo / atrasar', 'cap'),
@@ -145,16 +145,16 @@ const C = {
   200: { c: '✅', i: '✅', n: 'Historial de la sesión (100 pasos, Miro 30); se pierde al recargar (HIST en memoria)', p: 'des' },
   201: { c: '✅', i: '✅', n: 'Un solo editor por vez: solo deshace lo propio', p: 'des' },
   202: { c: '@botones de deshacer', i: '✅', n: 'Botones apagados hasta la primera acción', p: 'des' },
-  203: { c: '@rueda = zoom', i: '—', n: 'La rueda sola scrollea; zoom con Ctrl+rueda o Espacio+rueda', p: 'zoo', x: 'hoy la rueda scrollea el lienzo' },
+  203: { c: '@rueda = zoom', i: '—', n: 'La rueda sola no hace nada: el lienzo tiene overflow:hidden a ≥900 px (CSS línea ~123) y el manejador de rueda solo actúa con Ctrl o Espacio. No choca con nada que Tadeo use', p: 'zoo' },
   204: { c: '@botón derecho panea', i: '—', n: 'Botón derecho + arrastrar', p: 'zoo' },
   205: { c: '@Espacio+arrastrar', i: '—', n: 'Espacio + arrastrar', p: 'zoo' },
-  206: { c: '@Ctrl+rueda = zoom', i: '—', n: 'Trackpad: dos dedos scrollean (nativo) y pellizcar llega como Ctrl+rueda → zoom', p: 'zoo' },
-  207: { c: '@Ctrl+rueda = zoom', i: '—', n: 'Hoy se comporta siempre como el modo Trackpad de Miro', p: 'zoo' },
+  206: { c: '@Ctrl+rueda = zoom|@rueda = zoom', i: '—', n: 'Trackpad: pellizcar llega como Ctrl+rueda → zoom; deslizar dos dedos no panea (rueda sin Ctrl = nada)', p: 'zoo' },
+  207: { c: '@Ctrl+rueda = zoom|@rueda = zoom', i: '—', n: 'Ctrl+rueda hace zoom, pero la rueda sola no desplaza (modo Trackpad a medias)', p: 'zoo' },
   208: { c: '❌', i: '—', n: 'No hay modo Mouse (dos dedos = zoom)', p: 'zoo' }, 209: { c: '❌', i: '—', n: 'Sin auto-switch mouse/trackpad', p: 'zoo' },
   210: NA('No hay modo Mano', 'zoo'),
   211: { c: '@clic en el %', i: '❌', n: 'El % hace «Ajustar» directo, sin menú', p: 'zoo' }, 212: NA('No hay minimapa'),
   213: { c: '@Alt+1 / Alt+2|@Ctrl+± / Ctrl+0', i: '—', n: 'Alt+1 / Alt+2 / Ctrl+0', p: 'zoo' },
-  214: { c: '—', i: '@iPad: un dedo en el vacío desplaza|@iPad: dos dedos desplazan', n: 'Uno o dos dedos desplazan', p: 'ipa' },
+  214: { c: '—', i: '@iPad: un dedo en el vacío desplaza|@iPad: dos dedos desplazan', n: 'Con CDP ni uno ni dos dedos desplazan: el lienzo tiene overflow:hidden a ≥900 px (el iPad mide 1024) y no hay paneo propio con el dedo. Confirmar en el iPad real', p: 'ipa' },
   215: { c: '—', i: '@iPad: un toque elige', n: 'Un toque elige', p: 'ipa' },
   216: { c: '—', i: '@iPad: apretar y mover (paso, sin esperar)|@iPad: mover anotación', n: 'Apretar y mover arrastra: el paso pide 350 ms quieto antes; la anotación no se arrastra con el dedo', p: 'ipa' },
   217: { c: '—', i: '@iPad: mantener y arrastrar = rectángulo', n: 'Toque largo + arrastrar = rectángulo (v1504)', p: 'ipa' },
