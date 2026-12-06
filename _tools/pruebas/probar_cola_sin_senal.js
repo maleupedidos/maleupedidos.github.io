@@ -34,7 +34,8 @@ const SESJS = SES ? `try{localStorage.setItem('maleu_panel_session',JSON.stringi
   localStorage.setItem('mc_sbses',${JSON.stringify(JSON.stringify({ u: 'santos', url: SB, key: PUB, access: SES.access_token, refresh: SES.refresh_token, hasta: Date.now() + 50 * 60e3, modo: 'si', todos: true }))});}catch(e){}` : '';
 const PED = { h: 'Home', id: '99991', r: -99991, c: 'PRUEBA Cola', t: '1100000000', $: 1000, fp: 'Efectivo', ep: 'No Cobrado', es: 'Pendiente', fe: '' };
 (async () => {
-  const br = await pw.webkit.launch();
+  /* MOTOR=chromium cuando Windows bloquea el WebKit de Playwright (Code Integrity, desde el 23/11/2026). */
+  const br = await (process.env.MOTOR === 'chromium' ? pw.chromium : pw.webkit).launch();
   const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
   await ctx.addInitScript(SESJS + INTERCEPTA + `try{localStorage.setItem('maleu_ruta_purge_v58',String(Date.now()));}catch(e){}`);
   const pg = await ctx.newPage();
@@ -76,13 +77,15 @@ const PED = { h: 'Home', id: '99991', r: -99991, c: 'PRUEBA Cola', t: '110000000
       syncQueue.push({ action: 'marcarCobrado', hoja: p.h, id: p.id, row: p.r, cliente: p.c, formaPago: 'Efectivo', ef: 1000, tr: 0, propina: 0, repartidor: 'PRUEBA', ts: t });
       syncQueue.push({ action: 'marcarEntregado', hoja: p.h, id: p.id, row: p.r, cobrado: true, propina: 0, repartidor: 'PRUEBA', ts: t });
       saveLocal(); }, [ped, ts40]);
-    /* Reabre la app (la regla de 30 min corre al cargar). La base todavía no lo tiene hecho. */
-    await pg.addInitScript(`window.__resp=function(b){return b.action==='cobroYa'?{ok:true,cobrados:[],entregados:[]}:{ok:true};};`);
+    /* Reabre la app (la regla de 30 min corre al cargar). La base todavía no lo tiene hecho, pero (1077) ALGUIEN TOCÓ EL
+       PEDIDO después del toque (`tocados`): no se reenvía solo, va al cartel. Es la guarda del caso Iñaki y Gonzalo. */
+    await pg.addInitScript(`window.__resp=function(b){return b.action==='cobroYa'?{ok:true,cobrados:[],entregados:[],tocados:['Home|99991']}:{ok:true};};`);
     await abrirRuta();
-    await pg.waitForTimeout(2500);
+    await pg.waitForTimeout(4000);
     const hhmm = await pg.evaluate((t) => { const d = new Date(t); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }, ts40);
-    const c3 = await pg.evaluate(() => ({ rech: rutSyncRechazados.length, cola: syncQueue.length, banner: (document.getElementById('syncBanner') || {}).textContent }));
-    chk('las dos pasaron a «No se pudo guardar» (más de 30 min, con plata: decide la persona)', c3.rech === 2 && c3.cola === 0, c3);
+    const c3 = await pg.evaluate(() => ({ rech: rutSyncRechazados.length, cola: syncQueue.length, banner: (document.getElementById('syncBanner') || {}).textContent,
+      envios: __posts.filter((x) => x.action === 'marcarCobrado' || x.action === 'marcarEntregado').length }));
+    chk('pedido TOCADO después del toque: las dos van a «No se pudo guardar» y no sale nada solo', c3.rech === 2 && c3.cola === 0 && c3.envios === 0, c3);
     await pg.evaluate(() => rutVerRechazados()); await pg.waitForTimeout(400);
     const txt = await pg.evaluate(() => Array.from(document.querySelectorAll('.rut-rech-tit')).map((e) => e.textContent));
     chk('el cartel dice «PRUEBA Cola · Cobro $1.000 por efectivo · lo marcaste hoy ' + hhmm + '»', txt.some((t) => /^PRUEBA Cola · Cobro \$\s?1\.000 por efectivo · lo marcaste hoy /.test(t) && t.indexOf(hhmm) >= 0), txt);
@@ -100,10 +103,38 @@ const PED = { h: 'Home', id: '99991', r: -99991, c: 'PRUEBA Cola', t: '110000000
     await pg.addInitScript(`window.__resp=function(b){return b.action==='cobroYa'?{ok:true,cobrados:['Home|99991'],entregados:['Home|99991']}:{ok:true};};`);
     let toast = '';
     await abrirRuta();
-    for (let i = 0; i < 20 && !toast; i++) { toast = await pg.evaluate(() => { const t = document.getElementById('rutToast'); return t ? t.textContent : ''; }); if (!/ya estaba/.test(toast)) toast = ''; await pg.waitForTimeout(300); }
-    const c4 = await pg.evaluate(() => ({ rech: rutSyncRechazados.length, cola: syncQueue.length }));
+    for (let i = 0; i < 40 && !toast; i++) { toast = await pg.evaluate(() => { const t = document.getElementById('rutToast'); return t ? t.textContent : ''; }); if (!/ya estaba/.test(toast)) toast = ''; await pg.waitForTimeout(300); }
+    const c4 = await pg.evaluate(() => ({ rech: rutSyncRechazados.length, cola: syncQueue.length, posts: __posts.map((x) => x.action + ':' + JSON.stringify(x.pedidos || '')), tt: (document.getElementById('rutToast') || {}).textContent, fic: typeof _cobFichaHasta !== 'undefined' ? _cobFichaHasta - Date.now() : null }));
     chk('las dos salieron solas (nunca dos veces)', c4.rech === 0 && c4.cola === 0, c4);
-    chk('con una línea: «PRUEBA Cola ya estaba entregada y cobrada en el sistema»', /PRUEBA Cola ya estaba entregada y cobrada en el sistema/.test(toast), toast);
+    chk('con una línea: «PRUEBA Cola ya estaba entregada y cobrada en el sistema»', /PRUEBA Cola ya estaba entregada y cobrada en el sistema/.test(toast), c4);
+
+    /* (6/12/2026, 1077) El caso de Tatu con Eloisa: Entregado + Cobrado, la app de fondo más de 30 min, se abre de cero. */
+    console.log('\n== 5. Mismo día, la base dice que no está hecho y nadie lo tocó: se guarda SOLO ==\n');
+    await pg.evaluate(([p, t]) => { syncQueue.length = 0; rutSyncRechazados.length = 0; window.__posts = [];
+      syncQueue.push({ action: 'marcarCobrado', hoja: p.h, id: p.id, row: p.r, cliente: p.c, formaPago: 'Transferencia', ef: 0, tr: 1000, propina: 0, opCobro: 'opPRUEBAcola', ts: t });
+      syncQueue.push({ action: 'marcarEntregado', hoja: p.h, id: p.id, row: p.r, cobrado: true, propina: 0, ts: t }); saveLocal(); }, [ped, ts40]);
+    await pg.addInitScript(`window.__resp=function(b){return b.action==='cobroYa'?{ok:true,cobrados:[],entregados:[],tocados:[]}:{ok:true};};`);
+    await abrirRuta();
+    await pg.waitForFunction(() => __posts.filter((x) => x.action === 'marcarCobrado' || x.action === 'marcarEntregado').length >= 2, null, { timeout: 30000 }).catch(() => {});
+    await pg.waitForTimeout(1500);
+    const c5 = await pg.evaluate(() => ({ rech: rutSyncRechazados.length, cola: syncQueue.length,
+      env: __posts.filter((x) => x.action === 'marcarCobrado' || x.action === 'marcarEntregado').map((x) => ({ a: x.action, ts: x.ts, op: x.opCobro, auto: x._reenvioAuto, reint: x.__reint })),
+      pregunta: (__posts.filter((x) => x.action === 'cobroYa').map((x) => x.pedidos || []).pop() || []),
+      logs: __posts.filter((x) => x.action === 'syncRechazado').length, banner: (document.getElementById('syncBanner') || {}).textContent }));
+    chk('le preguntó a la base con la hora del toque y su ts (desde/toque)', c5.pregunta.length >= 1 && c5.pregunta.every((x) => String(x.desde) === String(ts40) && String(x.toque) === String(ts40)), c5.pregunta);
+    chk('se mandaron solas las dos, sin cartel', c5.rech === 0 && c5.cola === 0 && c5.env.length === 2, c5);
+    chk('la operación ORIGINAL: mismo ts (mismo clientOpId) y mismo opCobro', c5.env.length === 2 && c5.env.every((x) => Number(x.ts) === ts40) && c5.env.filter((x) => x.a === 'marcarCobrado').every((x) => x.op === 'opPRUEBAcola'), c5.env);
+    chk('queda anotado en la orden (`_reenvioAuto`), y `__reint` no viaja', c5.env.every((x) => Number(x.auto) > 0 && x.reint === undefined), c5.env);
+    chk('no deja constancia de «no se pudo guardar» (se guardó)', c5.logs === 0, c5);
+
+    console.log('\n== 6. Del día anterior: al cartel, como siempre ==\n');
+    const tsAyer = await pg.evaluate(() => Date.now() - 26 * 3600e3);
+    await pg.evaluate(([p, t]) => { syncQueue.length = 0; rutSyncRechazados.length = 0; window.__posts = [];
+      syncQueue.push({ action: 'marcarCobrado', hoja: p.h, id: p.id, row: p.r, cliente: p.c, formaPago: 'Transferencia', ef: 0, tr: 1000, propina: 0, ts: t }); saveLocal(); }, [ped, tsAyer]);
+    await abrirRuta();
+    await pg.waitForTimeout(4500);
+    const c6 = await pg.evaluate(() => ({ rech: rutSyncRechazados.length, cola: syncQueue.length, envios: __posts.filter((x) => x.action === 'marcarCobrado').length }));
+    chk('el cobro de ayer queda en el cartel y no sale solo', c6.rech === 1 && c6.cola === 0 && c6.envios === 0, c6);
     const propios = errs.filter((e) => !/script\.google\.com/.test(e));   /* ?prueba=1 no tiene backend: esas lecturas fallan a propósito */
     chk('ni un error de la página', propios.length === 0, propios.slice(0, 3));
   } catch (e) { console.log('  reventó la prueba: ' + (e && e.stack || e)); mal++; }

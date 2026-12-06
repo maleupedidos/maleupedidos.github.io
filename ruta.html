@@ -3084,13 +3084,20 @@ function loadLocal(){try{var d=JSON.parse(localStorage.getItem('maleu_ruta')||'{
            render sale antes y el aviso no aparecia (lo agarro probar_cola_no_tira). */
         /* Antes de avisar y de dejar constancia: lo que ya esta cobrado sale solo (18/10/2026). */
         var _regsV=rutSyncRechazados.filter(function(r){return r.por==='vieja'&&r.t===_now;});
-        setTimeout(function(){_rutSacarCobrados(_regsV,function(quedan){quedan.forEach(function(r){_rutLogRechazo(r.item,_motV,'vieja');});});},1500);}
+        /* (6/12/2026, 1077) Lo de plata del mismo día que nadie tocó vuelve solo a la cola: ver `_rutViejasDelDia`. */
+        setTimeout(function(){_rutSacarCobrados(_regsV,function(quedan){_rutViejasDelDia(quedan,function(resto){resto.forEach(function(r){_rutLogRechazo(r.item,_motV,'vieja');});});});},1500);}
       _desc=0;
     }
     if(_desc>0){try{localStorage.setItem('maleu_ruta',JSON.stringify(Object.assign({},d,{syncQueue:syncQueue})));}catch(_){}
       setTimeout(function(){if(typeof showToast==='function')showToast('Se descartaron '+_desc+' acciones en cola viejas.');},800);}
   } else if(!localStorage.getItem(_purgeKey)){
     try{localStorage.setItem(_purgeKey,String(Date.now()));}catch(_){}
+  }
+  /* (1077) Lo de plata que quedó en el cartel en una apertura anterior de HOY (sin señal en ese momento) se vuelve a mirar
+     con las mismas cuatro guardas. Lo de esta apertura ya lo mira el paso de arriba. */
+  if(Array.isArray(rutSyncRechazados)){
+    var _prevV=rutSyncRechazados.filter(function(r){return r&&r.por==='vieja'&&r.t!==_now;});
+    if(_prevV.length)setTimeout(function(){_rutViejasDelDia(_prevV,null);},2500);
   }
 }catch(e){}}
 
@@ -14037,6 +14044,45 @@ function _rutSacarCobrados(regs,cb){
       if(!d||!d.ok||!Array.isArray(d.cobrados)){fin(null);return;}
       var s={cob:{},ent:{}};d.cobrados.forEach(function(k){s.cob[k]=1;});(d.entregados||[]).forEach(function(k){s.ent[k]=1;});fin(s);})
     .catch(function(){fin(null);});}catch(_){fin(null);}
+}
+/* LO DE PLATA DEL DÍA VUELVE SOLO (6/12/2026, 1077; encargo del Organizador: «Tenés OK para el reenvío automático de lo de
+   plata que quedó viejo»). iOS no corre la app de fondo: lo que se toca y se guarda el teléfono en el bolsillo queda en la
+   cola, y si se abre de cero con más de 30 min la regla anti cobros fantasma lo manda al cartel (Vicky 16/10, Eugenia
+   15/11, Eloisa 5/12: 3 h esperando que alguien tocara «Reintentar»). Ahora se reenvía solo, con cuatro guardas (caso
+   Iñaki y Gonzalo del 27/5, una acción vieja que cobró con datos heredados):
+     1. del MISMO día (hora de Argentina): lo de un día anterior va al cartel, como siempre;
+     2. la base dice que no está hecho (`_rutSacarCobrados` ya sacó lo hecho antes de llegar acá);
+     3. nadie tocó el pedido después del toque: `ruta_cobro_ya` con `desde`/`toque` devuelve `tocados` (otra orden sobre
+        ese pedido después del toque que no sea de ese mismo toque, cancelado o no encontrado) y esos van al cartel;
+     4. la operación ORIGINAL: mismo `ts` = mismo clientOpId, mismo opCobro; si llega dos veces, la base la ve como una.
+   Queda anotado en la orden (`_reenvioAuto`, la hora en que se decidió). Sin señal, sin respuesta o con una base sin la
+   1077 (no trae `tocados`) no se reenvía nada: el cartel, como antes. */
+var _RUT_AUTO_ACC={marcarCobrado:1,marcarEntregado:1};
+function _rutDiaAR(ms){try{return new Date(Number(ms)).toLocaleDateString('sv-SE',{timeZone:'America/Argentina/Buenos_Aires'});}catch(e){return '';}}
+function _rutViejasDelDia(regs,cb){
+  var hoy=_rutDiaAR(Date.now());
+  var cand=(regs||[]).filter(function(r){var it=r&&r.item;
+    return !!it&&r.por==='vieja'&&!!_RUT_AUTO_ACC[it.action]&&!!it.hoja&&!!it.id&&Number(it.ts)>0&&_rutDiaAR(it.ts)===hoy;});
+  var listo=false, cerrar=function(van){if(listo)return;listo=true;if(cb)cb((regs||[]).filter(function(r){return van.indexOf(r)<0;}));};
+  if(!cand.length||!isOnline){cerrar([]);return;}
+  var fin=function(d){
+    if(listo)return;
+    if(!d||!d.ok||!Array.isArray(d.tocados)){cerrar([]);return;}
+    var toc={};d.tocados.forEach(function(k){toc[k]=1;});
+    var van=cand.filter(function(r){return !toc[_rutCobroClave(r.item)]&&rutSyncRechazados.indexOf(r)>=0;});
+    if(van.length){
+      var ahora=Date.now();
+      van.forEach(function(r){var k=rutSyncRechazados.indexOf(r);if(k>=0)rutSyncRechazados.splice(k,1);
+        var it=Object.assign({},r.item);it.__reint=1;it._reenvioAuto=ahora;syncQueue.push(it);});
+      syncQueue.sort(function(a,b){return (Number(a&&a.ts)||0)-(Number(b&&b.ts)||0);});
+      saveLocal();_rutPintarBanner();
+      setTimeout(processSyncQueue,0);
+    }
+    cerrar(van);
+  };
+  setTimeout(function(){fin(null);},20000);
+  var ps=cand.map(function(r){return {hoja:r.item.hoja,id:String(r.item.id),row:Number(r.item.row)||0,desde:String(r.item.ts),toque:String(r.item.ts)};});
+  try{_rutPostBase({action:'cobroYa',pedidos:ps}).then(fin,function(){fin(null);});}catch(_){fin(null);}
 }
 /* La constancia en Log Errores: si el celular se pierde o se borra, queda. */
 function _rutLogRechazo(it,motivo,por){
