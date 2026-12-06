@@ -171,7 +171,7 @@ const chk = (c, m, x) => { if (c) { ok++; console.log('  ok  ', m); } else { mal
   chk((await an()).some(a => a.tipo === 'texto'), 'Ctrl+Z la devuelve');
 
   chk(errs.length === 0, 'sin errores en la consola', errs);
-  if (OUT) { await pg.keyboard.press('Escape'); await D.click('[data-zoom="0"]'); await T(500); await D.locator('#plano .a-caja').click({ position: { x: 8, y: 30 } }); await T(300); await pg.screenshot({ path: OUT }); console.log('foto:', OUT); }
+  if (OUT) { await pg.keyboard.press('Escape'); await pg.keyboard.press('Alt+1'); await T(500); await D.locator('#plano .a-caja').click({ position: { x: 8, y: 30 } }); await T(300); await pg.screenshot({ path: OUT }); console.log('foto:', OUT); }
   if (ERP) { await D.evaluate(id => api('DELETE', '/api/flujos/' + id), FIX.id); await T(800);
     const sigue = await D.evaluate(async id => (await api('GET', '/api/flujos')).some(f => f.id === id), FIX.id);
     chk(!sigue, 'el flujo de prueba se borró de la base (queda la marca, como todo borrado de flujos)'); }

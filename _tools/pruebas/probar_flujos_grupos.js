@@ -137,8 +137,8 @@ const pos = (fr, id) => fr.evaluate(i => { const o = S.f.pasos.find(p => p.id ==
   pasa('con el panel cerrado, elegir no lo abre y la barrita flotante agrupa');
   await fr.locator('[data-caja="p3"]').dblclick(); await T(400);
   assert(!(await cerrado()), 'el doble clic no abrió el panel'); assert.equal(await fr.evaluate(() => document.activeElement.id), 'e_titulo');
-  assert.equal(await fr.locator('#selbar').count(), 0, 'la barrita quedó flotando con una sola elegida');
-  pasa('el doble clic sí abre el panel, con el cursor en el nombre (y la barrita se va)');
+  assert.equal(await fr.locator('#selbar [data-agrupar], #selbar [data-desagrupar]').count(), 0, 'con una sola elegida la barrita ofrece agrupar');
+  pasa('el doble clic sí abre el panel, con el cursor en el nombre (la barrita queda la de una sola, como Miro: sin Agrupar)');
   await page.keyboard.press('Escape'); await T(200);
   assert.equal(await fr.locator('#selbar').count(), 0, 'la barrita quedó flotando sin nada elegido');
   // 11. Todo llega al guardado (el grupo incluido)

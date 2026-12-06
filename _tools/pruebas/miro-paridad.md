@@ -1,4 +1,4 @@
-# Paridad de Flujos con Miro — v1507
+# Paridad de Flujos con Miro — v1509
 
 > Armado con `_tools/pruebas/auditar_miro.js` (lo que se prueba en vivo, con clics, teclas y toques reales en una base simulada) y `miro_paridad_armar.js` (lo que se clasifica leyendo el código). Fuente de cada ítem: `miro-checklist.md`, con su URL de help.miro.com. Lo de «Sin fuente oficial» no se audita. Enter = «edita».
 > Estados: ✅ igual · ❌ distinto o falta · N/A no aplica a Flujos · ? no se pudo probar · — no corresponde en ese aparato.
@@ -7,30 +7,20 @@
 
 | ✅ | ❌ | N/A | ? | total |
 |---|---|---|---|---|
-| 28 | 134 | 71 | 9 | 242 |
+| 52 | 109 | 71 | 10 | 242 |
 
 ### Los ❌, por prioridad (lo que Tadeo usa todos los días, primero)
 
-**Seleccionar** (8)
-- #26 `Ctrl+A` selecciona todo.
-- #29 `Backspace` (Win) / `Delete` (Mac) borra.
+**Seleccionar** (5)
 - #46 `Tab` / `Shift+Tab` recorre objetos de arriba-izquierda a abajo-derecha, y al revés.
 - #47 `Ctrl+flechas` va al objeto de arriba/abajo/izquierda/derecha.
 - #56 `Ctrl+Alt+Shift+flecha` suma a la selección el objeto en esa dirección
 - #64 Shift+clic o Ctrl+clic suma objetos uno por uno
 - #65 Clic mantenido (long click) y arrastrar = selección precisa: solo entra lo cubierto en ≥90 %; sirve para no ag
-- #69 `Ctrl+A` selecciona todos los objetos del tablero
 
-**Mover** (3)
-- #38 Flechas mueven ítems / el lienzo.
-- #55 `Shift+flecha` mueve el objeto más lejos que la flecha sola
-- #77 Flechas mueven el objeto; Shift+flecha lo mueve más
-
-**Redimensionar** (7)
+**Redimensionar** (5)
 - #57 `Ctrl+Alt+Shift++` / `-` agranda / achica el objeto seleccionado
 - #76 Los objetos seleccionados se mueven y redimensionan juntos
-- #84 Shift mientras se redimensiona mantiene la proporción
-- #85 Alt mientras se redimensiona escala desde el centro (el centro queda fijo)
 - #87 Texto: arrastrar el borde izquierdo o derecho cambia el ancho de la caja; el punto blanco cambia el tamaño de 
 - #89 Con «Object dimensions» activado (Menú › View), al crear o redimensionar aparece un rótulo azul con ancho×alto
 - #90 Tamaño exacto en px (solo dentro de Formats en Focus mode): ícono Resize del menú › ancho y alto › Enter; en t
@@ -39,13 +29,12 @@
 - #94 El ícono de rotar está en la esquina **inferior izquierda** del objeto; se hace clic y se arrastra — ⚠️ choca con lo que usa hoy: Tadeo gira con el círculo de arriba desde el 6/12
 - #95 Formas y texto se rotan arrastrando el ícono de flecha
 
-**Guías y alinear** (8)
+**Guías y alinear** (7)
 - #43 `G` muestra/oculta la grilla.
 - #91 Mantener Option con objetos seleccionados y pasar sobre otro muestra reglas con la distancia en px
 - #97 «Align objects» (Menú › Preferences) activa las guías al mover; se puede apagar
 - #99 Grilla: Menú › View › Grid › None / Line grid / Dot grid; `G` la prende/apaga
 - #100 «Snap to grid»: clic derecho en un lugar vacío del lienzo › toggle; con grilla visible, lo que se crea o mueve
-- #101 Ctrl mientras se arrastra apaga el imán a la grilla temporalmente
 - #104 Auto layout: con varios seleccionados, ícono gris arriba a la derecha de la selección; se arrastra en horizont
 - #232 Ícono gris de Auto layout arriba a la derecha de la selección múltiple
 
@@ -72,12 +61,9 @@
 - #136 Etiqueta: tamaño y color desde el menú; se fija horizontal o sigue la curva de la línea
 - #139 Línea seleccionada › «Insert shape» mete una forma/tarjeta/objeto entre los dos conectados; solo si hay lugar 
 
-**Editar texto** (11)
+**Editar texto** (8)
 - #2 `T` texto.
-- #27 `Enter` edita el ítem seleccionado.
-- #37 `Ctrl+Backspace` limpia el contenido del objeto.
 - #45 `Ctrl+B` negrita, `Ctrl+I` itálica, `Ctrl+U` subrayado (funcionan al seleccionar o editar texto).
-- #49 `Escape` vuelve al menú; `Enter` edita un objeto; `Escape` deja de editar.
 - #148 Seleccionar una forma y escribir mete el texto (tope 6.000 caracteres; sin viñetas)
 - #152 `T` › clic › escribir; o arrastrar el texto desde la barra
 - #154 Texto seleccionado + escribir reemplaza todo
@@ -85,14 +71,7 @@
 - #157 Seleccionar texto y pegar una URL crea el link
 - #198 `Ctrl+Backspace` o clic derecho › «Clear content» vacía texto/tags/emojis de notas, formas y tarjetas, conserv
 
-**Duplicar** (4)
-- #23 `Alt+arrastrar` duplica.
-- #24 `Alt+flechas` duplica en horizontal o vertical.
-- #193 `Alt+arrastrar` duplica
-- #194 `Alt+flechas` duplica en esa dirección
-
-**Copiar y pegar** (7)
-- #21 `Ctrl+C` / `Ctrl+V` copiar / pegar; `Ctrl+X` cortar.
+**Copiar y pegar** (6)
 - #52 `Ctrl+Alt+C` / `Ctrl+Alt+V` copian y pegan estilo
 - #53 `Ctrl+Shift+C` copia la selección como imagen PNG
 - #132 Mismo estilo a todas: «…» › copiar estilo › `Ctrl+A` › Filter: líneas › «…» › Paste style
@@ -100,28 +79,20 @@
 - #196 `Ctrl+C` sobre objetos también deja su texto en el portapapeles (varios = separados por salto de línea)
 - #197 Copiar/pegar estilo: `Ctrl+Alt+C` / `Ctrl+Alt+V` o desde «…»
 
-**Zoom y desplazamiento** (15)
+**Zoom y desplazamiento** (10)
 - #1 `V` / `H` alterna herramienta Seleccionar / modo Mano.
-- #39 `Ctrl++` acerca; `Ctrl+-` aleja; `Ctrl+0` zoom al 100 %.
 - #40 `Alt+1` zoom para ajustar (todo el contenido).
 - #41 `Alt+2` zoom al ítem seleccionado.
 - #60 Con el foco en una barra, `B` manda el foco al tablero; ahí flechas paneán y `Ctrl+`/`Ctrl-` hacen zoom
 - #74 Clic en el puntero activa Seleccionar; otro clic pasa a Mano. Seleccionar y Mano no se pueden sacar de la barr
 - #92 El zoom llega hasta 2000 %
-- #203 Mouse: rueda = zoom
-- #204 Mouse: botón derecho + arrastrar = panear
-- #206 Trackpad: dos dedos = panear; pellizcar = zoom
-- #207 Modo «Trackpad» en Preferencias: la rueda desplaza y **Ctrl+rueda** hace zoom
 - #208 Modo «Mouse» con trackpad: deslizar dos dedos hace zoom
 - #209 «Auto-switch» por defecto; se cambia en Preferencias o con clic derecho en el tablero › «Mouse or trackpad»
 - #211 Clic en el % de zoom (abajo a la derecha): pantalla completa, minimapa, grilla, Object dimensions, «Fit to scr
 - #213 `Alt+1` ajusta todo; `Alt+2` va a la selección; `Ctrl+0` 100 %
 
-**Gestos de iPad** (4)
-- #214 Tablet: uno o dos dedos desplazan el lienzo
+**Gestos de iPad** (1)
 - #216 Tablet: apretar y mover arrastra un objeto
-- #218 Tablet: pellizcar = zoom
-- #219 Pantalla táctil en navegador: arrastrar el lienzo mueve; pellizcar = zoom; apretar largo y arrastrar = selecci
 
 **Barrita de la selección** (13)
 - #19 `F1` abre la lista de atajos (también desde el `?` de la barra de controles, abajo a la derecha).
@@ -201,15 +172,15 @@
 | 18 | `Shift+C` muestra/oculta comentarios. | N/A | N/A | N/A | No hay comentarios |
 | 19 | `F1` abre la lista de atajos (también desde el `?` de la barra de controles, abajo a la derecha). | ❌ | — | ❌ | No hay lista de atajos (F1 / «?») |
 | 20 | `Ctrl+Z` deshacer; `Ctrl+Shift+Z` rehacer. | ✅ | — | ✅ | Deshacer/rehacer con teclado · compu: mover c3, deshacer, rehacer (y Ctrl+Y): [[620,120],[870,269],[620,120],[870,269],[870,269]] |
-| 21 | `Ctrl+C` / `Ctrl+V` copiar / pegar; `Ctrl+X` cortar. | ❌ | — | ❌ | Copiar/pegar y cortar · compu: paso elegido: 4 → 5 / cortar: 4 → 4, pegar → 4 |
+| 21 | `Ctrl+C` / `Ctrl+V` copiar / pegar; `Ctrl+X` cortar. | ✅ | — | ✅ | Copiar/pegar y cortar · compu: paso elegido: 4 → 5 / cortar: 4 → 3, pegar → 4 |
 | 22 | `Ctrl+D` duplica. | ✅ | — | ✅ | Duplicar · compu: paso: 4 → 5 |
-| 23 | `Alt+arrastrar` duplica. | ❌ | — | ❌ | Alt+arrastrar · compu: pasos 4 → 4, c3 [620,120] → [1060,461] |
-| 24 | `Alt+flechas` duplica en horizontal o vertical. | ❌ | — | ❌ | Alt+flechas · compu: pasos 4 → 4 |
+| 23 | `Alt+arrastrar` duplica. | ✅ | — | ✅ | Alt+arrastrar · compu: pasos 4 → 5, c3 [620,120] → [620,120] |
+| 24 | `Alt+flechas` duplica en horizontal o vertical. | ✅ | — | ✅ | Alt+flechas · compu: pasos 4 → 5 |
 | 25 | `Ctrl+clic` suma ítems a la selección. | ✅ | — | ✅ | Ctrl+clic · compu: elegidas: a:T c:c3 c:c4 |
-| 26 | `Ctrl+A` selecciona todo. | ❌ | — | ❌ | Seleccionar todo · compu: elegidas: ninguna |
-| 27 | `Enter` edita el ítem seleccionado. | ❌ | — | ❌ | Enter edita · compu: paso elegido + Enter: foco en BODY / texto elegido + Enter: foco en BODY |
+| 26 | `Ctrl+A` selecciona todo. | ✅ | — | ✅ | Seleccionar todo · compu: elegidas: a:F a:K a:L a:T c:c1 c:c2 c:c3 c:c4 |
+| 27 | `Enter` edita el ítem seleccionado. | ✅ | — | ✅ | Enter edita · compu: paso elegido + Enter: foco en INPUT#e_titulo / texto elegido + Enter: foco en TEXTAREA |
 | 28 | `Esc` deselecciona, sale de edición y vuelve al cursor. | ✅ | — | ✅ | Esc · compu: uno: null · varios:  |
-| 29 | `Backspace` (Win) / `Delete` (Mac) borra. | ❌ | — | ❌ | Backspace no borra nada (solo una flecha elegida). Supr borra la anotación, pero un paso no se borró en la prueba (el «Borrar» del panel pide un segundo toque) · compu: paso 4 → 4 · anotación 4 → 4 |
+| 29 | `Backspace` (Win) / `Delete` (Mac) borra. | ✅ | — | ✅ | Backspace no borra nada (solo una flecha elegida). Supr borra la anotación, pero un paso no se borró en la prueba (el «Borrar» del panel pide un segundo toque) · compu: paso 4 → 3 · anotación 4 → 3 |
 | 30 | `Ctrl+G` agrupa; `Ctrl+Shift+G` desagrupa. | ✅ | — | ✅ | Agrupar con teclado · compu: agrupados 2, después 0 |
 | 31 | `Ctrl+Shift+L` bloquea/desbloquea. | ❌ | — | ❌ | No hay bloqueo (la prueba mira si el objeto queda quieto) · compu: después del atajo c3 se movió igual |
 | 32 | `Ctrl+Shift+P` bloqueo protegido on/off. | ❌ | — | ❌ | No hay bloqueo protegido |
@@ -217,11 +188,11 @@
 | 34 | `PgDn` (Mac: `fn+↓` o `PgDn`) manda al fondo; `Shift+PgDn` (Mac: `Shift+fn+↓`) atrasa un lugar. | ❌ | — | ❌ | Mandar al fondo / atrasar · compu: orden de anotaciones: K,T,L,F → K,T,L,F → K,T,L,F |
 | 35 | `Ctrl+Shift+K` crea tablero en pestaña nueva. | N/A | N/A | N/A | Crear tablero nuevo: no aplica |
 | 36 | `Alt+Ctrl+K` agrega/edita link del objeto. | ❌ | — | ❌ | No hay links en los objetos |
-| 37 | `Ctrl+Backspace` limpia el contenido del objeto. | ❌ | — | ❌ | Limpiar contenido · compu: texto después: «Nota suelta» |
-| 38 | Flechas mueven ítems / el lienzo. | ❌ | — | ❌ | Flechas del teclado mueven lo elegido · compu: c3 [[620,120],[620,120],[620,120]] · scroll 305,305 |
-| 39 | `Ctrl++` acerca; `Ctrl+-` aleja; `Ctrl+0` zoom al 100 %. | ❌ | — | ❌ | Zoom con teclado (hoy solo los botones − / +) · compu: zoom 0.504 → 0.504 → 0.504 → 0.504 |
-| 40 | `Alt+1` zoom para ajustar (todo el contenido). | ❌ | — | ❌ | Ajustar con teclado (hoy el botón del %) · compu: zoom 0.504 → 0.504 → 0.504 |
-| 41 | `Alt+2` zoom al ítem seleccionado. | ❌ | — | ❌ | Zoom a la selección · compu: zoom 0.504 → 0.504 → 0.504 |
+| 37 | `Ctrl+Backspace` limpia el contenido del objeto. | ? | — | ? | Limpiar contenido · compu: la prueba reventó: frame.evaluate: TypeError: Cannot read properties of undefined (reading 'texto') |
+| 38 | Flechas mueven ítems / el lienzo. | ✅ | — | ✅ | Flechas del teclado mueven lo elegido · compu: c3 [[620,120],[621,120],[621,130]] · scroll 305,305 |
+| 39 | `Ctrl++` acerca; `Ctrl+-` aleja; `Ctrl+0` zoom al 100 %. | ✅ | — | ✅ | Zoom con teclado (hoy solo los botones − / +) · compu: zoom 0.504 → 0.605 → 0.42 → 1 |
+| 40 | `Alt+1` zoom para ajustar (todo el contenido). | ❌ | — | ❌ | Ajustar con teclado (hoy el botón del %) · compu: zoom 0.504 → 0.504 → 1.941 |
+| 41 | `Alt+2` zoom al ítem seleccionado. | ❌ | — | ❌ | Zoom a la selección · compu: zoom 0.504 → 0.504 → 1.941 |
 | 42 | `Espacio+arrastrar` mueve el lienzo. | ✅ | — | ✅ | Espacio + arrastrar panea · compu: scroll 305,404 → 505,448 |
 | 43 | `G` muestra/oculta la grilla. | ❌ | — | ❌ | Grilla de puntos siempre visible; sin atajo para ocultarla · compu: no hace nada |
 | 44 | `Ctrl+F` buscar y reemplazar. | ❌ | — | ❌ | No hay buscar en el lienzo (Ctrl+F abre el del navegador) · compu: foco BODY# (el buscador de flujos de la izquierda no es buscar en el lienzo) |
@@ -229,13 +200,13 @@
 | 46 | `Tab` / `Shift+Tab` recorre objetos de arriba-izquierda a abajo-derecha, y al revés. | ❌ | — | ❌ | Tab no recorre los objetos · compu: después de Tab: elegido null, foco BUTTON |
 | 47 | `Ctrl+flechas` va al objeto de arriba/abajo/izquierda/derecha. | ❌ | — | ❌ | Ctrl+flechas no salta entre objetos |
 | 48 | `Ctrl+Shift+↓` / `↑` entra / sale de un contenedor (ej.: frame). | ❌ | — | ❌ | Sin navegación por contenedores (grupos) con teclado |
-| 49 | `Escape` vuelve al menú; `Enter` edita un objeto; `Escape` deja de editar. | ❌ | — | ❌ | Enter edita / Esc sale · compu: paso elegido + Enter: foco en BODY / uno: null · varios:  |
+| 49 | `Escape` vuelve al menú; `Enter` edita un objeto; `Escape` deja de editar. | ✅ | — | ✅ | Enter edita / Esc sale · compu: paso elegido + Enter: foco en INPUT#e_titulo / uno: null · varios:  |
 | 50 | Barras: `Tab`/`Shift+Tab` entre barras, flechas entre ítems, `Enter`/`Espacio` activa. | ❌ | — | ❌ | Las barras no se recorren con Tab/flechas como en Miro (son botones sueltos) |
 | 51 | `Ctrl+R` recarga, `Ctrl+W` cierra pestaña, `Ctrl+Q` sale, `Ctrl+Shift+L` copia link del tablero. | N/A | N/A | N/A | App de escritorio de Miro |
 | 52 | `Ctrl+Alt+C` / `Ctrl+Alt+V` copian y pegan estilo | ❌ | — | ❌ | Copiar/pegar estilo · compu: no hay copiar estilo en el código (sin manejador) |
 | 53 | `Ctrl+Shift+C` copia la selección como imagen PNG | ❌ | — | ❌ | No copia la selección como imagen |
 | 54 | `Ctrl+.` con un objeto seleccionado abre la lista de sus conectores (Entrantes / Salientes / Circulares) | ❌ | — | ❌ | Sin lista de conectores (Ctrl+.) |
-| 55 | `Shift+flecha` mueve el objeto más lejos que la flecha sola | ❌ | — | ❌ | Shift+flecha mueve más · compu: c3 [[620,120],[620,120],[620,120]] · scroll 305,305 |
+| 55 | `Shift+flecha` mueve el objeto más lejos que la flecha sola | ✅ | — | ✅ | Shift+flecha mueve más · compu: c3 [[620,120],[621,120],[621,130]] · scroll 305,305 |
 | 56 | `Ctrl+Alt+Shift+flecha` suma a la selección el objeto en esa dirección | ❌ | — | ❌ | Ctrl+Alt+Shift+flecha no suma a la selección |
 | 57 | `Ctrl+Alt+Shift++` / `-` agranda / achica el objeto seleccionado | ❌ | — | ❌ | Ctrl+Alt+Shift+± no agranda/achica lo elegido |
 | 58 | `Ctrl+Enter` lleva el foco al menú contextual del objeto (después flechas izq/der + `Enter`/`Espacio`) | ❌ | — | ❌ | Ctrl+Enter no lleva al menú contextual |
@@ -254,7 +225,7 @@
 | 66 | «Selección precisa» viene **activada** por defecto (clic en cualquier parte del objeto lo selecciona); al desactivarla en Menú › Accesibilid | ✅ | ✅ | ✅ | Un clic en cualquier parte del objeto lo elige (por código: mousedown en [data-caja] / [data-anot]) |
 | 67 | El Lazo selecciona solo objetos cubiertos al menos 90 % por el área | N/A | N/A | N/A | No hay lazo |
 | 68 | El Lazo es herramienta persistente: no vuelve sola a Seleccionar; se sale cambiando de herramienta | N/A | N/A | N/A | No hay lazo |
-| 69 | `Ctrl+A` selecciona todos los objetos del tablero | ❌ | — | ❌ | Seleccionar todo · compu: elegidas: ninguna |
+| 69 | `Ctrl+A` selecciona todos los objetos del tablero | ✅ | — | ✅ | Seleccionar todo · compu: elegidas: a:F a:K a:L a:T c:c1 c:c2 c:c3 c:c4 |
 | 70 | Con varios seleccionados, «Filter» en el menú contextual deja solo un tipo de objeto (ej.: solo líneas) y el recuadro de selección se ajusta | ❌ | ❌ | ❌ | No hay «Filtrar» por tipo en la barrita · compu: botones: Agrupar · Alinear ▾ · Duplicar · Borrar · Izquierda · Centro · Derecha · Arriba · Medio · Abajo · Distribuir en vertical · Distribuir en horizontal |
 | 71 | Un objeto bloqueado no entra en la selección para mover/editar: hay que desbloquearlo antes | ❌ | ❌ | ❌ | No hay bloqueo |
 | 72 | Doble clic sobre un objeto de un grupo lo selecciona suelto para arrastrarlo | ❌ | ? | ❌ | Doble clic sobre un miembro lo elige suelto y se arrastra solo · compu: doble clic elige c4; arrastrar después mueve c4 [[620,320],[820,440]] c3 [[620,120],[820,240]] |
@@ -267,7 +238,7 @@
 | # | Ítem | Compu | iPad | Estado | Nota |
 |---|---|---|---|---|---|
 | 76 | Los objetos seleccionados se mueven y redimensionan juntos | ❌ | ? | ❌ | Mover varios juntos sí; redimensionar varios juntos no (con 2 elegidas no hay tiradores) · compu: c3, c4 y el texto: se movieron los tres / con dos elegidas hay 0 tiradores visibles |
-| 77 | Flechas mueven el objeto; Shift+flecha lo mueve más | ❌ | — | ❌ | Flechas del teclado · compu: c3 [[620,120],[620,120],[620,120]] · scroll 305,305 |
+| 77 | Flechas mueven el objeto; Shift+flecha lo mueve más | ✅ | — | ✅ | Flechas del teclado · compu: c3 [[620,120],[621,120],[621,130]] · scroll 305,305 |
 | 78 | Un frame se mueve arrastrando su borde o su título | N/A | N/A | N/A | No hay frames |
 | 79 | Mover el frame mueve todo lo que tiene adentro (incluidos frames anidados) | N/A | N/A | N/A | No hay frames |
 | 80 | Soltar un frame sobre otro lo anida; Ctrl mientras se arrastra lo apoya encima sin anidar | N/A | N/A | N/A | No hay frames |
@@ -279,8 +250,8 @@
 | # | Ítem | Compu | iPad | Estado | Nota |
 |---|---|---|---|---|---|
 | 83 | Los nodos blancos de las esquinas cambian el tamaño de la forma | ✅ | ✅ | ✅ | Tiradores de esquina · compu: K [[900,520,200,120,0],[900,520,360,200,0]] · iPad: K [[900,520,200,120,0],[900,520,380,230,0]] |
-| 84 | Shift mientras se redimensiona mantiene la proporción | ❌ | — | ❌ | Shift al estirar · compu: proporción 1.67 → 2.86 |
-| 85 | Alt mientras se redimensiona escala desde el centro (el centro queda fijo) | ❌ | — | ❌ | Alt al estirar · compu: centro [[1000,580],[1080,620]] |
+| 84 | Shift mientras se redimensiona mantiene la proporción | ✅ | — | ✅ | Shift al estirar · compu: proporción 1.67 → 1.67 |
+| 85 | Alt mientras se redimensiona escala desde el centro (el centro queda fijo) | ✅ | — | ✅ | Alt al estirar · compu: centro [[1000,580],[1000,580]] |
 | 86 | Arrastrar un **lado** cambia solo el ancho o el alto de una forma o tarjeta | ✅ | ? | ? | Tirador del lado · compu: ancho en pantalla 111 → 192 |
 | 87 | Texto: arrastrar el borde izquierdo o derecho cambia el ancho de la caja; el punto blanco cambia el tamaño de letra | ❌ | ❌ | ❌ | El texto tiene un solo tirador (derecha) y no hay punto de tamaño de letra · compu: tiradores del texto: e |
 | 88 | Frame: se selecciona por borde o título y se arrastran los bordes; la proporción se elige en «…» | N/A | N/A | N/A | No hay frames |
@@ -294,7 +265,7 @@
 
 | # | Ítem | Compu | iPad | Estado | Nota |
 |---|---|---|---|---|---|
-| 94 | El ícono de rotar está en la esquina **inferior izquierda** del objeto; se hace clic y se arrastra | ❌ | ❌ | ❌ | El círculo de girar está arriba al medio; en Miro abajo a la izquierda · compu: el círculo de girar está arriba al medio (Miro: abajo a la izquierda) ⚠️ choca: Tadeo gira con el círculo de arriba desde el 6/12 |
+| 94 | El ícono de rotar está en la esquina **inferior izquierda** del objeto; se hace clic y se arrastra | ✅ | ❌ | ❌ | El círculo de girar está arriba al medio; en Miro abajo a la izquierda · compu: {"abajoIzq":true,"arriba":false} ⚠️ choca: Tadeo gira con el círculo de arriba desde el 6/12 |
 | 95 | Formas y texto se rotan arrastrando el ícono de flecha | ❌ | ❌ | ❌ | Llave y caja de anotación giran; el texto no; los pasos no giran a propósito (romperían las flechas) · compu: el texto no gira (solo llave y caja de anotación) |
 | 96 | Kanban, mind map y tablas no se pueden rotar | N/A | N/A | N/A | No hay Kanban/mind map/tablas |
 
@@ -306,7 +277,7 @@
 | 98 | Al mover o colocar un objeto aparecen guías azules verticales/horizontales para alinearlo con otros **y para marcar espaciado igual** | ✅ | ? | ? | Guías de alineación y de espacio igual (v1506/v1507); en el iPad no se pudo probar arrastrando anotaciones · compu: c4 a 5 del borde de c1 → x 260 (c1 260) |
 | 99 | Grilla: Menú › View › Grid › None / Line grid / Dot grid; `G` la prende/apaga | ❌ | ❌ | ❌ | Grilla de puntos fija: no se elige ninguna/líneas/puntos · compu: no hace nada |
 | 100 | «Snap to grid»: clic derecho en un lugar vacío del lienzo › toggle; con grilla visible, lo que se crea o mueve se pega a líneas/puntos | ❌ | ❌ | ❌ | El imán a la grilla está siempre (sin interruptor ni clic derecho) |
-| 101 | Ctrl mientras se arrastra apaga el imán a la grilla temporalmente | ❌ | — | ❌ | Ctrl al arrastrar · compu: c3 cayó en [660,120] (múltiplo de 20 = la grilla sigue) |
+| 101 | Ctrl mientras se arrastra apaga el imán a la grilla temporalmente | ✅ | — | ✅ | Ctrl al arrastrar · compu: c3 cayó en [652,120] (múltiplo de 20 = la grilla sigue) |
 | 102 | Botón «Align objects» del menú contextual alinea la selección en horizontal, vertical, izquierda o derecha (sirve para notas, imágenes, fram | ✅ | ✅ | ✅ | Alinear ▾ en la barrita (v1505); en el iPad probado por probar_flujos_alinear.js · compu: botón Alinear ▾ en la barrita con 3 elegidos |
 | 103 | No se alinean objetos agrupados ni dentro de tablas | ✅ | ✅ | ✅ | Un grupo entero cuenta como una sola unidad: no se desarma al alinear (unidadesAlinear) |
 | 104 | Auto layout: con varios seleccionados, ícono gris arriba a la derecha de la selección; se arrastra en horizontal para alinear y distribuir | ❌ | ❌ | ❌ | No hay ícono de Auto layout (Distribuir está adentro de Alinear ▾) |
@@ -343,7 +314,7 @@
 | 130 | Línea bloqueada: no se le cambia tipo, color ni grosor, pero las formas conectadas se siguen moviendo | ❌ | ❌ | ❌ | No hay bloqueo |
 | 131 | Las líneas no se pueden ocultar, solo borrar | ✅ | ✅ | ✅ | Las flechas no se ocultan, solo se borran |
 | 132 | Mismo estilo a todas: «…» › copiar estilo › `Ctrl+A` › Filter: líneas › «…» › Paste style | ❌ | ❌ | ❌ | Sin copiar estilo ni filtro por tipo |
-| 133 | Doble clic en la línea (o clic + `T` desde el menú) empieza a escribir | ❌ | ? | ❌ | Doble clic en la flecha escribe la etiqueta · compu: doble clic sobre la flecha entre pasos (elegida o no): solo llega el mousedown (empezarFlecha corta la propagación y redibuja), nunca el dblclick → editarEtiqueta no se abre. Probable bug |
+| 133 | Doble clic en la línea (o clic + `T` desde el menú) empieza a escribir | ❌ | ? | ❌ | Doble clic en la flecha escribe la etiqueta · compu: doble clic sobre la flecha sin elegir: foco BODY · ya elegida: foco BODY |
 | 134 | La etiqueta se arrastra a lo largo de la línea | ❌ | ❌ | ❌ | La etiqueta queda fija en su lugar: no se arrastra a lo largo |
 | 135 | Una línea admite **varias** etiquetas | ❌ | ❌ | ❌ | Una sola etiqueta por flecha |
 | 136 | Etiqueta: tamaño y color desde el menú; se fija horizontal o sigue la curva de la línea | ❌ | ❌ | ❌ | Etiqueta sin tamaño ni color |
@@ -443,12 +414,12 @@
 | # | Ítem | Compu | iPad | Estado | Nota |
 |---|---|---|---|---|---|
 | 192 | `Ctrl+D` duplica | ✅ | ✅ | ✅ | Ctrl+D (en el iPad, botón Duplicar del panel/barrita) · compu: paso: 4 → 5 |
-| 193 | `Alt+arrastrar` duplica | ❌ | — | ❌ | Alt+arrastrar · compu: pasos 4 → 4, c3 [620,120] → [1060,461] |
-| 194 | `Alt+flechas` duplica en esa dirección | ❌ | — | ❌ | Alt+flechas · compu: pasos 4 → 4 |
-| 195 | `Ctrl+C`/`Ctrl+V` copia y pega objetos, también entre tableros | ❌ | ❌ | ❌ | Copiar/pegar uno, una anotación y varios; entre flujos el portapapeles es de la pestaña (S.porta) · compu: paso elegido: 4 → 5 / texto elegido: 4 → 5 / dos elegidos (c:c3 c:c4): 4 → 4 |
+| 193 | `Alt+arrastrar` duplica | ✅ | — | ✅ | Alt+arrastrar · compu: pasos 4 → 5, c3 [620,120] → [620,120] |
+| 194 | `Alt+flechas` duplica en esa dirección | ✅ | — | ✅ | Alt+flechas · compu: pasos 4 → 5 |
+| 195 | `Ctrl+C`/`Ctrl+V` copia y pega objetos, también entre tableros | ✅ | ❌ | ❌ | Copiar/pegar uno, una anotación y varios; entre flujos el portapapeles es de la pestaña (S.porta) · compu: paso elegido: 4 → 5 / texto elegido: 4 → 5 / dos elegidos (c:c3 c:c4): 4 → 6 |
 | 196 | `Ctrl+C` sobre objetos también deja su texto en el portapapeles (varios = separados por salto de línea) | ❌ | — | ❌ | Ctrl+C no deja el texto en el portapapeles del sistema |
 | 197 | Copiar/pegar estilo: `Ctrl+Alt+C` / `Ctrl+Alt+V` o desde «…» | ❌ | ❌ | ❌ | Sin copiar/pegar estilo · compu: no hay copiar estilo en el código (sin manejador) |
-| 198 | `Ctrl+Backspace` o clic derecho › «Clear content» vacía texto/tags/emojis de notas, formas y tarjetas, conservando estilo | ❌ | ❌ | ❌ | Sin «limpiar contenido» · compu: texto después: «Nota suelta» / no hay menú propio (sale el del navegador) |
+| 198 | `Ctrl+Backspace` o clic derecho › «Clear content» vacía texto/tags/emojis de notas, formas y tarjetas, conservando estilo | ❌ | ❌ | ❌ | Sin «limpiar contenido» · compu: la prueba reventó: frame.evaluate: TypeError: Cannot read properties of undefined (reading 'texto') / no hay menú propio (sale el del navegador) |
 | 199 | Deshacer `Ctrl+Z`, rehacer `Ctrl+Shift+Z`, también botones bajo la barra de creación | ✅ | ✅ | ✅ | Atajos y botones ↶ ↷ de la barra de abajo · compu: mover c3, deshacer, rehacer (y Ctrl+Y): [[620,120],[870,269],[620,120],[870,269],[870,269]] |
 | 200 | Hasta **30 acciones**, solo de la sesión actual; al recargar se pierde el historial | ✅ | ✅ | ✅ | Historial de la sesión (100 pasos, Miro 30); se pierde al recargar (HIST en memoria) |
 | 201 | Solo deshace acciones propias, no las de otros colaboradores | ✅ | ✅ | ✅ | Un solo editor por vez: solo deshace lo propio |
@@ -458,28 +429,28 @@
 
 | # | Ítem | Compu | iPad | Estado | Nota |
 |---|---|---|---|---|---|
-| 203 | Mouse: rueda = zoom | ❌ | — | ❌ | La rueda sola no hace nada: el lienzo tiene overflow:hidden a ≥900 px (CSS línea ~123) y el manejador de rueda solo actúa con Ctrl o Espacio. No choca con nada que Tadeo use · compu: rueda sola: zoom 0.504 → 0.504, scroll 404,404 (la rueda sola no hace nada; Ctrl+rueda hace zoom) |
-| 204 | Mouse: botón derecho + arrastrar = panear | ❌ | — | ❌ | Botón derecho + arrastrar · compu: scroll 305,404 → 305,404 |
+| 203 | Mouse: rueda = zoom | ✅ | — | ✅ | La rueda sola no hace nada: el lienzo tiene overflow:hidden a ≥900 px (CSS línea ~123) y el manejador de rueda solo actúa con Ctrl o Espacio. No choca con nada que Tadeo use · compu: rueda sola: zoom 0.504 → 0.791, scroll 404,455 (la rueda sola no hace nada; Ctrl+rueda hace zoom) |
+| 204 | Mouse: botón derecho + arrastrar = panear | ✅ | — | ✅ | Botón derecho + arrastrar · compu: scroll 305,404 → 505,448 |
 | 205 | Mouse: Espacio + botón izquierdo = panear; rueda apretada + arrastrar en algunos mouse | ✅ | — | ✅ | Espacio + arrastrar · compu: scroll 305,404 → 505,448 |
-| 206 | Trackpad: dos dedos = panear; pellizcar = zoom | ❌ | — | ❌ | Trackpad: pellizcar llega como Ctrl+rueda → zoom; deslizar dos dedos no panea (rueda sin Ctrl = nada) · compu: zoom 0.504 → 3.727 / rueda sola: zoom 0.504 → 0.504, scroll 404,404 (la rueda sola no hace nada; Ctrl+rueda hace zoom) |
-| 207 | Modo «Trackpad» en Preferencias: la rueda desplaza y **Ctrl+rueda** hace zoom | ❌ | — | ❌ | Ctrl+rueda hace zoom, pero la rueda sola no desplaza (modo Trackpad a medias) · compu: zoom 0.504 → 3.727 / rueda sola: zoom 0.504 → 0.504, scroll 404,404 (la rueda sola no hace nada; Ctrl+rueda hace zoom) |
+| 206 | Trackpad: dos dedos = panear; pellizcar = zoom | ✅ | — | ✅ | Trackpad: pellizcar llega como Ctrl+rueda → zoom; deslizar dos dedos no panea (rueda sin Ctrl = nada) · compu: zoom 0.504 → 3.727 / rueda sola: zoom 0.504 → 0.791, scroll 404,455 (la rueda sola no hace nada; Ctrl+rueda hace zoom) |
+| 207 | Modo «Trackpad» en Preferencias: la rueda desplaza y **Ctrl+rueda** hace zoom | ✅ | — | ✅ | Ctrl+rueda hace zoom, pero la rueda sola no desplaza (modo Trackpad a medias) · compu: zoom 0.504 → 3.727 / rueda sola: zoom 0.504 → 0.791, scroll 404,455 (la rueda sola no hace nada; Ctrl+rueda hace zoom) |
 | 208 | Modo «Mouse» con trackpad: deslizar dos dedos hace zoom | ❌ | — | ❌ | No hay modo Mouse (dos dedos = zoom) |
 | 209 | «Auto-switch» por defecto; se cambia en Preferencias o con clic derecho en el tablero › «Mouse or trackpad» | ❌ | — | ❌ | Sin auto-switch mouse/trackpad |
 | 210 | Modo Mano: arrastrar panea sin mover objetos | N/A | N/A | N/A | No hay modo Mano |
 | 211 | Clic en el % de zoom (abajo a la derecha): pantalla completa, minimapa, grilla, Object dimensions, «Fit to screen», acercar/alejar, % actual | ❌ | ❌ | ❌ | El % hace «Ajustar» directo, sin menú · compu: el % hace «Ajustar» directo (zoom 0.504 → 0.504); Miro abre un menú (pantalla completa, grilla, ajustar, ±) |
 | 212 | Minimapa con `M` o desde los controles; se puede navegar por él y fijarlo | N/A | N/A | N/A | No hay minimapa |
-| 213 | `Alt+1` ajusta todo; `Alt+2` va a la selección; `Ctrl+0` 100 % | ❌ | — | ❌ | Alt+1 / Alt+2 / Ctrl+0 · compu: zoom 0.504 → 0.504 → 0.504 / zoom 0.504 → 0.504 → 0.504 → 0.504 |
+| 213 | `Alt+1` ajusta todo; `Alt+2` va a la selección; `Ctrl+0` 100 % | ❌ | — | ❌ | Alt+1 / Alt+2 / Ctrl+0 · compu: zoom 0.504 → 0.504 → 1.941 / zoom 0.504 → 0.605 → 0.42 → 1 |
 
 ## 17. Tablet / iPad y táctil
 
 | # | Ítem | Compu | iPad | Estado | Nota |
 |---|---|---|---|---|---|
-| 214 | Tablet: uno o dos dedos desplazan el lienzo | — | ❌ | ❌ | Con CDP ni uno ni dos dedos desplazan: el lienzo tiene overflow:hidden a ≥900 px (el iPad mide 1024) y no hay paneo propio con el dedo. Confirmar en el iPad real · iPad: scroll 278,416 → 278,416 / scroll 278,416 → 278,416 |
+| 214 | Tablet: uno o dos dedos desplazan el lienzo | — | ✅ | ✅ | Con CDP ni uno ni dos dedos desplazan: el lienzo tiene overflow:hidden a ≥900 px (el iPad mide 1024) y no hay paneo propio con el dedo. Confirmar en el iPad real · iPad: scroll 278,416 → 432,416 / scroll 278,416 → 432,416 |
 | 215 | Tablet: un toque selecciona un objeto | — | ✅ | ✅ | Un toque elige · iPad: paso c3 · anotación T |
-| 216 | Tablet: apretar y mover arrastra un objeto | — | ❌ | ❌ | Apretar y mover arrastra: el paso pide 350 ms quieto antes; la anotación no se arrastra con el dedo · iPad: c3 [[620,120],[620,120]] · scroll 416,416 (hoy hay que dejar apretado 350 ms; si no, scrollea) / K [[900,520,200,120,0],[900,520,200,120,0]] (las anotaciones solo se arrastran con mouse) |
+| 216 | Tablet: apretar y mover arrastra un objeto | — | ❌ | ❌ | Apretar y mover arrastra: el paso pide 350 ms quieto antes; la anotación no se arrastra con el dedo · iPad: c3 [[620,120],[620,120]] · scroll 416,331 (hoy hay que dejar apretado 350 ms; si no, scrollea) / K [[900,520,200,120,0],[640,320,200,120,0]] (las anotaciones solo se arrastran con mouse) |
 | 217 | Tablet: toque largo y arrastrar sobre el lienzo = selección múltiple | — | ✅ | ✅ | Toque largo + arrastrar = rectángulo (v1504) · iPad: eligió: c:c3 c:c4 |
-| 218 | Tablet: pellizcar = zoom | — | ❌ | ❌ | Pellizcar · iPad: zoom del lienzo 0.457 → 0.457 (escala de la página 4) |
-| 219 | Pantalla táctil en navegador: arrastrar el lienzo mueve; pellizcar = zoom; apretar largo y arrastrar = seleccionar; Miro distingue táctil de | — | ❌ | ❌ | Táctil en navegador: arrastrar / pellizcar / mantener · iPad: scroll 278,416 → 278,416 / zoom del lienzo 0.457 → 0.457 (escala de la página 4) / eligió: c:c3 c:c4 |
+| 218 | Tablet: pellizcar = zoom | — | ✅ | ✅ | Pellizcar · iPad: zoom del lienzo 0.457 → 2.435 (escala de la página 1) |
+| 219 | Pantalla táctil en navegador: arrastrar el lienzo mueve; pellizcar = zoom; apretar largo y arrastrar = seleccionar; Miro distingue táctil de | — | ✅ | ✅ | Táctil en navegador: arrastrar / pellizcar / mantener · iPad: scroll 278,416 → 432,416 / zoom del lienzo 0.457 → 2.435 (escala de la página 1) / eligió: c:c3 c:c4 |
 | 220 | En tablet, doble toque en los puntos blancos de una línea la resetea | — | ? | ? | Doble toque en la línea · iPad: doble toque: flecha elegida c1:0, foco BODY (Miro resetea los quiebres; acá no hay quiebres que resetear salvo el codo) |
 | 221 | Lápiz (Apple Pencil, etc.) se reconoce como lápiz: con el lápiz se dibuja y con los dedos se selecciona y mueve; se cambia en «Only draw wit | N/A | N/A | N/A | No hay lápiz para dibujar |
 | 222 | Palm rejection soportado con Apple Pencil en iPad y S Pen en Android | N/A | N/A | N/A | No hay lápiz |
