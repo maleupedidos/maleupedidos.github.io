@@ -64,7 +64,7 @@ const est = fr => fr.evaluate(() => {
     sx: L ? L.scrollLeft : 0, sy: C ? C.scrollTop : 0, nueva: !!S.nuevaFlecha,
     pos: Object.fromEntries(S.f.pasos.map(p => [p.id, p.pos ? [Math.round(p.pos.x), Math.round(p.pos.y)] : null]).concat((S.f.anotaciones || []).map(a => ['a:' + a.id, a.pos ? [Math.round(a.pos.x), Math.round(a.pos.y), a.w, a.h, a.ang || 0] : [a.de && a.de.x, a.de && a.de.y]]))),
     grupos: S.f.pasos.filter(p => p.grupo).length, foco: (document.activeElement || {}).tagName, focoId: (document.activeElement || {}).id || '',
-    selbar: !!(sb && sb.offsetParent && getComputedStyle(sb).display !== 'none' && getComputedStyle(sb).visibility !== 'hidden'),
+    selbar: !!(sb && sb.getBoundingClientRect().width > 0 && getComputedStyle(sb).display !== 'none' && getComputedStyle(sb).visibility !== 'hidden'),
     orden: (S.f.anotaciones || []).map(a => a.id).join(','), hist: HIST.atras.length,
     editando: !!document.querySelector('#plano [contenteditable="true"], #plano textarea, #plano input')
   };
@@ -208,7 +208,7 @@ async function compu(br) {
     marcar('Ctrl+± / Ctrl+0', b.zoom > a.zoom && c.zoom < b.zoom && d.zoom === 1 ? '✅' : '❌', 'zoom ' + [a.zoom, b.zoom, c.zoom, d.zoom].join(' → '));
   });
   await probar('Alt+1 / Alt+2', async () => {
-    const a = await est(A.fr); await tecla(A, 'Alt+1'); const b = await est(A.fr); await clic(A, '[data-caja="c3"]'); await tecla(A, 'Alt+2'); const c = await est(A.fr);
+    await tecla(A, 'Control+Equal'); await tecla(A, 'Control+Equal'); const a = await est(A.fr); await tecla(A, 'Alt+1'); const b = await est(A.fr); await clic(A, '[data-caja="c3"]'); await tecla(A, 'Alt+2'); const c = await est(A.fr);
     marcar('Alt+1 / Alt+2', b.zoom !== a.zoom && c.zoom !== b.zoom ? '✅' : '❌', 'zoom ' + [a.zoom, b.zoom, c.zoom].join(' → '));
   });
   await probar('Espacio+arrastrar', async () => {

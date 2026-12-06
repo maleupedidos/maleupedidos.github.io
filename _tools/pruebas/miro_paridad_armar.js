@@ -175,6 +175,17 @@ const C = {
   241: { c: '@clic derecho', i: '—', n: 'Clic derecho sobre objeto: menú del navegador', p: 'bar' },
   242: { c: '@clic derecho', i: '—', n: 'Clic derecho en el vacío: menú del navegador', p: 'bar' }
 };
+// (6/12, tandas 3 a 5) Lo que ya hace Flujos, probado en compu con teclas y mouse reales por su prueba. En el iPad, si no
+// se probó con toques, queda «?» (no se da por igual lo que no se vio).
+const HECHO = {
+  'probar_flujos_miro3.js': [7, 107, 109, 110, 111, 113, 114, 2, 152, 148, 154, 37, 198, 1, 74, 43, 99, 97, 100, 211, 209, 208, 92, 89, 19, 196],
+  'probar_flujos_miro4.js': [31, 32, 71, 82, 181, 182, 183, 184, 237, 130, 33, 34, 187, 241, 242, 239, 229, 70, 231, 52, 197, 132, 124, 126, 127, 123],
+  'probar_flujos_miro5.js': [46, 47, 56, 48, 59, 180, 72, 177, 45, 156, 157, 87, 57, 90, 139, 50, 60, 195]
+};
+for (const [prueba, ns] of Object.entries(HECHO)) ns.forEach(n => {
+  const k = C[n]; if (!k) throw Error('HECHO: no existe el ítem ' + n);
+  C[n] = Object.assign({}, k, { c: '✅', i: k.i === '—' || k.i === 'N/A' || k.i === '✅' ? k.i : '?', n: 'Hecho (tandas 3-5), probado por ' + prueba + '. Antes: ' + k.n, x: undefined });
+});
 const PRIO = [['sel', 'Seleccionar'], ['mov', 'Mover'], ['red', 'Redimensionar'], ['rot', 'Rotar'], ['gui', 'Guías y alinear'], ['con', 'Conectores y flechas'], ['tex', 'Editar texto'], ['dup', 'Duplicar'], ['cop', 'Copiar y pegar'], ['des', 'Deshacer'], ['zoo', 'Zoom y desplazamiento'], ['ipa', 'Gestos de iPad'], ['bar', 'Barrita de la selección'], ['agr', 'Agrupar'], ['cap', 'Capas'], ['blo', 'Bloquear'], ['fue', 'Fuera de prioridad']];
 const resolver = v => {
   if (!v || v[0] !== '@') return { e: v, nota: '' };
