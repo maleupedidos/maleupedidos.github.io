@@ -139,6 +139,7 @@ body.multi .c-tir,body.multi .caja-mas{display:none!important}
 #selbar button:hover{background:var(--cr)}
 #selbar button.peligro{color:var(--r)}
 #selbar [data-agrupar],#selbar [data-desagrupar]{background:var(--b);color:#fff}
+@media (pointer:coarse){#selbar button{min-height:44px;padding:10px 15px;font-size:14px}}
 /* (5/12) Estirar: ocho agarraderas en los bordes y las esquinas de la caja (o la anotación «caja») elegida. Andan con
    mouse y con el dedo (pointer events; en pantallas táctiles son más grandes). */
 .c-tir{position:absolute;width:12px;height:12px;background:#fff;border:2px solid var(--o);border-radius:3px;box-sizing:border-box;z-index:6;display:none;touch-action:none}
@@ -1468,15 +1469,27 @@ function toggleMulti(k) {
 }
 /* (5/12) Con varias elegidas, una barrita flotante arriba de la selección: Agrupar/Desagrupar, Duplicar, Borrar. Así no
    hace falta el panel de Detalle. Se reubica cada vez que se redibujan las flechas (mover, zoom) y al scrollear. */
+/* (6/12, Organizador: «la llave no se puede girar») Con una llave sola elegida también aparece, con «Girar»: rota 90° por
+   toque (y la R). Con varias, «Girar» se suma si hay alguna llave entre las elegidas. */
+const GIRO_LLAVE = { izq: 'arriba', arriba: 'der', der: 'abajo', abajo: 'izq' };
+function girarLlaves() {
+  if (!S.f || aprobado(S.f) || (typeof SOLO !== 'undefined' && SOLO)) return false;
+  const ls = elegidas().map(objDe).filter(o => o && o.tipo === 'llave' && o.pos); if (!ls.length) return false;
+  // Gira sobre su centro: una llave acostada debajo de tres cajas sigue debajo de ellas.
+  ls.forEach(a => { const w0 = llaveWH(a), cx = a.pos.x + w0.w / 2, cy = a.pos.y + w0.h / 2; a.dir = GIRO_LLAVE[a.dir] || 'arriba'; const w1 = llaveWH(a); a.pos = { x: g10(cx - w1.w / 2), y: g10(cy - w1.h / 2) }; });
+  cambio(false); if ($('#plano')) dibujar(); renderEditor(); return true;
+}
 function pintarSelbar() {
   let b = $('#selbar');
-  const ks = (S.multi || []).length > 1 && S.f && !aprobado(S.f) && !(typeof SOLO !== 'undefined' && SOLO) ? S.multi : null;
+  const libre = S.f && !aprobado(S.f) && !(typeof SOLO !== 'undefined' && SOLO), sola = S.anot && anotDe(S.anot);
+  const ks = !libre ? null : (S.multi || []).length > 1 ? S.multi : sola && sola.tipo === 'llave' ? ['a:' + S.anot] : null;
   if (!ks) { if (b) b.remove(); return; }
   let r = null;
   ks.forEach(k => { const el = $(k[0] === 'c' ? '#plano [data-caja="' + k.slice(2) + '"]' : '#plano div[data-anot="' + k.slice(2) + '"], #aflechas g[data-anot="' + k.slice(2) + '"]'); if (!el) return; const q = el.getBoundingClientRect(); r = r ? { l: Math.min(r.l, q.left), t: Math.min(r.t, q.top), rr: Math.max(r.rr, q.right) } : { l: q.left, t: q.top, rr: q.right }; });
   if (!r) { if (b) b.remove(); return; }
   const objs = ks.map(objDe).filter(Boolean), g = objs[0] && objs[0].grupo, todos = g && objs.every(o => o.grupo === g);
-  const h = (todos ? '<button type="button" data-desagrupar title="Ctrl+Shift+G">Desagrupar</button>' : '<button type="button" data-agrupar title="Ctrl+G">Agrupar</button>') +
+  const girar = objs.some(o => o.tipo === 'llave') ? '<button type="button" data-girar title="Girar 90° (R)">Girar</button>' : '';
+  const h = ks.length < 2 ? girar : girar + (todos ? '<button type="button" data-desagrupar title="Ctrl+Shift+G">Desagrupar</button>' : '<button type="button" data-agrupar title="Ctrl+G">Agrupar</button>') +
     '<button type="button" data-multi-duplicar title="Ctrl+D">Duplicar</button><button type="button" class="peligro" data-multi-borrar title="Supr">Borrar</button>';
   if (!b) { b = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'selbar' })); b.addEventListener('mousedown', e => e.stopPropagation()); b.addEventListener('pointerdown', e => e.stopPropagation()); }
   if (b.dataset.h !== h) { b.innerHTML = h; b.dataset.h = h; }
@@ -1487,12 +1500,18 @@ function pintarSelbar() {
 document.addEventListener('click', e => {
   const b = e.target.closest && e.target.closest('#selbar button'); if (!b) return;
   e.stopPropagation();
+  if (b.matches('[data-girar]')) { girarLlaves(); return pintarSelbar(); }
   if (b.matches('[data-agrupar]')) { agrupar(); return pintarSelbar(); }
   if (b.matches('[data-desagrupar]')) { desagrupar(); $('#selbar') && ($('#selbar').dataset.h = ''); return pintarSelbar(); }
   if (b.matches('[data-multi-duplicar]')) return duplicarMulti();
   if (b.matches('[data-multi-borrar]')) { if (!b.classList.contains('armado')) { b.classList.add('armado'); b.textContent = 'Tocá de nuevo'; setTimeout(() => { if (b.isConnected) { b.classList.remove('armado'); b.textContent = 'Borrar'; } }, 4000); return; } return borrarMulti(); }
 }, true);
 document.addEventListener('scroll', () => { if ($('#selbar')) pintarSelbar(); }, true);
+document.addEventListener('keydown', e => {
+  if ((e.key !== 'r' && e.key !== 'R') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName) || (document.activeElement || {}).isContentEditable) return;
+  if (girarLlaves()) e.preventDefault();
+});
 function renderMultiEditor() {
   const objs = S.multi.map(objDe).filter(Boolean), g = objs[0] && objs[0].grupo, todos = g && objs.every(o => o.grupo === g);
   const nom = k => { const o = objDe(k); return k[0] === 'c' ? (o.titulo || relleno(o)) : ((ANOT[o.tipo] || {}).t || 'Anotación') + (o.texto || o.titulo ? ' «' + (o.texto || o.titulo).slice(0, 30) + '»' : ''); };
