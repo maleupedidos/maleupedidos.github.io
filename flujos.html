@@ -169,7 +169,7 @@ body.solo .caja-mas{display:none!important}
 .ley.rojo i{background:var(--rb);border-color:var(--r)}
 .ley.amarillo i{background:var(--wb);border-color:var(--wl)}
 .ley.sinerp i{background:var(--grb);border-color:#B9AFA3;border-style:dashed}
-.lienzo{position:relative;padding:20px 20px 90px;min-height:100%;cursor:default;overflow-x:auto;-webkit-overflow-scrolling:touch;
+.lienzo{position:relative;padding:20px 20px 90px;min-height:100%;cursor:default;overflow-x:auto;-webkit-overflow-scrolling:touch;-webkit-touch-callout:none;
   background-image:radial-gradient(circle at 1px 1px,rgba(122,74,74,.28) 1.1px,transparent 1.6px);background-attachment:local}
 .flota{position:absolute;left:16px;right:16px;bottom:14px;display:flex;justify-content:space-between;align-items:flex-end;gap:10px;pointer-events:none;z-index:6}
 .flota:empty{display:none}
@@ -1451,7 +1451,8 @@ document.addEventListener('pointerup', e => {
   soltarTodo();
 }, true);
 /* ───────── (5/12, Tadeo 19:38: «para poder seleccionar 2 formas a la misma vez? y que tenga la opción de Agrupar?»)
-   Varias elegidas: Shift+clic (o Ctrl+clic) suma o saca una forma; Shift+arrastrar en el vacío elige con un rectángulo.
+   Varias elegidas: Shift+clic (o Ctrl+clic) suma o saca una forma; arrastrar en el vacío elige con un rectángulo (con el
+   dedo, mantener apretado el vacío y después arrastrar, como Miro en tablet).
    Con varias elegidas se mueven juntas y el panel ofrece Agrupar, Duplicar y Borrar. Un grupo guarda `grupo` en cada
    forma (cajas y anotaciones): un clic en cualquiera elige el grupo entero y arrastrarla mueve todo; doble clic edita
    una sola. Ctrl+G agrupa, Ctrl+Shift+G desagrupa. Se guarda en el mismo JSON del flujo (sin migración). ───────── */
@@ -1603,15 +1604,47 @@ document.addEventListener('pointermove', e => {
   Object.assign(banda.el.style, { left: x + 'px', top: y + 'px', width: Math.abs(e.clientX - banda.x) + 'px', height: Math.abs(e.clientY - banda.y) + 'px' });
 });
 document.addEventListener('pointerup', e => {
-  if (!banda) return;
+  if (!banda || banda.dedo) return;
   const r = banda.el.getBoundingClientRect(), suma = banda.suma; banda.el.remove(); banda = null;
+  cerrarBanda(r, suma);
+}, true);
+function cerrarBanda(r, suma) {
   if (r.width < 6 && r.height < 6) { if (!suma) soltarTodo(); return; }   // un clic en el vacío: suelta lo elegido
   const toca = q => q.width && q.left < r.right && q.right > r.left && q.top < r.bottom && q.bottom > r.top;
   let ks = suma ? elegidas() : [];
   document.querySelectorAll('#plano [data-caja]').forEach(el => { if (toca(el.getBoundingClientRect())) ks = ks.concat(miembros('c:' + el.dataset.caja)); });
   document.querySelectorAll('#plano div[data-anot], #aflechas g[data-anot]').forEach(el => { if (el.dataset.tipo === 'caja' && !(el.getBoundingClientRect().left >= r.left && el.getBoundingClientRect().right <= r.right)) return; if (toca(el.getBoundingClientRect())) ks = ks.concat(miembros('a:' + el.dataset.anot)); });
   setMulti(ks);
-}, true);
+}
+/* (6/12, como Miro en tablet) Con el dedo: mantener apretado el vacío un momento y después arrastrar arma el rectángulo.
+   Arrastrar sin esperar sigue moviendo la pantalla (el navegador scrollea solo). */
+let bandaDedo = null;
+document.addEventListener('touchstart', e => {
+  if (bandaDedo) { clearTimeout(bandaDedo.timer); bandaDedo = null; }
+  if (e.touches.length !== 1 || banda || !S.f || S.vista !== 'diagrama' || S.nuevaFlecha || aprobado(S.f) || (typeof SOLO !== 'undefined' && SOLO) || !e.target.closest || !e.target.closest('#lienzo') || e.target.closest(VACIO_NO)) return;
+  const t = e.touches[0], b = bandaDedo = { x: t.clientX, y: t.clientY };
+  b.timer = setTimeout(() => {
+    if (bandaDedo !== b) return; bandaDedo = null; vacio = null;
+    banda = { x: b.x, y: b.y, suma: false, dedo: true, el: document.body.appendChild(Object.assign(document.createElement('div'), { id: 'banda' })) };
+    Object.assign(banda.el.style, { left: b.x + 'px', top: b.y + 'px', width: '0px', height: '0px' });
+    if (navigator.vibrate) navigator.vibrate(15);
+  }, 400);
+}, { capture: true, passive: true });
+document.addEventListener('touchmove', e => {
+  if (bandaDedo) { const t = e.touches[0]; if (Math.hypot(t.clientX - bandaDedo.x, t.clientY - bandaDedo.y) > 8) { clearTimeout(bandaDedo.timer); bandaDedo = null; } return; }
+  if (!banda || !banda.dedo) return;
+  e.preventDefault();
+  const t = e.touches[0], x = Math.min(banda.x, t.clientX), y = Math.min(banda.y, t.clientY);
+  Object.assign(banda.el.style, { left: x + 'px', top: y + 'px', width: Math.abs(t.clientX - banda.x) + 'px', height: Math.abs(t.clientY - banda.y) + 'px' });
+}, { capture: true, passive: false });
+const finBandaDedo = e => {
+  if (bandaDedo) { clearTimeout(bandaDedo.timer); bandaDedo = null; }
+  if (!banda || !banda.dedo) return;
+  const r = banda.el.getBoundingClientRect(); banda.el.remove(); banda = null;
+  if (e.type === 'touchend') { e.preventDefault(); cerrarBanda(r, false); }
+};
+document.addEventListener('touchend', finBandaDedo, { capture: true, passive: false });
+document.addEventListener('touchcancel', finBandaDedo, true);
 let espacio = false, arrastre = null;
 const esCampo = el => el && /INPUT|TEXTAREA|SELECT/.test(el.tagName);
 document.addEventListener('keydown', e => {

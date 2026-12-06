@@ -10,6 +10,8 @@
 //   3. Shift+clic suma cajas a la selección, y se arrastran juntas.
 //   4. Arrastrar la flecha corre su codo (la quiebra), no la mueve: las cajas no se mueven.
 //   5. Se guarda: recargado, sigue igual.
+//   6. iPad (como Miro en tablet): mantener apretado el vacío y arrastrar arma el rectángulo; después, mantener apretada
+//      una elegida y arrastrarla sube todo junto. Arrastrar sin esperar mueve la pantalla y no elige nada.
 const fs = require('fs'), assert = require('assert'), path = require('path'), os = require('os');
 const pw = require(process.env.PW || require('child_process').execFileSync(process.execPath, [path.join(__dirname, '../pw_buscar.js')], { encoding: 'utf8' }).trim());
 const root = path.resolve(__dirname, '../../..').replaceAll('\\', '/');
@@ -124,7 +126,34 @@ const flechaVa = (fr, clave) => fr.evaluate(k => { const g = document.querySelec
   assert.deepEqual(await pos(fr), Pg, 'recargado, igual');
   pasa('recargado: las cajas quedan donde se dejaron');
   assert.deepEqual(errs, [], 'sin errores: ' + errs.join(' | '));
+  await ctx.close();
+
+  // 6. iPad, con el dedo (touch real por CDP).
+  ({ ctx, page, fr, errs } = await abrir(br, { viewport: { width: 1024, height: 1366 }, hasTouch: true, isMobile: false }));
+  const cdp = await ctx.newCDPSession(page);
+  const toque = (tipo, x, y) => cdp.send('Input.dispatchTouchEvent', { type: tipo, touchPoints: tipo === 'touchEnd' ? [] : [{ x, y }] });
+  const dedo = async (a, c, espera) => { await toque('touchStart', a.x, a.y); await T(espera); for (let i = 1; i <= 14; i++) { await toque('touchMove', a.x + (c.x - a.x) * i / 14, a.y + (c.y - a.y) * i / 14); await T(16); } await toque('touchEnd'); await T(500); };
+  let i1 = await bb(fr, 'c1'), i2 = await bb(fr, 'c2'), i3 = await bb(fr, 'c3');
+  // Sin esperar: no elige nada.
+  await dedo({ x: i2.x - 15, y: i1.y - 15 }, { x: i3.x + i3.width + 15, y: i3.y + i3.height + 15 }, 0);
+  assert.deepEqual(await fr.evaluate(() => elegidas()), [], 'arrastrar sin esperar no elige');
+  assert.equal(await fr.locator('#banda').count(), 0, 'sin rectángulo colgado');
+  // Manteniendo apretado: rectángulo.
+  i1 = await bb(fr, 'c1'); i2 = await bb(fr, 'c2'); i3 = await bb(fr, 'c3');
+  await dedo({ x: i2.x - 15, y: i1.y - 15 }, { x: i3.x + i3.width + 15, y: i3.y + i3.height + 15 }, 600);
+  const eD = await fr.evaluate(() => elegidas().slice().sort());
+  assert.deepEqual(eD, ['c:c1', 'c:c2', 'c:c3'], 'iPad: el rectángulo eligió de la 1 para abajo ' + JSON.stringify(eD));
+  // Y se suben juntas: mantener apretada la 1 y arrastrar.
+  P0 = await pos(fr); const Li0 = await largo(fr, 'ov', 'c1'); i1 = await bb(fr, 'c1');
+  await dedo(centro(i1), { x: centro(i1).x, y: centro(i1).y - Li0 / 2 }, 600);
+  P1 = await pos(fr); const Li1 = await largo(fr, 'ov', 'c1');
+  const dyI = ['c1', 'c2', 'c3'].map(k => P1[k].y - P0[k].y);
+  assert(dyI[0] < 0 && dyI.every(v => v === dyI[0]) && P1.ov.y === P0.ov.y, 'iPad: subieron juntas ' + JSON.stringify(dyI));
+  assert.deepEqual(await encimadas(fr), [], 'iPad: nada encimado');
+  await page.screenshot({ path: os.tmpdir() + '/flujos_acortar_ipad.png' });
+  assert.deepEqual(errs, [], 'sin errores en iPad: ' + errs.join(' | '));
+  pasa('iPad: arrastrar sin esperar no elige; mantener apretado el vacío y arrastrar arma el rectángulo; la 1 para abajo sube junta (' + Math.round(Li0) + ' -> ' + Math.round(Li1) + ' px)');
   await br.close();
-  console.log('\n' + ok + ' de 5 bien');
-  process.exit(ok === 5 ? 0 : 1);
+  console.log('\n' + ok + ' de 6 bien');
+  process.exit(ok === 6 ? 0 : 1);
 })().catch(e => { console.error('FALLA:', e.message); process.exit(1); });
