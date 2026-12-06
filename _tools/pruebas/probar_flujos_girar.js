@@ -1,22 +1,28 @@
-// Flujos: GIRAR la llave (6/12/2026, Organizador: «la anotación llave no se puede girar»; Tadeo la quiere acostada debajo
-// de Tienda Online / Auto Pedido / CRM, para marcar que las tres entran al ERP). Clics y toques reales, base simulada en
-// memoria (nunca los datos de Tadeo). En compu (ERP a 1366×768) y en iPad (1024×1366, touch real por CDP).
-//   node _tools/pruebas/probar_flujos_girar.js
+// Flujos: GIRAR la llave como en Word (6/12/2026). Tadeo, vía Organizador: «quiere girar la llave como en Word, a mano y al
+// ángulo que quiera» (la primera versión de esa mañana era un botón «Girar» de a 90°: se sacó). La quiere acostada debajo de
+// Tienda Online / Auto Pedido / CRM para marcar que las tres entran al ERP. Clics, arrastres y toques reales (touch por
+// CDP en el iPad), base simulada en memoria: nunca los datos de Tadeo.   node _tools/pruebas/probar_flujos_girar.js
 // Lo que se prueba, como usuario:
-//   1. Elegir la llave muestra la barrita con «Girar» (y no las otras formas).
-//   2. Girar 4 veces: der → abajo → izq → arriba → der, sobre su centro, y vertical ↔ horizontal en pantalla.
-//   3. La tecla R también gira (y escribiendo un texto, no).
-//   4. Acostada (abajo) se lleva debajo de las tres cajas y se estira a lo ancho por su tirador (el «e»).
-//   5. Se guarda en el flujo: recargar la pantalla la trae igual (dirección, largo y lugar).
-//   6. iPad: el botón «Girar» se toca con el dedo (alto ≥ 44) y gira.
-const fs = require('fs'), assert = require('assert'), path = require('path');
+//   1. Una llave de antes ({largo, dir}) se convierte al abrir sin moverse de lugar.
+//   2. Elegirla muestra el círculo de girar y las agarraderas; ya no hay botón «Girar».
+//   3. Girar arrastrando el círculo: a 45° (con Shift, de a 15°), a 90° (imán) y a un ángulo libre. La R suma 90°.
+//   4. Acostada, se lleva debajo de las tres cajas y se estira por sus dos puntas hasta abarcarlas (en su eje, no en el de
+//      la pantalla).
+//   5. El campo «Giro» del panel acompaña al círculo, y no hay rombo del pico (se sacó: «copiemos a Miro»).
+//   6. Se guarda: recargada, sigue igual (ángulo, largo y lugar).
+//   7. La caja de anotación también gira y se estira en su eje; las cajas de pasos no tienen círculo.
+//   8. iPad: los tiradores se agarran en 44 px, y con el dedo se gira (45° y 90°) y se estira.
+const fs = require('fs'), assert = require('assert'), path = require('path'), os = require('os');
 const pw = require(process.env.PW || require('child_process').execFileSync(process.execPath, [path.join(__dirname, '../pw_buscar.js')], { encoding: 'utf8' }).trim());
 const root = path.resolve(__dirname, '../../..').replaceAll('\\', '/');
 const FLUJOS = process.env.FLUJOS_HTML || root + '/maleupedidos.github.io/flujos.html';
 const caja = (id, t, x, y, sig) => ({ id, forma: 'datos', titulo: t, texto: '', pos: { x, y }, siguientes: sig ? [{ a: sig }] : [] });
 const FLOW = { id: 'prueba', titulo: 'CRM de Maleu (prueba de girar)', tipo: 'mapa', tema: 'Prueba', preguntas: [], arreglos: [], pasos: [
-  caja('c1', 'Tienda Online', 0, 0, 'erp'), caja('c2', 'Auto Pedido', 260, 0, 'erp'), caja('c3', 'CRM', 520, 0, 'erp'), caja('erp', 'ERP', 260, 300)],
-  anotaciones: [{ id: 'L', tipo: 'llave', pos: { x: 820, y: 0 }, largo: 120, dir: 'der', texto: 'Entran al ERP' }] };
+  caja('c1', 'Tienda Online', 0, 0, 'erp'), caja('c2', 'Auto Pedido', 260, 0, 'erp'), caja('c3', 'CRM', 520, 0, 'erp'), caja('erp', 'ERP', 260, 320)],
+  anotaciones: [
+    { id: 'L', tipo: 'llave', pos: { x: 820, y: 0 }, largo: 120, dir: 'der', texto: 'Entran al ERP' },           // de antes, vertical
+    { id: 'V', tipo: 'llave', pos: { x: 0, y: 520 }, largo: 200, dir: 'abajo', texto: 'Vieja acostada' },       // de antes, acostada
+    { id: 'K', tipo: 'caja', pos: { x: 900, y: 300 }, w: 200, h: 120, titulo: 'Zona', color: 'azul' }] };
 
 async function abrir(br, opc) {
   const ctx = await br.newContext(opc), page = await ctx.newPage();
@@ -46,101 +52,133 @@ async function frame(page) {
 let ok = 0;
 const pasa = m => { ok++; console.log('PASS ' + m); };
 const T = ms => new Promise(r => setTimeout(r, ms));
-const llave = fr => fr.evaluate(() => { const a = S.f.anotaciones.find(x => x.id === 'L'), el = document.querySelector('#plano div[data-anot="L"]');
-  return { dir: a.dir, largo: a.largo, x: a.pos.x, y: a.pos.y, ew: el.offsetWidth, eh: el.offsetHeight, cls: el.className }; });
-const centro = l => ({ x: l.x + l.ew / 2, y: l.y + l.eh / 2 });
-const elegirLlave = async fr => { await fr.locator('#plano div[data-anot="L"] svg').click({ force: true }); await T(300); };
-const selbar = fr => fr.evaluate(() => { const b = document.getElementById('selbar'); return b ? [...b.querySelectorAll('button')].map(x => x.textContent) : null; });
+const dato = (fr, id) => fr.evaluate(i => JSON.parse(JSON.stringify(S.f.anotaciones.find(x => x.id === i))), id);
+const LL = (fr, id = 'L') => fr.locator('#plano div[data-anot="' + id + '"]');
+const centroBB = b => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+const visibles = (fr, id, sel) => fr.evaluate(([i, s]) => [...document.querySelectorAll('#plano div[data-anot="' + i + '"] > ' + s)].filter(e => getComputedStyle(e).display !== 'none').length, [id, sel]);
+// El punto de la pantalla a `r` px del centro de la forma, en la dirección que deja el círculo a `g` grados.
+const aGrados = (c, g, r) => ({ x: c.x + r * Math.sin(g * Math.PI / 180), y: c.y - r * Math.cos(g * Math.PI / 180) });
+async function arrastrarMouse(page, a, b, shift) {
+  if (shift) await page.keyboard.down('Shift');
+  await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y, { steps: 12 }); await page.mouse.up();
+  if (shift) await page.keyboard.up('Shift');
+  await T(400);
+}
+async function girarMouse(page, fr, id, g, shift) {
+  const c = centroBB(await LL(fr, id).boundingBox()), h = centroBB(await fr.locator('#plano div[data-anot="' + id + '"] > .a-giro').boundingBox());
+  await arrastrarMouse(page, h, aGrados(c, g, 160), shift);
+  return (await dato(fr, id)).ang || 0;
+}
 
 (async () => {
   const br = await pw.chromium.launch();
   let { ctx, page, fr, errs } = await abrir(br, { viewport: { width: 1366, height: 768 } });
 
-  // 1. La barrita aparece al elegir la llave, con «Girar» solo (y desaparece al elegir una caja).
-  await elegirLlave(fr);
-  assert.deepEqual(await selbar(fr), ['Girar'], 'barrita de la llave');
-  await fr.locator('[data-caja="c1"]').click(); await T(300);
-  assert.equal(await selbar(fr), null, 'con una caja elegida no hay barrita');
-  pasa('elegir la llave muestra la barrita con «Girar»; elegir una caja la saca');
+  // 1. Las llaves de antes se convierten en el mismo lugar.
+  const L0 = await dato(fr, 'L'), V0 = await dato(fr, 'V');
+  const vCaja = await fr.evaluate(() => { const a = S.f.anotaciones.find(x => x.id === 'V'); return cajaGirada(a, a.w, a.h); });
+  assert(L0.ang === 0 && L0.w === 24 && L0.h === 120 && L0.pos.x === 820 && L0.pos.y === 0 && L0.dir == null && L0.largo == null, 'L convertida ' + JSON.stringify(L0));
+  assert(V0.ang === 90 && V0.h === 200 && Math.abs(vCaja.x - 0) < 1 && Math.abs(vCaja.y - 520) < 1 && Math.abs(vCaja.w - 200) < 1 && Math.abs(vCaja.h - 24) < 1, 'V convertida en el mismo lugar ' + JSON.stringify([V0, vCaja]));
+  const vb = await LL(fr, 'V').boundingBox(); assert(vb.width > vb.height * 4, 'V se ve acostada ' + JSON.stringify(vb));
+  pasa('las llaves de antes se convierten al abrir sin moverse: «}» queda en 0°, la acostada en 90° y en el mismo lugar');
 
-  // 2. Girar 4 veces con el botón: der → abajo → izq → arriba → der, sobre su centro.
-  await elegirLlave(fr);
-  const l0 = await llave(fr), c0 = centro(l0), orden = [];
-  for (let i = 0; i < 4; i++) {
-    await fr.locator('#selbar [data-girar]').click(); await T(350);
-    const l = await llave(fr), c = centro(l);
-    orden.push(l.dir);
-    const vert = l.dir === 'izq' || l.dir === 'der';
-    assert(vert ? l.eh > l.ew : l.ew > l.eh, 'orientación en pantalla ' + JSON.stringify(l));
-    assert(l.cls.includes('d-' + l.dir), 'la clase sigue a la dirección');
-    assert(Math.abs(c.x - c0.x) <= 10 && Math.abs(c.y - c0.y) <= 10, 'gira sobre su centro ' + JSON.stringify([c0, c]));
-    assert.deepEqual(await selbar(fr), ['Girar'], 'la barrita sigue después de girar');
-  }
-  assert.deepEqual(orden, ['abajo', 'izq', 'arriba', 'der'], orden.join(','));
-  pasa('Girar 4 veces: ' + orden.join(' → ') + ', sobre su centro, vertical ↔ horizontal en pantalla');
+  // 2. Elegida: círculo, rombo y agarraderas. Sin botón «Girar».
+  await LL(fr).locator('svg').click({ force: true }); await T(300);
+  assert.equal(await fr.evaluate(() => S.anot), 'L', 'elegida');
+  assert.equal(await visibles(fr, 'L', '.a-giro'), 1, 'círculo de girar');
+  assert.equal(await fr.locator('#plano .a-pico').count(), 0, 'sin rombo del pico');
+  assert.equal(await visibles(fr, 'L', '.c-tir'), 4, 'angosta: las cuatro agarraderas de los lados');
+  assert.equal(await fr.evaluate(() => [...document.querySelectorAll('button')].filter(b => /^\s*Girar/.test(b.textContent) && b.offsetParent).length), 0, 'sin botón «Girar»');
+  assert.equal(await fr.locator('[data-caja="c1"] .a-giro').count(), 0, 'una caja de paso no tiene círculo');
+  pasa('elegida: círculo de girar y agarraderas (sin rombo); sin botón «Girar»; las cajas de pasos no giran');
 
-  // 3. La R gira; escribiendo en un campo, no.
+  // 3. Girar a mano.
+  assert.equal(await girarMouse(page, fr, 'L', 47, true), 45, 'Shift: de a 15° → 45');
+  let b = await LL(fr).boundingBox(); assert(Math.abs(b.width - b.height) < b.height * 0.3, 'a 45° se ve en diagonal ' + JSON.stringify(b));
+  assert.equal(await girarMouse(page, fr, 'L', 93, false), 90, 'imán: 93 → 90');
+  b = await LL(fr).boundingBox(); assert(b.width > b.height * 3, 'a 90° se ve acostada ' + JSON.stringify(b));
+  const libre = await girarMouse(page, fr, 'L', 33, false); assert(Math.abs(libre - 33) <= 1, 'ángulo libre ' + libre);
   await fr.evaluate(() => document.activeElement && document.activeElement.blur && document.activeElement.blur());
   await page.keyboard.press('r'); await T(300);
-  assert.equal((await llave(fr)).dir, 'abajo', 'R gira');
-  const n0 = await fr.evaluate(() => document.querySelectorAll('input,textarea').length);
-  await fr.evaluate(() => { const i = document.createElement('input'); i.id = '__t'; document.body.appendChild(i); i.focus(); });
-  await page.keyboard.press('r'); await T(200);
-  assert.equal((await llave(fr)).dir, 'abajo', 'escribiendo, la R no gira');
-  await fr.evaluate(() => document.getElementById('__t').remove());
-  pasa('la tecla R gira (abajo); escribiendo en un campo la R es una letra');
+  assert.equal((await dato(fr, 'L')).ang, libre + 90, 'R suma 90');
+  assert.equal(await girarMouse(page, fr, 'L', 88, false), 90, 'imán: 88 → 90');
+  pasa('girar con el círculo: 45° (Shift), 90° (imán), ' + libre + '° libre, y la R suma 90°');
 
-  // 4. Acostada debajo de las tres cajas: se arrastra y se estira a lo ancho por su tirador.
-  await elegirLlave(fr);
-  const r1 = await fr.locator('[data-caja="c1"]').boundingBox(), r3 = await fr.locator('[data-caja="c3"]').boundingBox();
-  // (boundingBox de Playwright ya viene en coordenadas de la página, con el iframe incluido)
-  let lb = await fr.locator('#plano div[data-anot="L"]').boundingBox();
-  // Arrastrar: la punta izquierda de la llave a la esquina de abajo a la izquierda de Tienda Online, 16 px más abajo.
-  const desde = { x: lb.x + 6, y: lb.y + lb.height / 2 }, hasta = { x: r1.x + 6, y: r1.y + r1.height + 16 + lb.height / 2 };
-  await page.mouse.move(desde.x, desde.y); await page.mouse.down(); await page.mouse.move(hasta.x, hasta.y, { steps: 12 }); await page.mouse.up(); await T(400);
-  lb = await fr.locator('#plano div[data-anot="L"]').boundingBox();
-  assert(Math.abs(lb.x - r1.x) < 30 && lb.y > r1.y + r1.height && lb.y < r1.y + r1.height + 60, 'quedó debajo de Tienda Online ' + JSON.stringify([lb, r1]));
-  await elegirLlave(fr);
-  const tir = await fr.locator('#plano div[data-anot="L"] .a-tir.e').boundingBox();
-  assert(tir, 'acostada, el tirador es el «e» (a lo ancho)');
-  const fin = r3.x + r3.width;   // hasta el borde derecho de CRM
-  const z = await fr.evaluate(() => S.zoom);
-  await page.mouse.move(tir.x + tir.width / 2, tir.y + tir.height / 2); await page.mouse.down();
-  await page.mouse.move(fin, tir.y + tir.height / 2, { steps: 15 }); await page.mouse.up(); await T(500);
-  const l4 = await llave(fr); lb = await fr.locator('#plano div[data-anot="L"]').boundingBox();
-  assert(l4.dir === 'abajo' && l4.largo > 120 + 200 / z, 'se estiró a lo ancho ' + JSON.stringify(l4));
-  assert(lb.x <= r1.x + 30 && lb.x + lb.width >= r3.x + r3.width - 30, 'abarca de Tienda Online a CRM ' + JSON.stringify([lb, r1, r3]));
-  assert(lb.height < 40, 'sigue acostada');
-  pasa('acostada, se lleva debajo de las tres cajas y se estira a lo ancho (largo ' + l4.largo + ')');
-  await page.screenshot({ path: require('os').tmpdir() + '/flujos_girar_1366.png' });
+  // 4. Acostada debajo de las tres cajas, estirada por sus dos puntas.
+  const r1 = await fr.locator('[data-caja="c1"]').boundingBox(), r2 = await fr.locator('[data-caja="c2"]').boundingBox(), r3 = await fr.locator('[data-caja="c3"]').boundingBox();
+  b = await LL(fr).boundingBox();
+  // Se agarra del cuerpo, lejos del medio (ahí están las agarraderas de los costados).
+  await arrastrarMouse(page, { x: b.x + b.width * 0.25, y: b.y + b.height / 2 }, { x: r2.x + r2.width / 2 - b.width * 0.25, y: r2.y + r2.height + 26 });
+  b = await LL(fr).boundingBox();
+  assert(b.y > r2.y + r2.height && b.y < r2.y + r2.height + 50 && Math.abs(centroBB(b).x - (r2.x + r2.width / 2)) < 15, 'debajo de Auto Pedido ' + JSON.stringify([b, r2]));
+  if (await fr.evaluate(() => S.anot) !== 'L') { await LL(fr).locator('svg').click({ force: true }); await T(300); }
+  // A 90°, la punta «n» (el principio del largo) queda a la derecha y la «s» a la izquierda: se estira en el eje de la llave.
+  const tn = centroBB(await LL(fr).locator('> .c-tir[data-ctir="n"]').boundingBox());
+  await arrastrarMouse(page, tn, { x: r3.x + r3.width - 2, y: tn.y + 6 });
+  const ts = centroBB(await LL(fr).locator('> .c-tir[data-ctir="s"]').boundingBox());
+  await arrastrarMouse(page, ts, { x: r1.x + 2, y: ts.y - 6 });
+  b = await LL(fr).boundingBox(); const L4 = await dato(fr, 'L');
+  assert(L4.ang === 90 && b.height < 40, 'sigue acostada ' + JSON.stringify([L4, b]));
+  assert(Math.abs(b.x - r1.x) < 20 && Math.abs(b.x + b.width - (r3.x + r3.width)) < 20, 'abarca de Tienda Online a CRM ' + JSON.stringify([b, r1, r3]));
+  assert(L4.w === 24, 'el grosor no cambió (se estiró el largo, no el ancho de pantalla) ' + L4.w);
+  pasa('acostada debajo de las tres cajas y estirada por sus dos puntas hasta abarcarlas (largo ' + L4.h + ', grosor igual)');
 
-  // 5. Se guarda: el último guardado la trae así, y recargar la pantalla la muestra igual.
-  await T(1200);
+  // 5. El campo «Giro» del panel dice lo mismo que el dibujo.
+  const L5 = await dato(fr, 'L');
+  assert.equal(await fr.locator('#a_ang').inputValue(), '90', 'el campo Giro acompaña');
+  pasa('el campo «Giro» del panel acompaña al círculo (90)');
+  await page.keyboard.press('Escape'); await T(200);
+  await page.screenshot({ path: os.tmpdir() + '/flujos_girar_1366.png' });
+
+  // 6. Se guarda y vuelve igual.
+  await T(1500);
   const g = await page.evaluate(() => { const u = window.__guardados[window.__guardados.length - 1]; return u && u.anotaciones.find(a => a.id === 'L'); });
-  assert(g && g.dir === 'abajo' && g.largo === l4.largo && g.pos.x === l4.x && g.pos.y === l4.y, 'guardada ' + JSON.stringify([g, l4]));
+  assert(g && g.ang === 90 && g.h === L5.h && g.w === L5.w && g.pos.x === L5.pos.x && g.pos.y === L5.pos.y && g.dir == null, 'guardada ' + JSON.stringify([g, L5]));
+  const bAntes = await LL(fr).boundingBox();
   await page.evaluate(() => { const i = document.getElementById('flujosFrame'); i.src = '/flujos.html?recarga=1#prueba'; });
-  await page.waitForTimeout(800);
-  fr = await frame(page);
-  const l5 = await llave(fr);
-  assert(l5.dir === 'abajo' && l5.largo === l4.largo && l5.x === l4.x && l5.y === l4.y && l5.ew > l5.eh, 'después de recargar ' + JSON.stringify([l4, l5]));
-  pasa('se guarda en el flujo: recargada, sigue acostada, mismo largo y mismo lugar');
+  await page.waitForTimeout(800); fr = await frame(page);
+  const L6 = await dato(fr, 'L'), bDesp = await LL(fr).boundingBox();
+  assert(L6.ang === 90 && L6.h === L5.h && L6.pos.x === L5.pos.x && L6.pos.y === L5.pos.y, 'recargada ' + JSON.stringify([L5, L6]));
+  assert(Math.abs(bAntes.x - bDesp.x) < 2 && Math.abs(bAntes.width - bDesp.width) < 2, 'se ve igual ' + JSON.stringify([bAntes, bDesp]));
+  pasa('se guarda en el flujo: recargada, mismo ángulo, largo y lugar');
+
+  // 7. La caja de anotación también gira, y se estira en su eje.
+  await LL(fr, "K").click({ position: { x: 60, y: 6 } }); await T(300);
+  assert.equal(await girarMouse(page, fr, 'K', 31, true), 30, 'caja a 30°');
+  const K0 = await dato(fr, 'K'), te = centroBB(await LL(fr, 'K').locator('> .c-tir[data-ctir="e"]').boundingBox());
+  const dirE = { x: Math.cos(30 * Math.PI / 180), y: Math.sin(30 * Math.PI / 180) }, z = await fr.evaluate(() => S.zoom);
+  await arrastrarMouse(page, te, { x: te.x + dirE.x * 60 * z, y: te.y + dirE.y * 60 * z });
+  const K1 = await dato(fr, 'K');
+  assert(K1.ang === 30 && Math.abs(K1.w - (K0.w + 60)) <= 3 && K1.h === K0.h, 'la caja girada se estira en su eje ' + JSON.stringify([K0, K1]));
+  pasa('la caja de anotación gira (30°) y se estira en su propio eje');
   assert.deepEqual(errs, [], 'sin errores en compu: ' + errs.join(' | '));
   await ctx.close();
 
-  // 6. iPad: tocar la llave y tocar «Girar» con el dedo.
+  // 8. iPad: con el dedo.
   ({ ctx, page, fr, errs } = await abrir(br, { viewport: { width: 1024, height: 1366 }, hasTouch: true, isMobile: false }));
-  await fr.locator('#plano div[data-anot="L"] svg').tap({ force: true }); await T(400);
-  assert.deepEqual(await selbar(fr), ['Girar'], 'iPad: barrita al tocar la llave');
-  const bb = await fr.locator('#selbar [data-girar]').boundingBox();
-  assert(bb.height >= 44, 'iPad: el botón mide al menos 44 de alto (' + bb.height + ')');
-  const d0 = (await llave(fr)).dir;
-  await fr.locator('#selbar [data-girar]').tap(); await T(400);
-  const d1 = (await llave(fr)).dir;
-  assert(d0 === 'der' && d1 === 'abajo', 'iPad: giró ' + d0 + ' → ' + d1);
-  await page.screenshot({ path: require('os').tmpdir() + '/flujos_girar_ipad.png' });
+  const cdp = await ctx.newCDPSession(page);
+  const toque = (tipo, x, y) => cdp.send('Input.dispatchTouchEvent', { type: tipo, touchPoints: tipo === 'touchEnd' ? [] : [{ x, y }] });
+  const dedo = async (a, c) => { await toque('touchStart', a.x, a.y); for (let i = 1; i <= 14; i++) { await toque('touchMove', a.x + (c.x - a.x) * i / 14, a.y + (c.y - a.y) * i / 14); await T(16); } await toque('touchEnd'); await T(500); };
+  await LL(fr).locator('svg').tap({ force: true }); await T(400);
+  assert.equal(await fr.evaluate(() => S.anot), 'L', 'iPad: elegida con el dedo');
+  // El área que se agarra: 44 px (a 20 px del centro del tirador sigue siendo el tirador). Hacia adentro, la «s» de una
+  // llave corta se encuentra con las agarraderas del grosor: de ella se miran los otros tres lados.
+  const area = await fr.evaluate(() => [['.a-giro', 4], ['.c-tir[data-ctir="s"]', 3]].map(([s, n]) => {
+    const e = document.querySelector('#plano div[data-anot="L"] > ' + s), r = e.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    return [[20, 0], [-20, 0], [0, 20], [0, -20]].slice(0, n).every(([dx, dy]) => document.elementFromPoint(cx + dx, cy + dy) === e) ? 1 : s; }));
+  assert.deepEqual(area, [1, 1], 'iPad: tiradores de 44 px ' + JSON.stringify(area));
+  const gIpad = async gr => { const c = centroBB(await LL(fr).boundingBox()), h = centroBB(await LL(fr).locator('> .a-giro').boundingBox()); await dedo(h, aGrados(c, gr, 200)); return (await dato(fr, 'L')).ang; };
+  const a45 = await gIpad(45), a90 = await gIpad(92);
+  assert(Math.abs(a45 - 45) <= 1 && a90 === 90, 'iPad: giró ' + a45 + ' y ' + a90);
+  const h0 = (await dato(fr, 'L')).h, tsI = centroBB(await LL(fr).locator('> .c-tir[data-ctir="s"]').boundingBox());
+  await dedo(tsI, { x: tsI.x - 120, y: tsI.y });
+  const h1 = (await dato(fr, 'L')).h;
+  assert(h1 > h0 + 60, 'iPad: se estiró con el dedo ' + h0 + ' → ' + h1);
+  assert.equal(await fr.locator('#a_ang').inputValue(), '90', 'iPad: el campo Giro acompaña');
+  await page.screenshot({ path: os.tmpdir() + '/flujos_girar_ipad.png' });
   assert.deepEqual(errs, [], 'sin errores en iPad: ' + errs.join(' | '));
-  pasa('iPad: «Girar» se toca con el dedo (' + Math.round(bb.height) + ' px de alto) y gira (der → abajo)');
+  pasa('iPad: tiradores de 44 px; con el dedo gira (' + a45 + '° y 90°), y se estira (' + h0 + ' → ' + h1 + ')');
   await br.close();
-  console.log('\n' + ok + ' de 6 bien');
-  process.exit(ok === 6 ? 0 : 1);
+  console.log('\n' + ok + ' de 8 bien');
+  process.exit(ok === 8 ? 0 : 1);
 })().catch(e => { console.error('FALLA:', e.message); process.exit(1); });

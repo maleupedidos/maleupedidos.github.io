@@ -78,15 +78,16 @@ const chk = (c, m, x) => { if (c) { ok++; console.log('  ok  ', m); } else { mal
     return { abraza: r1.left < r2.left && r1.right > r2.right && r1.top < r2.top && r1.bottom > r2.bottom, detras: document.elementFromPoint(r2.left + r2.width / 2, r2.top + r2.height / 2).closest('[data-caja]') !== null }; });
   chk(z.abraza, 'la caja nace abrazando al paso elegido'); chk(z.detras, 'la caja va DETRÁS: el paso sigue arriba y se puede tocar');
 
-  // 3. Llave con el paso 3 elegido; dirección «}» desde el Detalle; etiqueta.
+  // 3. Llave con el paso 3 elegido; giro desde el campo «Giro» del Detalle (6/12: gira libre, el giro a mano está en
+  //    probar_flujos_girar.js); etiqueta.
   await caja('p3cccc').click(); await T(200);
   await paleta('llave'); await pg.keyboard.type('Lo hace Santos'); await pg.keyboard.press('Enter'); await T(300);
-  await D.click('[data-anot-set="dir"][data-v="der"]'); await T(300);
+  await D.fill('#a_ang', '0'); await T(300);
   A = await an(); const ll = A.find(a => a.tipo === 'llave');
-  chk(ll && ll.texto === 'Lo hace Santos' && ll.dir === 'der', 'llave con etiqueta y para la derecha', ll);
-  await D.click('[data-anot-set="dir"][data-v="abajo"]'); await T(200);
-  chk(await D.evaluate(() => { const e = document.querySelector('#plano .a-llave'); return e.classList.contains('d-abajo') && e.offsetWidth > e.offsetHeight; }), 'llave horizontal (abajo): más ancha que alta');
-  await D.click('[data-anot-set="dir"][data-v="der"]'); await T(200);
+  chk(ll && ll.texto === 'Lo hace Santos' && ll.ang === 0 && ll.dir == null, 'llave con etiqueta, en 0° («}»)', ll);
+  await D.fill('#a_ang', '90'); await T(200);
+  chk(await D.evaluate(() => { const r = document.querySelector('#plano .a-llave').getBoundingClientRect(); return r.width > r.height; }), 'llave a 90°: acostada, más ancha que alta');
+  await D.fill('#a_ang', '0'); await T(200);
 
   // 4. Flecha: del paso 1 (elegido) a un punto suelto, y otra de la caja de texto al paso 3.
   await caja('p1aaaa').click(); await T(200);
@@ -123,10 +124,10 @@ const chk = (c, m, x) => { if (c) { ok++; console.log('  ok  ', m); } else { mal
   const cj1 = (await an()).find(a => a.tipo === 'caja');
   chk(cj1.w > cj0.w && cj1.h > cj0.h && cj1.pos.x === cj0.pos.x, 'la caja se estiró por la esquina', [cj0, cj1]);
   await D.locator('#plano .a-llave svg').click(); await T(200);
-  const tl = await D.locator('#plano .a-llave .a-tir').boundingBox(), ll0 = (await an()).find(a => a.tipo === 'llave');
+  const tl = await D.locator('#plano .a-llave > .c-tir[data-ctir="s"]').boundingBox(), ll0 = (await an()).find(a => a.tipo === 'llave');
   await pg.mouse.move(tl.x + 6, tl.y + 6); await pg.mouse.down(); await pg.mouse.move(tl.x + 6, tl.y + 86, { steps: 5 }); await pg.mouse.up(); await T(300);
   const ll1 = (await an()).find(a => a.tipo === 'llave');
-  chk(ll1.largo > ll0.largo, 'la llave se estiró', [ll0.largo, ll1.largo]);
+  chk(ll1.h > ll0.h, 'la llave se estiró', [ll0.h, ll1.h]);
 
   // 7. No son pasos: los contadores no cambian.
   chk(JSON.stringify(await D.evaluate(() => resumen(S.f))) === JSON.stringify(pasos0), 'Pasos, rojos y amarillos no cambian', await D.evaluate(() => resumen(S.f)));
@@ -134,9 +135,9 @@ const chk = (c, m, x) => { if (c) { ok++; console.log('  ok  ', m); } else { mal
 
   // 8. Deshacer / rehacer: el último estirón de la llave.
   await pg.keyboard.press('Control+z'); await T(400);
-  chk((await an()).find(a => a.tipo === 'llave').largo === ll0.largo, 'Ctrl+Z deshace el estirón de la llave');
+  chk((await an()).find(a => a.tipo === 'llave').h === ll0.h, 'Ctrl+Z deshace el estirón de la llave');
   await pg.keyboard.press('Control+y'); await T(400);
-  chk((await an()).find(a => a.tipo === 'llave').largo === ll1.largo, 'Ctrl+Y lo rehace');
+  chk((await an()).find(a => a.tipo === 'llave').h === ll1.h, 'Ctrl+Y lo rehace');
 
   // 9. Acomodar (cambió el 5/12, bug 6): las anotaciones ya no quedan donde estaban (quedaban en el aire): cada una viaja
   //    con la caja que tenía más cerca, a la misma distancia. Lo que se mide: no se crea ni se pierde ninguna, conservan

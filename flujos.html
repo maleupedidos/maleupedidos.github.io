@@ -379,11 +379,24 @@ textarea.campo{resize:vertical;min-height:84px;line-height:1.45;overflow:hidden}
 .a-llave svg{display:block;overflow:visible}
 .a-llave path{fill:none;stroke:var(--ink2);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .a-llave.sel path,.a-llave:hover path{stroke:var(--o)}
-.a-llave .a-etq{position:absolute;white-space:nowrap;font-size:13px;font-weight:700;color:var(--ink2)}
-.a-llave.d-der .a-etq{left:calc(100% + 6px);top:50%;transform:translateY(-50%)}
-.a-llave.d-izq .a-etq{right:calc(100% + 6px);top:50%;transform:translateY(-50%)}
-.a-llave.d-arriba .a-etq{bottom:calc(100% + 4px);left:50%;transform:translateX(-50%)}
-.a-llave.d-abajo .a-etq{top:calc(100% + 4px);left:50%;transform:translateX(-50%)}
+/* (6/12) La llave y la caja de anotación giran a cualquier ángulo (`ang`, sobre su centro), como en Word: el círculo de
+   arriba gira y las agarraderas estiran en el eje de la forma. La etiqueta no gira: queda derecha, del lado del pico.
+   Con el dedo, todo se agarra en 44 px. El rombo amarillo que corría el pico se sacó el mismo día («copiemos a Miro»,
+   y Miro no lo tiene): `.a-pico` ya no se dibuja, y una llave con `pico` guardado lo sigue respetando. */
+.a-llave .a-etq-ancla{position:absolute;width:0;height:0}
+.a-llave .a-etq{position:absolute;left:0;top:0;transform-origin:0 0;white-space:nowrap;font-size:13px;font-weight:700;color:var(--ink2)}
+.a-giro{position:absolute;left:50%;top:-34px;width:20px;height:20px;margin-left:-10px;border-radius:50%;background:#fff;border:2px solid var(--o);box-sizing:border-box;display:none;cursor:grab;touch-action:none;z-index:7;color:var(--o);font:700 13px/16px system-ui,sans-serif;text-align:center}
+.a-giro::before{content:'\21BB'}
+.a-pico{position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;background:#FFD23F;border:1.5px solid #A67C00;box-sizing:border-box;transform:rotate(45deg);display:none;cursor:move;touch-action:none;z-index:7}
+.a-giro::after,.a-pico::after{content:'';position:absolute;inset:-6px}
+.anot.sel>.a-giro,.anot.sel>.a-pico{display:block}
+body.multi .a-giro,body.multi .a-pico,body.solo .a-giro,body.solo .a-pico,body.aprobado .a-giro,body.aprobado .a-pico{display:none!important}
+@media (pointer:coarse){.a-giro{width:24px;height:24px;margin-left:-12px;top:calc(-46px * var(--iz,1) - 12px);font-size:15px;line-height:20px}.a-giro::after{inset:-10px}
+  .a-pico{width:18px;height:18px;margin:-9px 0 0 -9px}.a-pico::after{inset:-13px}.c-tir::after{content:'';position:absolute;inset:-11px}
+  /* (6/12) En el iPad el plano va achicado por el zoom, y los tiradores con él: se agrandan en la misma proporción para
+     que el dedo siempre agarre 44 px en la pantalla, a cualquier zoom. */
+  #plano .c-tir,#plano .a-giro,#plano .a-pico{scale:var(--iz,1)}}
+
 .anot.sel{outline:2px solid var(--o);outline-offset:3px}
 .a-llave.sel{outline-style:dashed}
 .a-tir{position:absolute;width:12px;height:12px;background:#fff;border:2px solid var(--o);border-radius:3px;display:none;z-index:3;box-sizing:border-box}
@@ -660,6 +673,7 @@ function normalizar(f) {
   // (5/12, bug 2) Flechas libres de largo cero (las dos puntas en el mismo lugar o en la misma caja): basura invisible.
   if (f.anotaciones) {
     f.anotaciones = f.anotaciones.filter(a => a.tipo !== 'flecha' || !a.de || !a.a || !((a.de.id != null && a.de.id === a.a.id) || (a.de.id == null && a.a.id == null && Math.hypot((a.de.x || 0) - (a.a.x || 0), (a.de.y || 0) - (a.a.y || 0)) < 20)));
+    f.anotaciones.forEach(llaveNorm);   // (6/12) {largo, dir} → {w, h, ang}
     if (!f.anotaciones.length) delete f.anotaciones;
   }
   return f;
@@ -1084,7 +1098,8 @@ function dibujarFlechas() {
   pl.querySelectorAll('.etq').forEach(x => x.remove());
   const R = {}, RA = {}; let W = 0, H = 0;
   pl.querySelectorAll('[data-caja],div[data-anot]').forEach(el => {
-    const r = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+    let r = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+    if (!el.dataset.caja) { const a = anotDe(el.dataset.anot); if (a && a.ang && a.pos) { const g = cajaGirada(a, r.w, r.h); r = { x: g.x + S.off.x, y: g.y + S.off.y, w: g.w, h: g.h }; } }
     if (el.dataset.caja) R[el.dataset.caja] = r; else RA[el.dataset.anot] = r;
     W = Math.max(W, r.x + r.w); H = Math.max(H, r.y + r.h);
   });
@@ -1202,7 +1217,7 @@ function aplicarZoom(sinAnclar) {
   // (5/12, bug 13) Nunca menos de 45 %: más chico no se lee. Si no entra, se scrollea (y arranca por la izquierda).
   if (S.zoomAuto) { const disp = l.clientWidth - 40; S.zoom = Math.max(.45, Math.min(1, disp / S.plano.w)); }
   document.body.classList.toggle('lienzo-angosto', l.clientWidth < 1100);   // (bug 11) la leyenda va en puntitos
-  pl.style.transform = 'scale(' + S.zoom + ')';
+  pl.style.transform = 'scale(' + S.zoom + ')'; pl.style.setProperty('--iz', (1 / S.zoom).toFixed(3));
   es.style.width = Math.round(S.plano.w * S.zoom) + 'px'; es.style.height = Math.round(S.plano.h * S.zoom) + 'px';
   // Margen libre alrededor (27/11, Tadeo: «mover un poco a la izq y a la derecha, por más que no haya info,
   // hasta un cierto punto»): media pantalla a cada costado y un tercio arriba y abajo.
@@ -1469,27 +1484,22 @@ function toggleMulti(k) {
 }
 /* (5/12) Con varias elegidas, una barrita flotante arriba de la selección: Agrupar/Desagrupar, Duplicar, Borrar. Así no
    hace falta el panel de Detalle. Se reubica cada vez que se redibujan las flechas (mover, zoom) y al scrollear. */
-/* (6/12, Organizador: «la llave no se puede girar») Con una llave sola elegida también aparece, con «Girar»: rota 90° por
-   toque (y la R). Con varias, «Girar» se suma si hay alguna llave entre las elegidas. */
-const GIRO_LLAVE = { izq: 'arriba', arriba: 'der', der: 'abajo', abajo: 'izq' };
-function girarLlaves() {
+/* (6/12) La R gira 90° la llave o la caja de anotación elegida, sobre su centro. El giro libre es el círculo de arriba. */
+function girar90() {
   if (!S.f || aprobado(S.f) || (typeof SOLO !== 'undefined' && SOLO)) return false;
-  const ls = elegidas().map(objDe).filter(o => o && o.tipo === 'llave' && o.pos); if (!ls.length) return false;
-  // Gira sobre su centro: una llave acostada debajo de tres cajas sigue debajo de ellas.
-  ls.forEach(a => { const w0 = llaveWH(a), cx = a.pos.x + w0.w / 2, cy = a.pos.y + w0.h / 2; a.dir = GIRO_LLAVE[a.dir] || 'arriba'; const w1 = llaveWH(a); a.pos = { x: g10(cx - w1.w / 2), y: g10(cy - w1.h / 2) }; });
+  const xs = elegidas().map(objDe).filter(o => o && GIRAN[o.tipo] && o.pos); if (!xs.length) return false;
+  xs.forEach(a => { if (a.tipo === 'llave') llaveNorm(a); a.ang = ((Math.round(a.ang || 0) + 90) % 360 + 360) % 360; });
   cambio(false); if ($('#plano')) dibujar(); renderEditor(); return true;
 }
 function pintarSelbar() {
   let b = $('#selbar');
-  const libre = S.f && !aprobado(S.f) && !(typeof SOLO !== 'undefined' && SOLO), sola = S.anot && anotDe(S.anot);
-  const ks = !libre ? null : (S.multi || []).length > 1 ? S.multi : sola && sola.tipo === 'llave' ? ['a:' + S.anot] : null;
+  const ks = (S.multi || []).length > 1 && S.f && !aprobado(S.f) && !(typeof SOLO !== 'undefined' && SOLO) ? S.multi : null;
   if (!ks) { if (b) b.remove(); return; }
   let r = null;
   ks.forEach(k => { const el = $(k[0] === 'c' ? '#plano [data-caja="' + k.slice(2) + '"]' : '#plano div[data-anot="' + k.slice(2) + '"], #aflechas g[data-anot="' + k.slice(2) + '"]'); if (!el) return; const q = el.getBoundingClientRect(); r = r ? { l: Math.min(r.l, q.left), t: Math.min(r.t, q.top), rr: Math.max(r.rr, q.right) } : { l: q.left, t: q.top, rr: q.right }; });
   if (!r) { if (b) b.remove(); return; }
   const objs = ks.map(objDe).filter(Boolean), g = objs[0] && objs[0].grupo, todos = g && objs.every(o => o.grupo === g);
-  const girar = objs.some(o => o.tipo === 'llave') ? '<button type="button" data-girar title="Girar 90° (R)">Girar</button>' : '';
-  const h = ks.length < 2 ? girar : girar + (todos ? '<button type="button" data-desagrupar title="Ctrl+Shift+G">Desagrupar</button>' : '<button type="button" data-agrupar title="Ctrl+G">Agrupar</button>') +
+  const h = (todos ? '<button type="button" data-desagrupar title="Ctrl+Shift+G">Desagrupar</button>' : '<button type="button" data-agrupar title="Ctrl+G">Agrupar</button>') +
     '<button type="button" data-multi-duplicar title="Ctrl+D">Duplicar</button><button type="button" class="peligro" data-multi-borrar title="Supr">Borrar</button>';
   if (!b) { b = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'selbar' })); b.addEventListener('mousedown', e => e.stopPropagation()); b.addEventListener('pointerdown', e => e.stopPropagation()); }
   if (b.dataset.h !== h) { b.innerHTML = h; b.dataset.h = h; }
@@ -1500,7 +1510,6 @@ function pintarSelbar() {
 document.addEventListener('click', e => {
   const b = e.target.closest && e.target.closest('#selbar button'); if (!b) return;
   e.stopPropagation();
-  if (b.matches('[data-girar]')) { girarLlaves(); return pintarSelbar(); }
   if (b.matches('[data-agrupar]')) { agrupar(); return pintarSelbar(); }
   if (b.matches('[data-desagrupar]')) { desagrupar(); $('#selbar') && ($('#selbar').dataset.h = ''); return pintarSelbar(); }
   if (b.matches('[data-multi-duplicar]')) return duplicarMulti();
@@ -1510,7 +1519,7 @@ document.addEventListener('scroll', () => { if ($('#selbar')) pintarSelbar(); },
 document.addEventListener('keydown', e => {
   if ((e.key !== 'r' && e.key !== 'R') || e.ctrlKey || e.metaKey || e.altKey) return;
   if (/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName) || (document.activeElement || {}).isContentEditable) return;
-  if (girarLlaves()) e.preventDefault();
+  if (girar90()) e.preventDefault();
 });
 function renderMultiEditor() {
   const objs = S.multi.map(objDe).filter(Boolean), g = objs[0] && objs[0].grupo, todos = g && objs.every(o => o.grupo === g);
@@ -2222,7 +2231,7 @@ $('#editor').addEventListener('keydown', e => {
    (`pos` sin S.off). Cuatro tipos:
      texto  {pos, w, texto}                  un cuadro de texto libre, sin borde, multilínea
      caja   {pos, w, h, titulo, color}       un rectángulo para agrupar pasos, con título arriba; va DETRÁS de los pasos
-     llave  {pos, largo, dir, texto}         dir: izq «{» · der «}» · arriba · abajo; la etiqueta va del lado de la punta
+     llave  {pos, w, h, ang, pico, texto}    (6/12) gira libre; la de antes {largo, dir} se convierte al abrir (llaveNorm)
      flecha {de, a, texto, forma, linea}     de/a = {id, x, y} enganchada a un paso o a otra anotación (x, y = dónde
                                              estaba, por si se borra) o {x, y} un punto suelto · forma recta|codo ·
                                              linea solida|punteada
@@ -2239,15 +2248,36 @@ const LLAVE_T = 24;
 const anots = () => (S.f && S.f.anotaciones) || [];
 const anotDe = id => anots().find(a => a.id === id);
 const g10 = v => Math.round(v / (GRILLA / 2)) * (GRILLA / 2);
-const vertLlave = a => a.dir === 'izq' || a.dir === 'der';
-function llaveWH(a) { return vertLlave(a) ? { w: LLAVE_T, h: a.largo } : { w: a.largo, h: LLAVE_T }; }
+const GIRAN = { llave: 1, caja: 1 };   // (6/12) las cajas de pasos NO giran: se romperían las flechas que les llegan
+/* (6/12) La llave es un rectángulo propio que gira: `pos` es la esquina del rectángulo SIN girar, `w` el grosor, `h` el
+   largo, `ang` los grados (sobre el centro) y `pico` dónde está la punta a lo largo (0,1 a 0,9; sin el campo, el medio).
+   La de antes ({pos, largo, dir}) se convierte al abrir, en el mismo lugar: der 0° · abajo 90° · izq 180° · arriba 270°. */
+const DIR_ANG = { der: 0, abajo: 90, izq: 180, arriba: 270 };
+function llaveNorm(a) {
+  if (!a || a.tipo !== 'llave' || a.h != null || !a.pos) return a;
+  const L = Number(a.largo) || 160, T = LLAVE_T, acostada = a.dir === 'arriba' || a.dir === 'abajo';
+  const cx = a.pos.x + (acostada ? L : T) / 2, cy = a.pos.y + (acostada ? T : L) / 2;
+  a.w = T; a.h = L; a.ang = DIR_ANG[a.dir] || 0; a.pos = { x: Math.round(cx - T / 2), y: Math.round(cy - L / 2) };
+  delete a.dir; delete a.largo; return a;
+}
+function llaveWH(a) { llaveNorm(a); return { w: a.w || LLAVE_T, h: a.h || 160 }; }
+const picoDe = a => Math.max(.1, Math.min(.9, a.pico == null ? .5 : Number(a.pico)));
+// Las cuatro esquinas de una anotación girada, y el rectángulo derecho que la contiene (coordenadas del flujo).
+function esquinasGiradas(a, w, h) {
+  const A = (a.ang || 0) * Math.PI / 180, cs = Math.cos(A), sn = Math.sin(A), cx = a.pos.x + w / 2, cy = a.pos.y + h / 2;
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => ({ x: cx + i * w / 2 * cs - j * h / 2 * sn, y: cy + i * w / 2 * sn + j * h / 2 * cs }));
+}
+function cajaGirada(a, w, h) { const q = esquinasGiradas(a, w, h), xs = q.map(p => p.x), ys = q.map(p => p.y); return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }; }
+const rotCSS = a => a.ang ? ';transform:rotate(' + a.ang + 'deg)' : '';
+const GIRO_TIR = '<i class="a-giro" data-giro title="Girar (con Shift, de a 15°; la R, 90°)"></i>';
 // Los puntos que ocupan las anotaciones: para que el diagrama las abarque (margen, tamaño de la hoja).
 function anotPuntos(f) {
   const out = [];
   (((f || S.f) || {}).anotaciones || []).forEach(a => {
     if (a.pos) {
       const wh = a.tipo === 'llave' ? llaveWH(a) : { w: a.w || 0, h: a.h || 24 };
-      out.push(a.pos, { x: a.pos.x + wh.w, y: a.pos.y + wh.h });
+      if (a.ang) { const r = cajaGirada(a, wh.w, wh.h); out.push({ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y + r.h }); }
+      else out.push(a.pos, { x: a.pos.x + wh.w, y: a.pos.y + wh.h });
     }
     [a.de, a.a].forEach(q => { if (q && q.x != null) out.push(q); });
   });
@@ -2256,25 +2286,29 @@ function anotPuntos(f) {
 /* La llave «}» vertical (abre a la izquierda, la punta a la derecha), dibujada en píxeles para que estirarla no deforme
    los rulos; las otras tres salen de espejarla o girarla. */
 function llavePath(a) {
-  const L = a.largo, T = LLAVE_T, c = Math.max(2, Math.min(9, L / 4)), m = T / 2;
-  const pts = [['M', 2, 1], ['Q', m, 1, m, 1 + c], ['L', m, L / 2 - c], ['Q', m, L / 2, T - 2, L / 2], ['Q', m, L / 2, m, L / 2 + c], ['L', m, L - 1 - c], ['Q', m, L - 1, 2, L - 1]];
-  const map = { der: (x, y) => [x, y], izq: (x, y) => [T - x, y], abajo: (x, y) => [y, x], arriba: (x, y) => [y, T - x] }[a.dir] || ((x, y) => [x, y]);
-  return pts.map(p => { let s = p[0]; for (let i = 1; i < p.length; i += 2) { const q = map(p[i], p[i + 1]); s += (i > 1 ? ' ' : '') + q[0].toFixed(1) + ',' + q[1].toFixed(1); } return s; }).join(' ');
+  const wh = llaveWH(a), L = wh.h, T = wh.w, P = picoDe(a) * L, m = T / 2;
+  const c = Math.max(2, Math.min(Math.max(9, T * .4), L / 4, P / 2, (L - P) / 2));
+  const pts = [['M', 2, 1], ['Q', m, 1, m, 1 + c], ['L', m, P - c], ['Q', m, P, T - 2, P], ['Q', m, P, m, P + c], ['L', m, L - 1 - c], ['Q', m, L - 1, 2, L - 1]];
+  return pts.map(p => { let s = p[0]; for (let i = 1; i < p.length; i += 2) s += (i > 1 ? ' ' : '') + p[i].toFixed(1) + ',' + p[i + 1].toFixed(1); return s; }).join(' ');
 }
 const anotXY = a => 'left:' + (a.pos.x + S.off.x) + 'px;top:' + (a.pos.y + S.off.y) + 'px';
 function anotHTML(a) {
   const sel = S.anot === a.id || enMulti('a:' + a.id) ? ' sel' : '', base = ' data-anot="' + a.id + '" data-tipo="' + a.tipo + '"';
   if (a.tipo === 'caja') {
     const c = ANOT_COLOR[a.color] || ANOT_COLOR.crema;
-    return '<div class="anot a-caja' + sel + '"' + base + ' style="' + anotXY(a) + ';width:' + a.w + 'px;height:' + a.h + 'px;background:' + c[0] + ';border-color:' + c[1] + '">' +
-      (a.titulo ? '<div class="a-tit">' + esc(a.titulo) + '</div>' : '') + TIRADORES + '</div>';
+    return '<div class="anot a-caja' + sel + '"' + base + ' style="' + anotXY(a) + ';width:' + a.w + 'px;height:' + a.h + 'px;background:' + c[0] + ';border-color:' + c[1] + rotCSS(a) + '">' +
+      (a.titulo ? '<div class="a-tit">' + esc(a.titulo) + '</div>' : '') + TIRADORES + GIRO_TIR + '</div>';
   }
   if (a.tipo === 'texto')
     return '<div class="anot a-texto' + (a.texto ? '' : ' vacio') + sel + '"' + base + ' style="' + anotXY(a) + ';width:' + a.w + 'px">' + (a.texto ? esc(a.texto) : 'Texto') + '<i class="a-tir e" data-tirador="e"></i></div>';
   if (a.tipo === 'llave') {
-    const wh = llaveWH(a), t = vertLlave(a) ? 's' : 'e';
-    return '<div class="anot a-llave d-' + a.dir + sel + '"' + base + ' style="' + anotXY(a) + ';width:' + wh.w + 'px;height:' + wh.h + 'px"><svg width="' + wh.w + '" height="' + wh.h + '" aria-hidden="true"><path d="' + llavePath(a) + '"/></svg>' +
-      (a.texto ? '<span class="a-etq">' + esc(a.texto) + '</span>' : '') + '<i class="a-tir ' + t + '" data-tirador="' + t + '"></i></div>';
+    const wh = llaveWH(a), A = (a.ang || 0) * Math.PI / 180, P = (picoDe(a) * wh.h).toFixed(1);
+    // La etiqueta, derecha y del lado del pico: se ancla afuera de la punta y se corre según hacia dónde apunta.
+    const etq = a.texto ? '<span class="a-etq-ancla" style="left:' + (wh.w + 6) + 'px;top:' + P + 'px"><span class="a-etq" style="transform:rotate(' + (-(a.ang || 0)) + 'deg) translate(' + (-50 + 50 * Math.cos(A)).toFixed(1) + '%,' + (-50 + 50 * Math.sin(A)).toFixed(1) + '%)">' + esc(a.texto) + '</span></span>' : '';
+    // Angosta (menos de 48), las esquinas se encimarían con las del medio: van las cuatro de los lados.
+    const tir = wh.w >= 48 ? TIRADORES : ['n', 's', 'e', 'w'].map(d => '<i class="c-tir" data-ctir="' + d + '"></i>').join('');
+    return '<div class="anot a-llave' + sel + '"' + base + ' style="' + anotXY(a) + ';width:' + wh.w + 'px;height:' + wh.h + 'px' + rotCSS(a) + '"><svg width="' + wh.w + '" height="' + wh.h + '" aria-hidden="true"><path d="' + llavePath(a) + '"/></svg>' +
+      etq + tir + GIRO_TIR + '</div>';
   }
   return '';
 }
@@ -2429,7 +2463,7 @@ document.addEventListener('pointerdown', e => {
   const el = t.parentElement, caja = el.dataset.caja != null;
   const o = caja ? S.f.pasos.find(q => q.id === el.dataset.caja) : anotDe(el.dataset.anot); if (!o || !o.pos) return;
   e.preventDefault(); e.stopImmediatePropagation();
-  rz = { o, el, caja, dir: t.dataset.ctir, x0: e.clientX, y0: e.clientY, b: { x: o.pos.x, y: o.pos.y, w: el.offsetWidth, h: el.offsetHeight }, activo: false };
+  rz = { o, el, caja, dir: t.dataset.ctir, x0: e.clientX, y0: e.clientY, b: { x: o.pos.x, y: o.pos.y, w: el.offsetWidth, h: el.offsetHeight, ang: o.ang || 0 }, activo: false, rot: !caja && (o.tipo === 'llave' || !!o.ang) };
   try { t.setPointerCapture(e.pointerId); } catch (er) {}
 }, true);
 document.addEventListener('touchstart', e => { if (e.target.closest && e.target.closest('.c-tir')) e.stopImmediatePropagation(); }, { capture: true, passive: true });
@@ -2437,6 +2471,18 @@ document.addEventListener('pointermove', e => {
   if (!rz) return;
   const dx = (e.clientX - rz.x0) / S.zoom, dy = (e.clientY - rz.y0) / S.zoom, b = rz.b, d = rz.dir;
   if (!rz.activo && Math.hypot(dx, dy) < 2) return; rz.activo = true;
+  if (rz.rot) {   // (6/12) girada (o llave): el movimiento se pasa a los ejes de la forma
+    const o = rz.o, A = b.ang * Math.PI / 180, cs = Math.cos(A), sn = Math.sin(A);
+    const lx = dx * cs + dy * sn, ly = -dx * sn + dy * cs, mw = o.tipo === 'llave' ? 8 : 80, mh = o.tipo === 'llave' ? 30 : 50;
+    let w = b.w, h = b.h, sx = 0, sy = 0;
+    if (d.includes('e')) { w = Math.max(mw, Math.round(b.w + lx)); sx = (w - b.w) / 2; }
+    if (d.includes('w')) { w = Math.max(mw, Math.round(b.w - lx)); sx = -(w - b.w) / 2; }
+    if (d.includes('s')) { h = Math.max(mh, Math.round(b.h + ly)); sy = (h - b.h) / 2; }
+    if (d.includes('n')) { h = Math.max(mh, Math.round(b.h - ly)); sy = -(h - b.h) / 2; }
+    const cx = b.x + b.w / 2 + sx * cs - sy * sn, cy = b.y + b.h / 2 + sx * sn + sy * cs;
+    o.w = w; o.h = h; o.pos = { x: Math.round(cx - w / 2), y: Math.round(cy - h / 2) };
+    return anotPintarForma(o);
+  }
   const minW = rz.caja ? 120 : 80, minH = rz.caja ? 40 : 50;
   let x = b.x, y = b.y, w = b.w, h = b.h;
   if (d.includes('e')) w = Math.max(minW, g10(b.w + dx));
@@ -2453,6 +2499,57 @@ document.addEventListener('pointermove', e => {
 const soltarRz = () => { if (!rz) return; const m = rz; rz = null; if (m.activo) { cambio(false); dibujar(); } };
 document.addEventListener('pointerup', soltarRz);
 document.addEventListener('pointercancel', soltarRz);
+/* (6/12, Tadeo: girarla «como en Word») El círculo de arriba gira la llave o la caja de anotación a cualquier ángulo,
+   sobre su centro: imán de ±5° en 0, 90, 180 y 270, y con Shift de a 15°. Pointer events: andan con el mouse y con el
+   dedo. (El modo «pico» queda sin uso desde que se sacó el rombo.) */
+let gz = null;
+document.addEventListener('pointerdown', e => {
+  const t = e.target.closest && e.target.closest('.a-giro,.a-pico'); if (!t || !S.f || aprobado(S.f) || (typeof SOLO !== 'undefined' && SOLO)) return;
+  const el = t.parentElement, o = el && anotDe(el.dataset.anot); if (!o || !o.pos) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const r = el.getBoundingClientRect();   // girada sobre su centro: el centro del rectángulo que la contiene es el suyo
+  gz = { o, modo: t.classList.contains('a-giro') ? 'giro' : 'pico', c: { x: r.left + r.width / 2, y: r.top + r.height / 2 }, x0: e.clientX, y0: e.clientY, activo: false };
+  try { t.setPointerCapture(e.pointerId); } catch (er) {}
+}, true);
+document.addEventListener('touchstart', e => { if (e.target.closest && e.target.closest('.a-giro,.a-pico')) e.stopImmediatePropagation(); }, { capture: true, passive: true });
+document.addEventListener('pointermove', e => {
+  if (!gz) return;
+  if (!gz.activo && Math.hypot(e.clientX - gz.x0, e.clientY - gz.y0) < 2) return; gz.activo = true;
+  const o = gz.o, vx = e.clientX - gz.c.x, vy = e.clientY - gz.c.y;
+  if (gz.modo === 'giro') { if (o.tipo === 'llave') llaveNorm(o); o.ang = anguloGiro(Math.atan2(vy, vx) * 180 / Math.PI + 90, e.shiftKey); }
+  else {
+    const A = (o.ang || 0) * Math.PI / 180, ly = (-vx * Math.sin(A) + vy * Math.cos(A)) / S.zoom;
+    let p = Math.max(.1, Math.min(.9, ly / llaveWH(o).h + .5)); if (Math.abs(p - .5) < .03) p = .5;
+    o.pico = Math.round(p * 100) / 100;
+  }
+  anotPintarForma(o);
+});
+const soltarGz = () => {
+  if (!gz) return; const m = gz; gz = null; if (!m.activo) return;
+  cambio(false); dibujar();
+  const i = document.getElementById('a_ang'); if (i && document.activeElement !== i) i.value = Math.round(m.o.ang || 0);   // el campo «Giro» del panel
+};
+document.addEventListener('pointerup', soltarGz);
+document.addEventListener('pointercancel', soltarGz);
+function anguloGiro(g, shift) {
+  g = ((g % 360) + 360) % 360;
+  if (shift) g = Math.round(g / 15) * 15;
+  else { const r = Math.round(g / 90) * 90; if (Math.abs(g - r) <= 5) g = r; }
+  return Math.round(g) % 360;
+}
+/* Repinta una anotación SIN reemplazar su elemento: con el dedo, si el elemento que se está tocando desaparece, Safari
+   deja de mandar el movimiento. Cambia el estilo, el dibujo, la etiqueta y el pico; lo demás, al soltar. */
+function anotPintarForma(a) {
+  const el = $('#plano div[data-anot="' + a.id + '"]'); if (!el) return;
+  const t = document.createElement('div'); t.innerHTML = anotHTML(a); const n = t.firstElementChild; if (!n) return;
+  el.setAttribute('style', n.getAttribute('style'));
+  const sv = el.querySelector(':scope>svg'), nsv = n.querySelector(':scope>svg'); if (sv && nsv) sv.replaceWith(nsv);
+  ['.a-etq-ancla', '.a-pico'].forEach(k => {
+    const v = el.querySelector(':scope>' + k), nv = n.querySelector(':scope>' + k);
+    if (v && nv) { v.setAttribute('style', nv.getAttribute('style')); if (k === '.a-etq-ancla') v.innerHTML = nv.innerHTML; }
+  });
+  dibujarFlechas();
+}
 function puntoMedio(pts) {
   let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
   let r = L / 2;
@@ -2517,9 +2614,9 @@ function agregarAnot(tipo) {
     a.titulo = ''; a.color = 'crema';
   }
   if (tipo === 'llave') {
-    a.dir = 'izq'; a.texto = '';
-    if (elSel) { a.pos = { x: sel.pos.x - 40, y: sel.pos.y - 10 }; a.largo = g10(elSel.offsetHeight + 20); }
-    else { a.pos = { x: g10(c.x), y: g10(c.y - 80) }; a.largo = 160; }
+    a.ang = 180; a.w = LLAVE_T; a.texto = '';
+    if (elSel) { a.pos = { x: sel.pos.x - 40, y: sel.pos.y - 10 }; a.h = g10(elSel.offsetHeight + 20); }
+    else { a.pos = { x: g10(c.x), y: g10(c.y - 80) }; a.h = 160; }
   }
   // (5/12, bug 15) Dos seguidas nacían en el mismo punto, una arriba de la otra: la nueva se corre en diagonal.
   for (let n = 0; n < 30 && (f.anotaciones || []).some(b => b.pos && Math.abs(b.pos.x - a.pos.x) < 24 && Math.abs(b.pos.y - a.pos.y) < 24); n++) { a.pos.x += 30; a.pos.y += 30; }
@@ -2606,7 +2703,7 @@ function renderAnotEditor() {
   let h = '<div class="ed-cab"><b>' + ANOT[a.tipo].t + ' <span class="a-tag">anotación</span></b><button class="btn chico" data-duplicar title="Duplicar (Ctrl+D)">Duplicar</button><button class="btn chico peligro" data-anot-borrar title="Borrar (tecla Supr)">Borrar</button><button class="btn chico" data-anot-cerrar>Listo</button></div><div class="ed-cuerpo">';
   if (a.tipo === 'caja') h += campo('Título', 'titulo') + opc('Color', 'color', Object.keys(ANOT_COLOR).map(k => [k, ANOT_COLOR[k][2], '<i class="a-mues" style="background:' + ANOT_COLOR[k][0] + ';border-color:' + ANOT_COLOR[k][1] + '"></i>']), 'crema');
   else h += campo(a.tipo === 'texto' ? 'Texto' : a.tipo === 'llave' ? 'Etiqueta' : 'Texto sobre la flecha <small>opcional</small>', 'texto', a.tipo === 'texto');
-  if (a.tipo === 'llave') h += opc('Hacia dónde', 'dir', [['izq', '{  Izquierda'], ['der', '}  Derecha'], ['arriba', 'Arriba'], ['abajo', 'Abajo']], 'izq');
+  if (GIRAN[a.tipo]) h += '<div><label class="lbl" for="a_ang">Giro <small>en grados · también con el círculo de arriba, o la R</small></label><input id="a_ang" class="campo" type="number" inputmode="numeric" step="15" min="0" max="359" data-anot-num="ang" value="' + Math.round(a.ang || 0) + '"></div>';
   if (a.tipo === 'flecha') h += opc('Forma', 'forma', [['recta', 'Recta'], ['codo', 'En codo']], 'recta') + opc('Línea', 'linea', [['solida', 'Sólida'], ['punteada', 'Punteada']], 'solida') +
     '<div class="botonera"><button type="button" class="btn chico" data-anot-invertir>Dar vuelta</button></div>' +
     '<div class="ayuda">Arrastrá cualquiera de sus puntas: soltada sobre una caja, se engancha y la sigue; en un lugar vacío, queda suelta.</div>';
@@ -2614,7 +2711,9 @@ function renderAnotEditor() {
   ed.innerHTML = h + '</div>';
 }
 $('#editor').addEventListener('input', e => {
-  const el = e.target, a = S.anot && anotDe(S.anot); if (!a || !el.dataset.anotCampo) return;
+  const el = e.target, a = S.anot && anotDe(S.anot); if (!a) return;
+  if (el.dataset.anotNum === 'ang') { if (a.tipo === 'llave') llaveNorm(a); a.ang = ((Math.round(Number(el.value) || 0) % 360) + 360) % 360; cambio(false); if ($('#plano')) anotRepintar(a); return; }
+  if (!el.dataset.anotCampo) return;
   a[el.dataset.anotCampo] = el.value; cambio(false);
   if ($('#plano')) { if (a.tipo === 'flecha') dibujarFlechas(); else anotRepintar(a); }
 });
@@ -2655,8 +2754,7 @@ document.addEventListener('mousemove', e => {
     ['de', 'a'].forEach((k, i) => { if (!b[k]) return; const q = b[k].id == null ? b[k] : (am.pts0 ? am.pts0[i] : null); if (q) a[k] = { x: g10(q.x + dx), y: g10(q.y + dy) }; });
     if (am.acompanan) { moverAcompanan(am.acompanan, g10(dx), g10(dy)); dibujarFlechas(); }
   } else if (am.modo === 'se') { a.w = Math.max(80, g10(b.w + dx)); a.h = Math.max(50, g10(b.h + dy)); }
-  else if (am.modo === 'e') { if (a.tipo === 'llave') a.largo = Math.max(30, g10(b.largo + dx)); else a.w = Math.max(60, g10(b.w + dx)); }
-  else if (am.modo === 's') a.largo = Math.max(30, g10(b.largo + dy));
+  else if (am.modo === 'e') a.w = Math.max(60, g10(b.w + dx));
   else if (am.modo === 'de' || am.modo === 'a') { const q = aPlano(e.clientX, e.clientY); a[am.modo] = { x: g10(q.x), y: g10(q.y) }; }
   if (a.tipo === 'flecha') dibujarFlechas(); else anotRepintar(a);
 });
