@@ -1470,6 +1470,7 @@ function terminarMov(abrir) {
   // Solo se redibuja si la flecha se movió: redibujar en cada clic suelto reemplazaba la flecha entre los dos clics
   // y el doble clic caía sobre un elemento que ya no existía (2/12).
   if (m.flecha) { if (m.activo) { cambio(false); dibujarFlechas(); } else if (abrir !== false) seleccionarFlecha(m.clave); return; }
+  if (m.activo && m.alt) { const p = objDe('c:' + m.id); m.el.classList.remove('levantada'); const dx = p.pos.x - m.px, dy = p.pos.y - m.py; restaurar(m.alt); clonar(m.alt, dx, dy); return; }
   if (m.activo) { m.el.classList.remove('levantada'); cambio(false); dibujar(); if (S.sel && S.sel !== m.id && S.sel !== '__datos') seleccionar(m.id); }   // (5/12, bug 17)
   else if (abrir) { if (S.mod) toggleMulti('c:' + m.id); else seleccionar(m.id); }
 }
@@ -1479,6 +1480,7 @@ $('#cuerpo').addEventListener('mousedown', e => {
   if (g) { e.preventDefault(); e.stopImmediatePropagation(); return empezarFlecha(g, e.clientX, e.clientY, false); }
   const c = e.target.closest('[data-caja]'); if (!c) return;
   e.preventDefault(); empezarMov(c.dataset.caja, e.clientX, e.clientY, false);
+  if (mov && e.altKey && editable()) mov.alt = fotoDe(['c:' + mov.id].concat((mov.acompanan || []).map(m => m.k)));   // (6/12) Alt+arrastrar duplica
 });
 document.addEventListener('mousemove', e => { if (mov && !mov.toque) moverMov(e.clientX, e.clientY); });
 document.addEventListener('mouseup', () => { if (mov && !mov.toque) terminarMov(true); });
@@ -1715,26 +1717,7 @@ function borrarMulti() {
   if (f.anotaciones) { f.anotaciones = f.anotaciones.filter(a => !as.has(a.id) && !(a.tipo === 'flecha' && [a.de, a.a].some(e => e && e.id != null && (cs.has(e.id) || as.has(e.id))))); if (!f.anotaciones.length) delete f.anotaciones; }
   S.multi = []; document.body.classList.remove('editando', 'multi'); cambio(); renderTodo();
 }
-function duplicarMulti() {
-  const f = S.f; if (aprobado(f) || (typeof SOLO !== 'undefined' && SOLO)) return;
-  const d = 40, nuevo = {}, grupos = {}, keys = [];
-  S.multi.forEach(k => { nuevo[k.slice(2)] = nuevoId(); });
-  const g2 = g => g ? (grupos[g] = grupos[g] || nuevoId()) : undefined;
-  S.multi.filter(k => k[0] === 'c').forEach(k => {
-    const o = JSON.parse(JSON.stringify(objDe(k))); o.id = nuevo[k.slice(2)];
-    o.siguientes = o.siguientes.filter(x => nuevo[x.a] && S.multi.includes('c:' + x.a)).map(x => Object.assign({}, x, { a: nuevo[x.a] }));
-    if (o.pos) o.pos = { x: o.pos.x + d, y: o.pos.y + d }; if (o.grupo) o.grupo = g2(o.grupo); else delete o.grupo;
-    f.pasos.push(o); keys.push('c:' + o.id);
-  });
-  S.multi.filter(k => k[0] === 'a').forEach(k => {
-    const o = JSON.parse(JSON.stringify(objDe(k))), pts = S.aflPts && S.aflPts[o.id]; o.id = nuevo[k.slice(2)];
-    if (o.pos) o.pos = { x: o.pos.x + d, y: o.pos.y + d };
-    if (o.tipo === 'flecha') ['de', 'a'].forEach((e, i) => { const q = o[e]; o[e] = q.id != null && nuevo[q.id] ? { id: nuevo[q.id], x: q.x + d, y: q.y + d } : (q.id != null && pts ? { x: pts[i].x + d, y: pts[i].y + d } : { x: (q.x || 0) + d, y: (q.y || 0) + d }); });
-    if (o.grupo) o.grupo = g2(o.grupo); else delete o.grupo;
-    (f.anotaciones = f.anotaciones || []).push(o); keys.push('a:' + o.id);
-  });
-  cambio(false); dibujar().then(() => setMulti(keys));
-}
+function duplicarMulti() { clonar(fotoDe(S.multi), 40, 40); }   // (6/12) el cuerpo pasó a clonar(), que usan también Ctrl+V, Alt+flechas y Alt+arrastrar
 // Las demás del grupo (o de lo elegido) acompañan a la que se arrastra.
 function fotoAcompanan(k) {
   const ks = (enMulti(k) ? S.multi : miembros(k)).filter(x => x !== k); if (!ks.length) return null;
@@ -1762,7 +1745,7 @@ document.addEventListener('keydown', e => {
   if (mod && k === 'g') { e.preventDefault(); if (e.shiftKey) desagrupar(); else agrupar(); return; }
   if (S.multi.length < 2) return;
   if (mod && k === 'd') { e.preventDefault(); e.stopImmediatePropagation(); duplicarMulti(); }
-  else if (e.key === 'Delete' || e.key === 'Supr') { e.preventDefault(); const b = $('#editorIn [data-multi-borrar]'); if (b) b.click(); }
+  else if (e.key === 'Delete' || e.key === 'Supr' || e.key === 'Backspace') { e.preventDefault(); if (editable()) borrarMulti(); }   // (6/12, como Miro: la tecla borra de una; Ctrl+Z lo vuelve)
   else if (e.key === 'Escape') soltarTodo();
 }, true);
 // Shift+arrastrar en el vacío: el rectángulo.
@@ -2418,10 +2401,10 @@ window.addEventListener('hashchange', () => { const h = decodeURIComponent(locat
 window.addEventListener('beforeunload', e => { if (S.sucio) { guardar(); e.preventDefault(); e.returnValue = ''; } });
 // Supr con una caja elegida: el primero pide confirmar, el segundo la borra (es el mismo botón «Borrar» de arriba).
 document.addEventListener('keydown', e => {
-  if ((e.key !== 'Delete' && e.key !== 'Supr') || !S.f || !S.f.pasos.some(p => p.id === S.sel)) return;
+  if ((e.key !== 'Delete' && e.key !== 'Supr' && e.key !== 'Backspace') || !S.f || !S.f.pasos.some(p => p.id === S.sel)) return;
   if (/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName)) return;
   const b = document.querySelector('.ed-cab [data-borrar-paso]'); if (!b) return;
-  e.preventDefault(); b.click();
+  e.preventDefault(); if (!editable()) return; b.classList.add('armado'); b.click();   // (6/12, como Miro) la tecla borra de una: el botón del panel sigue pidiendo el segundo toque
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.sel && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName)) { S.sel = null; document.body.classList.remove('editando'); renderEditor(); } });
 // (5/12, bug 18) Con el cursor en un campo de la caja (por ejemplo, recién creada), Escape no hacía nada: ahora la suelta.
@@ -2949,6 +2932,7 @@ $('#cuerpo').addEventListener('mousedown', e => {
   e.preventDefault(); e.stopPropagation();
   const id = pt ? S.anot : (el.dataset.anot || el.dataset.anotEtq), a = anotDe(id); if (!a) return;
   am = { id, modo: pt ? pt.dataset.punto : tir ? tir.dataset.tirador : 'mover', x0: e.clientX, y0: e.clientY, a0: JSON.parse(JSON.stringify(a)), activo: false, pts0: a.tipo === 'flecha' && S.aflPts ? S.aflPts[id] : null, acompanan: S.mod || pt || tir ? null : fotoAcompanan('a:' + id) };
+  if (e.altKey && !pt && !tir && editable()) am.alt = fotoDe(['a:' + id].concat((am.acompanan || []).map(m => m.k)));   // (6/12) Alt+arrastrar duplica
 }, true);
 document.addEventListener('mousemove', e => {
   if (!am) return;
@@ -2981,6 +2965,10 @@ document.addEventListener('mouseup', e => {
   const a = anotDe(m.id); if (!a) return;
   if (!m.activo) return S.mod ? toggleMulti('a:' + m.id) : anotSeleccionar(m.id);
   if (m.modo === 'de' || m.modo === 'a') { const obj = objetoBajo(e.clientX, e.clientY, a.id); if (obj) a[m.modo] = obj; }
+  if (m.alt && m.modo === 'mover') {
+    const ref = m.a0.pos ? [m.a0.pos, a.pos] : ['de', 'a'].filter(k => m.a0[k] && a[k] && a[k].x != null).map(k => [m.a0[k].id == null ? m.a0[k] : (m.pts0 ? m.pts0[k === 'de' ? 0 : 1] : a[k]), a[k]])[0];
+    if (ref) { const dx = ref[1].x - ref[0].x, dy = ref[1].y - ref[0].y; restaurar(m.alt); clonar(m.alt, dx, dy); return; }
+  }
   cambio(false); dibujar();
 });
 document.addEventListener('dblclick', e => {
@@ -2995,8 +2983,122 @@ document.addEventListener('keydown', e => {
   if (!S.f || esCampo(document.activeElement)) return;
   if (e.key === 'Escape' && S.nuevaFlecha) { S.nuevaFlecha = null; pintarAyudaFlecha(); return; }
   if (e.key === 'Escape' && S.anot) { S.anot = null; document.body.classList.remove('editando'); document.querySelectorAll('#plano div[data-anot].sel').forEach(x => x.classList.remove('sel')); dibujarFlechas(); renderEditor(); return; }
-  if ((e.key === 'Delete' || e.key === 'Supr') && S.anot) { e.preventDefault(); quitarAnot(S.anot); }
+  if ((e.key === 'Delete' || e.key === 'Supr' || e.key === 'Backspace') && S.anot) { e.preventDefault(); quitarAnot(S.anot); }
 });
+/* ───────── (6/12, pedido grande «que se comporte como Miro», tanda 1) Atajos y gestos de la ayuda oficial de Miro
+   (help.miro.com: Shortcuts-and-hotkeys, Keyboard-navigation, Working-with-objects): Ctrl+A elige todo, Ctrl+X corta,
+   Ctrl+C / Ctrl+V / Ctrl+D también con varias, Backspace borra, Enter edita, las flechas mueven (Shift: de a 10),
+   Alt+flechas y Alt+arrastrar duplican, Ctrl + / Ctrl − / Ctrl+0 (100 %), Alt+1 (ver todo) y Alt+2 (ir a lo elegido).
+   El checklist y la auditoría: maleupedidos.github.io/_tools/pruebas/miro-checklist.md y miro-paridad.md. ───────── */
+const editable = () => !!S.f && !aprobado(S.f) && !(typeof SOLO !== 'undefined' && SOLO);
+// Foto de lo elegido (copias profundas): para copiar, cortar, duplicar y Alt+arrastrar.
+function fotoDe(keys) {
+  return keys.map(k => { const o = objDe(k); return o ? { k, o: JSON.parse(JSON.stringify(o)), pts: k[0] === 'a' && S.aflPts ? S.aflPts[k.slice(2)] : null } : null; }).filter(Boolean);
+}
+// Copias de una foto, corridas dx/dy. Las flechas entre copiadas se copian; las que van a algo de afuera, no.
+function clonar(foto, dx, dy) {
+  const f = S.f; if (!editable() || !foto.length) return [];
+  const nuevo = {}, grupos = {}, keys = [], esta = new Set(foto.map(x => x.k));
+  foto.forEach(x => { nuevo[x.o.id] = nuevoId(); });
+  const g2 = g => g ? (grupos[g] = grupos[g] || nuevoId()) : undefined;
+  foto.forEach(x => {
+    const o = JSON.parse(JSON.stringify(x.o)); o.id = nuevo[x.o.id];
+    if (o.pos) o.pos = { x: o.pos.x + dx, y: o.pos.y + dy };
+    if (o.grupo) o.grupo = g2(o.grupo); else delete o.grupo;
+    if (x.k[0] === 'c') {
+      o.siguientes = (o.siguientes || []).filter(s => esta.has('c:' + s.a)).map(s => Object.assign({}, s, { a: nuevo[s.a] }));
+      f.pasos.push(o); keys.push('c:' + o.id); return;
+    }
+    if (o.tipo === 'flecha') ['de', 'a'].forEach((e, i) => {
+      const q = o[e]; if (!q) return;
+      o[e] = q.id != null && nuevo[q.id] ? Object.assign({}, q, { id: nuevo[q.id] }, q.x != null ? { x: q.x + dx, y: q.y + dy } : {})
+        : q.id != null && x.pts ? { x: x.pts[i].x + dx, y: x.pts[i].y + dy } : { x: (q.x || 0) + dx, y: (q.y || 0) + dy };
+    });
+    (f.anotaciones = f.anotaciones || []).push(o); keys.push('a:' + o.id);
+  });
+  cambio(false); dibujar().then(() => setMulti(keys));
+  return keys;
+}
+// Vuelve cada cosa de la foto a donde estaba (Alt+arrastrar: el original se queda, la copia va donde se soltó).
+function restaurar(foto) {
+  foto.forEach(x => { const o = objDe(x.k); if (!o) return; if (x.o.pos) o.pos = Object.assign({}, x.o.pos); ['de', 'a'].forEach(e => { if (x.o[e]) o[e] = Object.assign({}, x.o[e]); }); });
+}
+// El rectángulo de varias cosas en el plano.
+function rectDeClaves(keys) {
+  const rs = keys.map(k => { const o = objDe(k); return !o ? null : k[0] === 'c' ? (o.pos ? cajaPlano(o) : null) : rectAnot(o); }).filter(Boolean);
+  if (!rs.length) return null;
+  const x = Math.min(...rs.map(r => r.x)), y = Math.min(...rs.map(r => r.y));
+  return { x, y, w: Math.max(...rs.map(r => r.x + r.w)) - x, h: Math.max(...rs.map(r => r.y + r.h)) - y };
+}
+function moverElegidas(dx, dy) {
+  const ks = elegidas(); if (!ks.length || !editable()) return false;
+  ks.forEach(k => {
+    const o = objDe(k); if (!o) return;
+    if (o.pos) o.pos = { x: o.pos.x + dx, y: o.pos.y + dy };
+    ['de', 'a'].forEach(e => { if (o[e] && o[e].id == null && o[e].x != null) o[e] = { x: o[e].x + dx, y: o[e].y + dy }; });
+  });
+  cambio(false); dibujar().then(() => { pintarMulti(); pintarSelbar(); });
+  return true;
+}
+function editarElegida() {
+  if ((S.multi || []).length > 1) return false;
+  if (S.anot && anotDe(S.anot)) { anotEditarEnLugar(S.anot); return true; }
+  if (S.sel && S.sel !== '__datos' && S.f.pasos.some(p => p.id === S.sel)) {
+    if (document.body.classList.contains('der-cerrada')) plegar('der', false);
+    setTimeout(() => { const t = $('#e_titulo'); if (t) { t.focus({ preventScroll: true }); t.select(); } }, 30);
+    return true;
+  }
+  if (S.flSel) {
+    const g = document.querySelector('#plano g[data-flecha="' + S.flSel + '"]'); if (!g) return false;
+    const r = g.getBoundingClientRect(); editarEtiqueta(S.flSel, r.left + r.width / 2, r.top + r.height / 2); return true;
+  }
+  return false;
+}
+function zoomA(z) { S.zoomAuto = false; S.zoom = Math.max(.2, Math.min(4, z)); aplicarZoom(); }
+function zoomAElegidas() {
+  const r = rectDeClaves(elegidas()), l = $('#lienzo'), c = $('#cuerpo'); if (!r || !l || !c) return;
+  S.zoomAuto = false; S.zoom = Math.max(.2, Math.min(4, Math.min(l.clientWidth * .7 / Math.max(r.w, 1), c.clientHeight * .7 / Math.max(r.h, 1))));
+  aplicarZoom(true);
+  const p = $('#plano').getBoundingClientRect(), L = l.getBoundingClientRect(), C = c.getBoundingClientRect();
+  l.scrollLeft += p.left + (r.x + r.w / 2 + S.off.x) * S.zoom - (L.left + l.clientWidth / 2);
+  c.scrollTop += p.top + (r.y + r.h / 2 + S.off.y) * S.zoom - (C.top + c.clientHeight / 2);
+}
+document.addEventListener('keydown', e => {
+  if (!S.f || S.vista !== 'diagrama' || esCampo(document.activeElement) || document.activeElement && document.activeElement.isContentEditable) return;
+  const k = (e.key || '').toLowerCase(), mod = e.ctrlKey || e.metaKey, varias = (S.multi || []).length > 1;
+  const hecho = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+  // Con un botón o un menú con el foco, las teclas son de ellos (Enter aprieta el botón, las flechas recorren el menú).
+  const foco = document.activeElement, enLienzo = !foco || foco === document.body || foco === document.documentElement || !!(foco.closest && foco.closest('#lienzo'));
+  // Zoom: Ctrl + / Ctrl − / Ctrl+0; Alt+1 todo; Alt+2 lo elegido.
+  if (mod && !e.altKey && (k === '+' || k === '=' || e.code === 'NumpadAdd')) { hecho(); return zoomA(S.zoom * 1.2); }
+  if (mod && !e.altKey && (k === '-' || e.code === 'NumpadSubtract')) { hecho(); return zoomA(S.zoom / 1.2); }
+  if (mod && !e.altKey && (k === '0' || e.code === 'Numpad0')) { hecho(); return zoomA(1); }
+  if (e.altKey && !mod && e.code === 'Digit1') { hecho(); S.zoomAuto = true; S.zoomAplicado = null; return aplicarZoom(); }
+  if (e.altKey && !mod && e.code === 'Digit2') { hecho(); return zoomAElegidas(); }
+  if (mod && !e.altKey && k === 'a' && enLienzo) {
+    hecho(); return setMulti(S.f.pasos.filter(p => p.pos).map(p => 'c:' + p.id).concat(anots().map(a => 'a:' + a.id)));
+  }
+  if (mod && !e.altKey && (k === 'c' || k === 'x') && varias) { hecho(); S.porta = { tipo: 'varias', foto: fotoDe(S.multi) }; S.pegadas = 0; if (k === 'x' && editable()) borrarMulti(); return; }
+  if (mod && !e.altKey && k === 'x') {
+    const c = copiaDe(); if (!c || !editable()) return;
+    hecho(); S.porta = c; S.pegadas = 0;
+    if (S.anot) quitarAnot(S.anot); else { const b = document.querySelector('.ed-cab [data-borrar-paso]'); if (b) { b.classList.add('armado'); b.click(); } }
+    return;
+  }
+  if (mod && !e.altKey && k === 'v' && S.porta && S.porta.tipo === 'varias') { hecho(); const n = ++S.pegadas; clonar(S.porta.foto, 40 * n, 40 * n); return; }
+  if (!enLienzo) return;
+  if (e.key === 'Enter' && !mod && !e.altKey && !e.shiftKey) { if (editarElegida()) hecho(); return; }
+  const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (dir && !mod && elegidas().length) {
+    hecho();
+    if (e.altKey) {   // Alt+flecha: una copia al lado, en esa dirección, y queda elegida la copia.
+      const ks = elegidas(), r = rectDeClaves(ks); if (!r) return;
+      return clonar(fotoDe(ks), dir[0] * (r.w + 40), dir[1] * (r.h + 40));
+    }
+    const paso = e.shiftKey ? 10 : 1;
+    return moverElegidas(dir[0] * paso, dir[1] * paso);
+  }
+}, true);
 (async () => {
   await cargarLista().catch(() => { $('#items').innerHTML = '<div class="vacio-lista">No hay conexión con el servidor. ¿Está corriendo <b>npm run dev</b> en la carpeta flujos?</div>'; });
   const h = decodeURIComponent(location.hash.slice(1));
