@@ -256,7 +256,10 @@ body.lienzo-angosto .flota-der .btn.chico{padding-left:9px;padding-right:9px}
 .distancia span{position:absolute;background:#FFF8EF;padding:0 4px;border-radius:4px;white-space:nowrap}
 .distancia.h span{left:50%;top:-21px;transform:translateX(-50%)}
 .distancia.v span{left:5px;top:50%;transform:translateY(-50%)}
-.distancia.igual{color:#A73B18}.distancia.igual span{background:#FFE1CE}
+.distancia.igual{color:#E0306F}.distancia.igual span{background:#FFE3EC}
+/* (6/12) Guías de alineación al arrastrar, rosas como en Miro. */
+.guia-al{position:absolute;pointer-events:none;z-index:5;border:0 solid #E0306F}
+.guia-al.v{width:0;border-left-style:solid}.guia-al.h{height:0;border-top-style:solid}
 
 .caja.levantada{box-shadow:0 0 0 3px rgba(240,125,71,.6),var(--shl);z-index:3;cursor:grabbing}
 /* Flechas en codo (27/11): sin puntitos. Pasando el mouse por una flecha se marca, y se agarra la flecha misma. */
@@ -1276,48 +1279,102 @@ function huecosCajas(cajas, eje) {
   });
   return salida;
 }
-function limpiarDistancias() { document.querySelectorAll('#plano .distancia').forEach(e => e.remove()); }
-function guiarDistancias(p, alturaFija) {
+function limpiarDistancias() { document.querySelectorAll('#plano .distancia,#plano .guia-al').forEach(e => e.remove()); }
+/* ───────── (6/12, Tadeo vía Organizador: «todas las cajas con el mismo espacio», copiando a Miro) Guías inteligentes al
+   arrastrar, con una caja sola o con varias elegidas (cuenta el rectángulo de todo lo que se mueve):
+   · Alineación: un borde o el centro queda a menos de 8 px (en pantalla) del borde o el centro de otra caja → se pega
+     y sale una línea rosa entre las dos.
+   · Mismo espacio: queda al medio exacto entre la de antes y la de después, o a la misma distancia que hay entre otras
+     dos cajas → se pega y salen las marcas rosas «= N».
+   Gana la que queda más cerca. El imán de altura de su nivel (27/11) sigue teniendo prioridad en vertical. ───────── */
+function cajaPlano(q) { const e = document.querySelector('#plano [data-caja="' + q.id + '"]'); return { id: q.id, x: q.pos.x, y: q.pos.y, w: e ? e.offsetWidth : anchoCaja(q), h: e ? e.offsetHeight : altoCaja(q) }; }
+function guiarDistancias(p, alturaFija, acomp, dx0, dy0) {
   limpiarDistancias();
-  const cajas = S.f.pasos.filter(q => q.pos).map(q => ({id:q.id,x:q.pos.x,y:q.pos.y,w:anchoCaja(q),h:altoCaja(q)}));
-  const actual = cajas.find(q => q.id === p.id), otras = cajas.filter(q => q.id !== p.id);
-  if (!actual) return;
-  const referencias = {x:huecosCajas(otras,'x'),y:huecosCajas(otras,'y')};
-  for (const eje of ['x','y']) {
-    if (eje === 'y' && alturaFija) continue; // La alineación de altura tiene prioridad.
-    const huecos = huecosCajas(cajas,eje).filter(g => g.a.id === p.id || g.b.id === p.id);
-    let mejor;
-    huecos.forEach(g => referencias[eje].filter(r => r.d >= 16).forEach(r => {
-      const delta = (r.d - g.d) * (g.b.id === p.id ? 1 : -1);
-      if (Math.abs(delta) <= Math.min(16,8/S.zoom) && (!mejor || Math.abs(delta) < Math.abs(mejor.delta))) mejor = {delta};
-    }));
-    if (mejor) { actual[eje] += mejor.delta; p.pos[eje] = actual[eje]; }
+  const mueven = new Set([p.id].concat((acomp || []).filter(m => m.k[0] === 'c').map(m => m.k.slice(2))));
+  const otras = S.f.pasos.filter(q => q.pos && !mueven.has(q.id)).map(cajaPlano);
+  // Sin imán en un eje, la caja cae en la grilla (como antes); con imán, va justo donde se pega.
+  const grilla = eje => { if (eje === 'y' && alturaFija) return 0; const v = Math.round(p.pos[eje] / GRILLA) * GRILLA, d = v - p.pos[eje]; p.pos[eje] = v; return d; };
+  if (!otras.length) { grilla('x'); grilla('y'); return; }
+  const M = cajaPlano(p); M.id = p.id;
+  (acomp || []).forEach(m => {
+    if (!m.o || !m.o.pos || !m.el) return;
+    const x = m.x + dx0, y = m.y + dy0, r = Math.max(M.x + M.w, x + m.el.offsetWidth), b = Math.max(M.y + M.h, y + m.el.offsetHeight);
+    M.x = Math.min(M.x, x); M.y = Math.min(M.y, y); M.w = r - M.x; M.h = b - M.y;
+  });
+  const th = Math.min(16, 8 / (S.zoom || 1));
+  const tam = { x: 'w', y: 'h' }, otro = { x: 'y', y: 'x' };
+  const solapa = (o, k) => Math.min(M[k] + M[tam[k]], o[k] + o[tam[k]]) > Math.max(M[k], o[k]);
+  const vecinas = eje => {
+    const t = tam[eje], k = otro[eje];
+    return {
+      antes: otras.filter(o => solapa(o, k) && o[eje] + o[t] <= M[eje] + th).sort((a, b) => (b[eje] + b[t]) - (a[eje] + a[t]))[0],
+      despues: otras.filter(o => solapa(o, k) && o[eje] >= M[eje] + M[t] - th).sort((a, b) => a[eje] - b[eje])[0]
+    };
+  };
+  const refs = { x: huecosCajas(otras, 'x').filter(r => r.d >= 16), y: huecosCajas(otras, 'y').filter(r => r.d >= 16) };
+  for (const eje of ['x', 'y']) {
+    if (eje === 'y' && alturaFija) continue;   // La altura de su nivel tiene prioridad.
+    const t = tam[eje];
+    let mejor = null;
+    const prop = d => { if (Math.abs(d) <= th && (mejor == null || Math.abs(d) < Math.abs(mejor))) mejor = d; };
+    otras.forEach(o => {
+      const mv = [M[eje], M[eje] + M[t] / 2, M[eje] + M[t]], ov = [o[eje], o[eje] + o[t] / 2, o[eje] + o[t]];
+      [[0, 0], [0, 2], [2, 2], [2, 0], [1, 1]].forEach(([i, j]) => prop(ov[j] - mv[i]));
+    });
+    const { antes, despues } = vecinas(eje);
+    // Al medio exacto entre las dos vecinas gana siempre que esté dentro del imán: es lo que se busca al ordenar una columna.
+    const dm = antes && despues ? (antes[eje] + antes[t] + despues[eje] - M[t]) / 2 - M[eje] : null;
+    if (dm != null && Math.abs(dm) <= th) { M[eje] += dm; p.pos[eje] += dm; continue; }
+    refs[eje].forEach(r => { if (antes) prop(antes[eje] + antes[t] + r.d - M[eje]); if (despues) prop(despues[eje] - r.d - M[t] - M[eje]); });
+    if (mejor != null) { M[eje] += mejor; p.pos[eje] += mejor; }
+    else M[eje] += grilla(eje);
   }
-  const pintadas = new Set();
+  const iz = 1 / (S.zoom || 1), cerca = (a, b) => Math.abs(a - b) < 0.5;
+  // Líneas de alineación.
+  for (const eje of ['x', 'y']) {
+    const t = tam[eje], k = otro[eje], tk = tam[k];
+    const mv = [M[eje], M[eje] + M[t] / 2, M[eje] + M[t]];
+    const lineas = new Map();
+    otras.forEach(o => {
+      const ov = [o[eje], o[eje] + o[t] / 2, o[eje] + o[t]];
+      mv.forEach((v, i) => ov.forEach((w, j) => {
+        if (!cerca(v, w) || (i === 1) !== (j === 1)) return;
+        const c = Math.round(v * 2) / 2, l = lineas.get(c) || { desde: M[k], hasta: M[k] + M[tk] };
+        l.desde = Math.min(l.desde, o[k]); l.hasta = Math.max(l.hasta, o[k] + o[tk]); lineas.set(c, l);
+      }));
+    });
+    lineas.forEach((l, c) => {
+      const el = document.createElement('div'); el.className = 'guia-al ' + (eje === 'x' ? 'v' : 'h');
+      if (eje === 'x') Object.assign(el.style, { left: (c + S.off.x) + 'px', top: (l.desde + S.off.y) + 'px', height: (l.hasta - l.desde) + 'px', borderLeftWidth: iz + 'px' });
+      else Object.assign(el.style, { top: (c + S.off.y) + 'px', left: (l.desde + S.off.x) + 'px', width: (l.hasta - l.desde) + 'px', borderTopWidth: iz + 'px' });
+      $('#plano').appendChild(el);
+    });
+  }
+  // Marcas de distancia (las de al lado de lo que se mueve; las iguales, en rosa con «=»).
+  const cajas = otras.concat([M]), pintadas = new Set();
   function pintar(g, igual) {
     if (g.d < 1) return;
-    const clave = g.eje+':'+g.a.id+':'+g.b.id;
+    const clave = g.eje + ':' + g.a.id + ':' + g.b.id;
     if (pintadas.has(clave)) return; pintadas.add(clave);
     const el = document.createElement('div'); el.className = 'distancia ' + (g.eje === 'x' ? 'h' : 'v') + (igual ? ' igual' : '');
-    const horizontal = g.eje === 'x', k = horizontal ? 'y' : 'x', tam = horizontal ? 'h' : 'w';
-    const centro = (Math.max(g.a[k],g.b[k]) + Math.min(g.a[k]+g.a[tam],g.b[k]+g.b[tam]))/2;
+    const horizontal = g.eje === 'x', k = horizontal ? 'y' : 'x', tk = horizontal ? 'h' : 'w';
+    const centro = (Math.max(g.a[k], g.b[k]) + Math.min(g.a[k] + g.a[tk], g.b[k] + g.b[tk])) / 2;
     const x = horizontal ? g.a.x + g.a.w : centro, y = horizontal ? centro : g.a.y + g.a.h;
-    el.style.left = (x+S.off.x)+'px'; el.style.top = (y+S.off.y)+'px';
-    el.style[horizontal ? 'width' : 'height'] = g.d+'px';
+    el.style.left = (x + S.off.x) + 'px'; el.style.top = (y + S.off.y) + 'px';
+    el.style[horizontal ? 'width' : 'height'] = g.d + 'px';
     // (4/12) El plano se escala con el zoom: la raya y el número se agrandan en la misma proporción para verse siempre igual.
-    const iz = 1 / (S.zoom || 1);
     el.style[horizontal ? 'borderTopWidth' : 'borderLeftWidth'] = iz + 'px';
     const texto = document.createElement('span'); texto.textContent = (igual ? '= ' : '') + Math.round(g.d);
     texto.style.fontSize = (12 * iz) + 'px'; texto.style.lineHeight = (18 * iz) + 'px'; texto.style.padding = '0 ' + (4 * iz) + 'px';
     if (horizontal) texto.style.top = (-21 * iz) + 'px'; else texto.style.left = (5 * iz) + 'px';
     el.appendChild(texto); $('#plano').appendChild(el);
   }
-  for (const eje of ['x','y']) {
-    const huecos = huecosCajas(cajas,eje).filter(g => g.a.id === p.id || g.b.id === p.id);
+  for (const eje of ['x', 'y']) {
+    const huecos = huecosCajas(cajas, eje).filter(g => g.a === M || g.b === M);
     huecos.forEach(g => {
-      const ref = referencias[eje].find(r => Math.abs(r.d-g.d)<.5 && r.d>=16);
-      const pareja = huecos.find(r => r !== g && Math.abs(r.d-g.d)<.5);
-      pintar(g,!!ref || !!pareja); if(ref)pintar(ref,true);
+      const ref = refs[eje].find(r => Math.abs(r.d - g.d) < .5);
+      const pareja = huecos.find(r => r !== g && Math.abs(r.d - g.d) < .5);
+      pintar(g, !!ref || !!pareja); if (ref) pintar(ref, true);
     });
   }
 }
@@ -1341,7 +1398,8 @@ function moverMov(x, y) {
     mov.activo = true; mov.el.classList.add('levantada');
   }
   const p = S.f.pasos.find(q => q.id === mov.id);
-  p.pos = { x: Math.round((mov.px + dx / S.zoom) / GRILLA) * GRILLA, y: Math.round((mov.py + dy / S.zoom) / GRILLA) * GRILLA };
+  // Posición libre: la grilla la pone guiarDistancias, solo en el eje que no se pegó a nada (6/12, como Miro).
+  p.pos = { x: mov.px + dx / S.zoom, y: mov.py + dy / S.zoom };
   // Imán (27/11, Tadeo: «catering y retail no quedaron alineados»): cerca de la altura de otra caja de su mismo nivel,
   // se engancha justo ahí y aparece una línea guía.
   const yLibre = mov.py + dy / S.zoom, niv = (S.nivel || {})[mov.id];
@@ -1352,8 +1410,8 @@ function moverMov(x, y) {
     const g = guia || $('#plano').appendChild(Object.assign(document.createElement('div'), { className: 'guia' }));
     g.style.top = (par + S.off.y) + 'px';
   } else if (guia) guia.remove();
+  guiarDistancias(p, par != null && Math.abs(par - yLibre) < 30, mov.acompanan, p.pos.x - mov.px, p.pos.y - mov.py);
   if (mov.acompanan) moverAcompanan(mov.acompanan, p.pos.x - mov.px, p.pos.y - mov.py);
-  else guiarDistancias(p, par != null && Math.abs(par - yLibre) < 30);
   mov.el.style.left = (p.pos.x + S.off.x) + 'px'; mov.el.style.top = (p.pos.y + S.off.y) + 'px';
   dibujarFlechas(); aplicarZoom();
 }

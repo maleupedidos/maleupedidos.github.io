@@ -124,6 +124,46 @@ const opcion = (fr, txt) => fr.locator('#selbar .alin-menu button', { hasText: t
   pasa('se guarda: recargado, sigue igual');
   await ctx.close();
 
+  // 6. Guías al arrastrar (flujo como el de Tadeo, recién abierto).
+  ({ ctx, page, fr, errs } = await abrir(br, { viewport: { width: 1366, height: 1100 } }));
+  const z = await fr.evaluate(() => S.zoom);
+  const D = await fr.evaluate(() => Object.fromEntries(['c1', 'c2', 'c3', 'c4'].map(id => { const p = S.f.pasos.find(q => q.id === id), e = document.querySelector('#plano [data-caja="' + id + '"]'); return [id, { x: p.pos.x, y: p.pos.y, w: e.offsetWidth, h: e.offsetHeight }]; })));
+  // La 3, casi al medio entre la 2 y la 4: se pega al medio y salen las marcas «=».
+  const medio = (D.c2.y + D.c2.h + D.c4.y - D.c3.h) / 2, dy = (medio - D.c3.y + 3) * z;
+  let b3 = await bb(fr, 'c3'), a3 = { x: b3.x + b3.width / 2, y: b3.y + b3.height / 2 };
+  await page.mouse.move(a3.x, a3.y); await page.mouse.down(); await page.mouse.move(a3.x, a3.y + dy, { steps: 12 }); await T(100);
+  const igualesEnVivo = await fr.locator('#plano .distancia.igual').count();
+  await page.screenshot({ path: os.tmpdir() + '/flujos_guias_vivo.png' });
+  await page.mouse.up(); await T(500);
+  const D3 = await fr.evaluate(() => { const g = id => S.f.pasos.find(q => q.id === id).pos; return { c3: g('c3') }; });
+  const gA = D3.c3.y - (D.c2.y + D.c2.h), gB = D.c4.y - (D3.c3.y + D.c3.h);
+  assert(Math.abs(gA - gB) <= 1, 'la 3 quedó al medio ' + [gA, gB]);
+  assert(igualesEnVivo >= 2, 'mientras arrastra salen las marcas iguales (' + igualesEnVivo + ')');
+  pasa('arrastrar la 3 cerca del medio: se pega al medio (' + Math.round(gA) + ' / ' + Math.round(gB) + ') con las marcas «=»');
+  // La 2 (corrida 20 a la derecha) casi alineada: se pega a la columna.
+  let b2 = await bb(fr, 'c2'), a2 = { x: b2.x + b2.width / 2, y: b2.y + b2.height / 2 };
+  await page.mouse.move(a2.x, a2.y); await page.mouse.down(); await page.mouse.move(a2.x - (D.c2.x - D.c1.x - 3) * z, a2.y, { steps: 12 }); await T(100);
+  const lineaV = await fr.locator('#plano .guia-al.v').count();
+  await page.screenshot({ path: os.tmpdir() + '/flujos_guias_linea.png' });
+  await page.mouse.up(); await T(500);
+  const x2 = await fr.evaluate(() => S.f.pasos.find(q => q.id === 'c2').pos.x);
+  assert.equal(x2, D.c1.x, 'la 2 se alineó con la 1');
+  assert(lineaV >= 1, 'con línea rosa');
+  assert.equal(await fr.locator('#plano .guia-al, #plano .distancia').count(), 0, 'al soltar se van las guías');
+  await page.screenshot({ path: os.tmpdir() + '/flujos_guias.png' });
+  // Varias elegidas también se pegan: la 4 y la 5 juntas, casi a la distancia de la 1 a la 2.
+  await fr.evaluate(() => setMulti(['c:c4', 'c:c5'])); await T(200);
+  const P = await fr.evaluate(() => Object.fromEntries(S.f.pasos.map(p => { const e = document.querySelector('#plano [data-caja="' + p.id + '"]'); return [p.id, { y: p.pos.y, h: e.offsetHeight }]; })));
+  const ref12 = P.c2.y - (P.c1.y + P.c1.h), meta = P.c3.y + P.c3.h + ref12, dy4 = (meta - P.c4.y + 3) * z;
+  let b4 = await bb(fr, 'c4'), a4 = { x: b4.x + b4.width / 2, y: b4.y + b4.height / 2 };
+  await page.mouse.move(a4.x, a4.y); await page.mouse.down(); await page.mouse.move(a4.x, a4.y + dy4, { steps: 12 }); await page.mouse.up(); await T(500);
+  const P2 = await fr.evaluate(() => Object.fromEntries(['c3', 'c4', 'c5'].map(id => [id, S.f.pasos.find(q => q.id === id).pos.y])));
+  assert(Math.abs((P2.c4 - (P.c3.y + P.c3.h)) - ref12) <= 1, 'las dos juntas se pegaron a la distancia de la 1 a la 2 ' + (P2.c4 - (P.c3.y + P.c3.h)) + ' vs ' + ref12);
+  assert(Math.abs((P2.c5 - P2.c4) - (P.c5.y - P.c4.y)) < .01, 'la 5 viajó con la 4');
+  assert.deepEqual(errs, [], 'sin errores: ' + errs.join(' | '));
+  pasa('la 2 se alinea a la columna con línea rosa; dos elegidas juntas se pegan a la misma distancia que la 1 y la 2');
+  await ctx.close();
+
   // 5. iPad.
   ({ ctx, page, fr, errs } = await abrir(br, { viewport: { width: 1024, height: 1366 }, hasTouch: true, isMobile: false }));
   const cdp = await ctx.newCDPSession(page);
@@ -144,6 +184,6 @@ const opcion = (fr, txt) => fr.locator('#selbar .alin-menu button', { hasText: t
   assert.deepEqual(errs, [], 'sin errores en iPad: ' + errs.join(' | '));
   pasa('iPad: rectángulo con el dedo, Alinear › Distribuir en vertical');
   await br.close();
-  console.log('\n' + ok + ' de 5 bien');
-  process.exit(ok === 5 ? 0 : 1);
+  console.log('\n' + ok + ' de 7 bien');
+  process.exit(ok === 7 ? 0 : 1);
 })().catch(e => { console.error('FALLA', e.message); process.exit(1); });
