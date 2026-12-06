@@ -760,7 +760,7 @@ async function autopedidoRep() {
   }
   return { err: 'ningún día le sirvió al autopedido' };
 }
-async function libroPrueba() { const v = await rpc('robot_verificar', { p: {} }).catch(() => null); return v && v.libro && v.libro[E.deposito || 'prueba'] ? Number(v.libro[E.deposito || 'prueba'].q) : null; }
+async function libroPrueba(dep) { dep = dep || E.deposito || 'prueba'; const v = await rpc('robot_verificar', { p: {} }).catch(() => null); return v && v.libro && v.libro[dep] ? Number(v.libro[dep].q) : null; }
 async function flujoRed() {
   console.log('\n── Red');
   const ap = await autopedidoRep();
@@ -770,7 +770,6 @@ async function flujoRed() {
   if (n) await marcarPrueba('Red', n);
   /* ── ABASTECIMIENTO: sin stock, el pedido abrió una OC al proveedor PRUEBA. Pedirla y recibirla con toques. */
   console.log('\n── Abastecimiento: la OC del pedido de Red');
-  const la = await libroPrueba();
   await pg.evaluate(() => go('busqueda')); await T(7000);
   await tocar('#pg-abast .tab[data-tab="proveedores"]', '', '', { espera: 3000 });
   /* (26/11/2026, #956) Después del corte del jueves el autopedido cae para el viernes que viene y su OC está en «Próxima
@@ -792,32 +791,34 @@ async function flujoRed() {
       conf: (document.getElementById('hjConf') || {}).outerHTML ? document.getElementById('hjConf').textContent + (document.getElementById('hjConf').disabled ? ' [dis]' : '') : null, pie: (document.getElementById('hjPie') || {}).innerText }; });
   console.log('       hoja: ' + JSON.stringify(hj).slice(0, 1500));
   if (!chk('abast: la hoja de RECIBIR muestra a PRUEBA', hj && /PRUEBA/.test(hj.cab || ''), hj)) return;
-  /* «Había»: lo que dice el libro (la cuenta de verdad); «Llega»: lo que dice la OC. */
-  const fila = await pg.evaluate(() => { const f = [].find.call(document.querySelectorAll('#recibirList .hj-f'), (x) => /PRUEBA/.test(x.textContent)); if (!f) return null; f.setAttribute('data-au', 'hj'); return [].map.call(f.querySelectorAll('input:not([disabled])'), (i) => ({ id: i.id, cls: i.className, v: i.value, ph: i.placeholder })); });
-  console.log('       fila PRUEBA: ' + JSON.stringify(fila));
-  if (!fila || !fila.length) return chk('abast: la fila de PRUEBA tiene para cargar', false, fila);
-  const hab = fila[0];
-  if (hab && hab.id && !hab.v) await pg.fill('#' + hab.id, String(la == null ? 0 : la));
-  await T(600);
-  /* Tildar el renglón (controlado). */
-  await tocar('.hj-f[data-au="hj"] .hj-top', '');
-  await T(500);
+  /* (6/12/2026) Desde la v1488 (1074, «Contá y recibí») Recibir ya no dibuja la hoja «Había · Llega · Total»: tiene un
+     botón que abre la MISMA pantalla que Ruta › Recorrido (`cyrAbrir`, depósito Ustariz). La prueba vieja buscaba las
+     filas `.hj-f` y daba «la fila de PRUEBA tiene para cargar» en rojo con el ERP andando bien (robot del 6/12).
+     NUNCA SE CUENTA: la parte 1 es el conteo del depósito REAL. El robot la saltea y, si la pantalla no lo deja saltear
+     (sin conteo previo), corta en rojo antes de tocar nada. Se recibe solo lo de PRUEBA: entra a Ustariz, como lo que
+     recibe Lucas, y `_robot_libro_prueba` lo vuelve a 0 en la limpieza. */
+  const DEP_REC = 'ustariz';
+  const laU = await libroPrueba(DEP_REC);
+  if (!chk('abast: toque en «Contá y recibí»', !!(await tocar('#recibirList .hj-conf', 'Contá y recibí', '', { espera: 1500 })))) return;
+  const cy = await esperar(() => { const o = document.getElementById('cyrOv'); return o && !o.hidden && o.querySelector('.cyr-parte') && typeof _CYR !== 'undefined' && _CYR && _CYR.d ? 1 : null; }, null, 30000);
+  if (!chk('abast: «Contá y recibí» abre con los datos de la base', !!cy, await pg.evaluate(() => (document.getElementById('cyrOv') || {}).innerText))) return;
+  /* Parte 1: saltear, nunca contar. */
+  if (await pg.evaluate(() => _CYR.p1 !== 'saltear')) await tocar('#cyrOv button', 'Saltear, ya está contado', '', { callado: true }) || await tocar('#cyrOv .cyr-link', 'Mejor lo salteo', '', { callado: true });
+  if (!chk('abast: el conteo del depósito real queda salteado (el robot no cuenta)', await pg.evaluate(() => _CYR.p1 === 'saltear'), await pg.evaluate(() => ({ p1: _CYR.p1, ultimo: _CYR.d && _CYR.d.ultimo })))) { await pg.evaluate(() => cyrCerrar()); return; }
+  /* Parte 2: solo PRUEBA, y lo de PRUEBA nada más. */
+  const f2 = await pg.evaluate(() => _CYR.f2.map((g) => ({ prov: g.prov, a: g.a, q: g.q })));
+  console.log('       entra: ' + JSON.stringify(f2));
+  if (!chk('abast: lo que entra es de PRUEBA y nada más', f2.length > 0 && f2.every((g) => /^PRUEBA/i.test(g.prov)), f2)) { await pg.evaluate(() => cyrCerrar()); return; }
+  for (let i = 0; i < f2.length; i++) await tocar('#cyrOv #cyr2_' + i + ' .cyr-cierra', 'Cierra', '', { espera: 400 });
+  const qRec = f2.reduce((s, g) => s + Number(g.q || 0), 0);
+  const listo = await pg.evaluate(() => ({ ok: !document.querySelector('#cyrOv .cyr-ok').disabled, pie: document.querySelector('#cyrOv .cyr-piet').innerText, conteos: _CYR.p1 === 'contar' }));
+  if (!chk('abast: «Guardar» se prende, sin conteos (' + listo.pie + ')', listo.ok && !listo.conteos, listo)) { await pg.evaluate(() => cyrCerrar()); return; }
   const n0 = await pg.evaluate(() => window.__posts.length);
-  const hab2 = await pg.evaluate(() => { const b = document.getElementById('hjConf'); return b && !b.disabled; });
-  const rv = hab2 ? await tocar('#hjConf', 'Revisar') : null;
-  if (!chk('abast: «Revisar y confirmar» habilitado', !!rv, await pg.evaluate(() => ({ pie: (document.getElementById('hjPie') || {}).innerText, err: (document.querySelector('.hj-err') || {}).innerText })))) return;
-  await T(1200);
-  const res = await pg.evaluate(() => { const r = document.querySelector('#recibirList .hj-res, #recibirList [class*="resumen"]'); return { txt: r ? r.innerText.replace(/\s+/g, ' ').slice(0, 300) : '', btns: [].map.call(document.querySelectorAll('#recibirList button'), (b) => b.textContent.trim()).filter((t) => t).slice(0, 12) }; });
-  console.log('       resumen: ' + JSON.stringify(res));
-  const ok2 = await tocar('#recibirList button', 'Confirmar', '', { callado: true }) || await tocar('#recibirList button', 'confirmar', '', { callado: true });
-  chk('abast: botón final para confirmar', !!ok2, res);
-  await T(1500);
-  /* Si pregunta (falta la mitad, etc.), «Cerrar con lo que llegó». */
-  await tocar('button', 'Cerrar con lo que llegó', '', { callado: true });
-  const rr = await esperar((n0) => { const p = window.__posts.slice(n0).find((x) => /recibirMercaderia|recepci|recibir_/i.test(x.u + x.b.slice(0, 200)) && !/ui_uso/.test(x.u) && x.r); return p ? p.u + ' → ' + p.r.slice(0, 160) : null; }, n0, 60000);
-  chk('abast: la recepción llegó a la base (' + rr + ')', !!rr && /→ 200 /.test(rr) && !/"ok": ?false/.test(rr), rr);
-  let lq = null; const tL = Date.now(); while (Date.now() - tL < 60000) { lq = await libroPrueba(); if (la != null && lq === la + 1) break; await T(3000); }
-  chk('abast: el stock PRUEBA del freezer prueba subió 1 (' + la + ' → ' + lq + ')', la != null && lq === la + 1, { la, lq });
+  chk('abast: toque en «Guardar»', !!(await tocar('#cyrOv .cyr-ok', 'Guardar', '', { espera: 1000 })));
+  const rr = await esperar((n0) => { const p = window.__posts.slice(n0).find((x) => /contar_y_recibir_directo/.test(x.u) && x.r); return p ? p.u + ' → ' + p.r.slice(0, 200) + ' · conteos ' + (/"conteos":\[\]/.test(p.b) ? '0' : 'SÍ') : null; }, n0, 60000);
+  chk('abast: la recepción llegó a la base, sin conteos (' + rr + ')', !!rr && /→ 200 /.test(rr) && !/"ok": ?false/.test(rr) && / · conteos 0$/.test(rr), rr);
+  let lq = null; const la0 = laU == null ? 0 : laU, tL = Date.now(); while (Date.now() - tL < 60000) { lq = await libroPrueba(DEP_REC); if (lq === la0 + qRec) break; await T(3000); }
+  chk('abast: el stock PRUEBA de ' + DEP_REC + ' subió ' + qRec + ' (' + la0 + ' → ' + lq + ')', lq === la0 + qRec, { laU, lq, qRec });
   await foto('abast_recibido');
   /* ── LA BOLSA: en ARMADO, el pedido de Red del representante. */
   console.log('\n── Red: la bolsa');
