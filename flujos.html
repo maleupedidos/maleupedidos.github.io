@@ -1030,7 +1030,7 @@ function cambio(diagrama) {
     setTimeout(async () => { try { if (S.f && S.f.id === id) { await abrir(id); renderTodo(); } } catch (e) {} }, 0);
     return;
   }
-  quienDeCarriles(S.f);
+  quienDeCarriles(S.f); reetiquetarDecisiones(S.f);
   anotarCambio();
   S.sucio = true; S.error = null; anotarPendiente(); pintarGuardado();
   clearTimeout(tGuardar); tGuardar = setTimeout(guardar, 700);
@@ -1516,7 +1516,7 @@ function dibujarFlechas() {
   S.f.pasos.forEach(p => {
     const a = R[p.id]; if (!a || formaDe(p) !== 'decision') return;
     const ax = a.x + a.w / 2, xs = p.siguientes.map((s, j) => ({ j, b: R[s.a] })).filter(o => o.b && vertical(a, o.b) && o.b.y > a.y);
-    if (xs.length < 3) return;
+    if (xs.length < 2) return;   // (tanda L, N6-P2-1) también con dos: el Sí y el No compartían el 66 % del recorrido
     xs.forEach(o => { o.dx = o.b.x + o.b.w / 2 - ax; }); xs.sort((u, v) => u.dx - v.dx || u.j - v.j);
     const M = a.w / 3, gap = Math.min(24, 2 * M / (xs.length - 1)); let prev = -Infinity;
     xs.forEach(o => { o.off = Math.max(-M, Math.min(M, o.dx)); if (o.off < prev + gap) o.off = prev + gap; prev = o.off; });
@@ -1546,23 +1546,30 @@ function dibujarFlechas() {
       const abajo = p2.y > p1.y, cy = c.y, yIn = p2.y + (abajo ? -16 : 16), byc = b.y + b.h / 2;
       const lanes = []; rs.forEach(r => lanes.push(r.x - M, r.x + r.w + M));
       cands.push([p1, { x: p1.x, y: yIn }, { x: p2.x, y: yIn }, p2]);
-      lanes.forEach(x => {
-        if (abajo ? yIn > cy + 4 : yIn < cy - 4) cands.push([p1, { x: p1.x, y: cy }, { x, y: cy }, { x, y: yIn }, { x: p2.x, y: yIn }, p2]);
-        if (x < b.x) cands.push([p1, { x: p1.x, y: cy }, { x, y: cy }, { x, y: byc }, { x: b.x, y: byc }]);
-        else if (x > b.x + b.w) cands.push([p1, { x: p1.x, y: cy }, { x, y: cy }, { x, y: byc }, { x: b.x + b.w, y: byc }]);
-      });
+      // (tanda L, N6-P2-2) Además de doblar a la altura del codo, doblar apenas sale de la caja: si la que estorba está
+      // justo abajo (a 25 px), bajar hasta el codo ya la atraviesa.
+      [cy, p1.y + (abajo ? 12 : -12)].forEach(y0 => lanes.forEach(x => {
+        if (abajo ? yIn > y0 + 4 : yIn < y0 - 4) cands.push([p1, { x: p1.x, y: y0 }, { x, y: y0 }, { x, y: yIn }, { x: p2.x, y: yIn }, p2]);
+        if (x < b.x) cands.push([p1, { x: p1.x, y: y0 }, { x, y: y0 }, { x, y: byc }, { x: b.x, y: byc }]);
+        else if (x > b.x + b.w) cands.push([p1, { x: p1.x, y: y0 }, { x, y: y0 }, { x, y: byc }, { x: b.x + b.w, y: byc }]);
+      }));
     } else {
       const der = p2.x > p1.x, cx = c.x, xIn = p2.x + (der ? -16 : 16), bxc = b.x + b.w / 2;
       const lanes = []; rs.forEach(r => lanes.push(r.y - M, r.y + r.h + M));
       cands.push([p1, { x: xIn, y: p1.y }, { x: xIn, y: p2.y }, p2]);
-      lanes.forEach(y => {
-        if (der ? xIn > cx + 4 : xIn < cx - 4) cands.push([p1, { x: cx, y: p1.y }, { x: cx, y }, { x: xIn, y }, { x: xIn, y: p2.y }, p2]);
-        if (y < b.y) cands.push([p1, { x: cx, y: p1.y }, { x: cx, y }, { x: bxc, y }, { x: bxc, y: b.y }]);
-        else if (y > b.y + b.h) cands.push([p1, { x: cx, y: p1.y }, { x: cx, y }, { x: bxc, y }, { x: bxc, y: b.y + b.h }]);
-      });
+      [cx, p1.x + (der ? 12 : -12)].forEach(x0 => lanes.forEach(y => {
+        if (der ? xIn > x0 + 4 : xIn < x0 - 4) cands.push([p1, { x: x0, y: p1.y }, { x: x0, y }, { x: xIn, y }, { x: xIn, y: p2.y }, p2]);
+        if (y < b.y) cands.push([p1, { x: x0, y: p1.y }, { x: x0, y }, { x: bxc, y }, { x: bxc, y: b.y }]);
+        else if (y > b.y + b.h) cands.push([p1, { x: x0, y: p1.y }, { x: x0, y }, { x: bxc, y }, { x: bxc, y: b.y + b.h }]);
+      }));
     }
-    let mejor = pts, nota = p0.n * 1e5 + largo(pts);
-    cands.forEach(q => { const v = pisa(q, fuera).n * 1e5 + largo(q) + q.length * 30; if (v < nota) { nota = v; mejor = q; } });
+    // Entre los que no pisan nada, también cuenta ir encima de otra flecha ya dibujada (el tramo compartido se ve como una).
+    const encima = q => { let o = 0; for (let i = 0; i < q.length - 1; i++) { const u = q[i], v = q[i + 1], h = Math.abs(u.y - v.y) < .5, ve = Math.abs(u.x - v.x) < .5; if (!h && !ve) continue;
+      S.segsFl.forEach(g => { const t = g.a, w = g.b;
+        if (h && Math.abs(t.y - w.y) < .5 && Math.abs(t.y - u.y) < 4) o += Math.max(0, Math.min(Math.max(u.x, v.x), Math.max(t.x, w.x)) - Math.max(Math.min(u.x, v.x), Math.min(t.x, w.x)));
+        if (ve && Math.abs(t.x - w.x) < .5 && Math.abs(t.x - u.x) < 4) o += Math.max(0, Math.min(Math.max(u.y, v.y), Math.max(t.y, w.y)) - Math.max(Math.min(u.y, v.y), Math.min(t.y, w.y))); }); } return o; };
+    let mejor = pts, nota = p0.n * 1e5 + largo(pts) + encima(pts) * 3;
+    cands.forEach(q => { const v = pisa(q, fuera).n * 1e5 + largo(q) + q.length * 30 + encima(q) * 3; if (v < nota) { nota = v; mejor = q; } });
     return mejor;
   };
   // Recorrido de líneas rectas con las esquinas redondeadas.
@@ -1634,14 +1641,21 @@ document.addEventListener('dblclick', e => {
 });
 // (5/12, bug 9) Doble clic en una caja: la elige y pone el cursor en su nombre (con las sugerencias del ERP si es Persona).
 document.addEventListener('dblclick', e => {
-  if (!S.f || !e.target.closest || S.f.estado === 'aprobado' || (typeof SOLO !== 'undefined' && SOLO)) return;
+  if (!e.target.closest) return;
   const c = e.target.closest('#plano [data-caja]'); if (!c || e.target.closest('.caja-mas')) return;
-  if (S.sel !== c.dataset.caja) seleccionar(c.dataset.caja, true);
-  const p = S.f.pasos.find(q => q.id === c.dataset.caja);
-  if (p && formaDe(p) !== 'persona' && !bloqueada('c:' + p.id)) { setTimeout(() => cajaEditarEnLugar(p.id), 0); return; }
-  if (document.body.classList.contains('der-cerrada')) plegar('der', false);   // Persona: el panel, con las sugerencias del ERP
-  setTimeout(() => { const t = $('#e_titulo'); if (t) { t.focus({ preventScroll: true }); t.select(); } }, 30);
+  escribirCaja(c.dataset.caja, false);
 });
+// (7/12, tanda L) `ya`: enfocar en el mismo toque. El doble toque se detecta a mano en el touchend de #cuerpo, y el
+// teclado de una pantalla táctil solo se abre si el campo se enfoca dentro del toque, no en un setTimeout.
+function escribirCaja(id, ya) {
+  if (!S.f || S.f.estado === 'aprobado' || (typeof SOLO !== 'undefined' && SOLO)) return;
+  if (S.sel !== id) seleccionar(id, true);
+  const p = S.f.pasos.find(q => q.id === id);
+  if (p && formaDe(p) !== 'persona' && !bloqueada('c:' + p.id)) { if (ya) cajaEditarEnLugar(p.id); else setTimeout(() => cajaEditarEnLugar(p.id), 0); return; }
+  if (document.body.classList.contains('der-cerrada')) plegar('der', false);   // Persona: el panel, con las sugerencias del ERP
+  const poner = () => { const t = $('#e_titulo'); if (t) { t.focus({ preventScroll: true }); t.select(); } };
+  if (ya) poner(); else setTimeout(poner, 30);
+}
 /* (7/12, tanda C) El nombre de la caja se escribe encima de la caja, del mismo ancho y centrado. Enter (o tocar afuera, o
    Esc) guarda; Shift+Enter baja de renglón. El panel no se abre. */
 function cajaEditarEnLugar(id) {
@@ -1975,10 +1989,15 @@ $('#cuerpo').addEventListener('touchmove', e => {
 $('#cuerpo').addEventListener('touchend', e => {
   if (!mov) return;
   e.preventDefault();
-  const m = mov, antes = S.ultFl, t = e.changedTouches[0];
+  const m = mov, antes = S.ultFl, t = e.changedTouches[0], cAntes = S.ultCaja;
   terminarMov(true);
   if (m.flecha && !m.activo && antes && antes.clave === m.clave && Date.now() - antes.t < 500 && Math.hypot(m.x0 - antes.x, m.y0 - antes.y) < 30
       && S.f && S.f.estado !== 'aprobado') { S.ultFl = null; editarEtiqueta(m.clave, t ? t.clientX : m.x0, t ? t.clientY : m.y0); }
+  // (7/12, tanda L) Lo mismo para la caja: el doble toque abre la escritura en la caja (la v1525 lo hizo solo para la flecha).
+  if (!m.flecha) {
+    if (!m.activo && cAntes && cAntes.id === m.id && Date.now() - cAntes.t < 500 && Math.hypot(m.x0 - cAntes.x, m.y0 - cAntes.y) < 30) { S.ultCaja = null; escribirCaja(m.id, true); }
+    else S.ultCaja = m.activo ? null : { id: m.id, t: Date.now(), x: m.x0, y: m.y0 };
+  }
 });
 $('#cuerpo').addEventListener('touchcancel', () => { if (mov) terminarMov(false); });
 
@@ -3975,6 +3994,21 @@ function cajaBajo(cx, cy, fuera, dmax) {   // dmax: a cuántos px de pantalla en
     if (d < dmin) { dmin = d; mejor = el; }
   });
   return mejor ? { el: mejor, p: S.f.pasos.find(q => q.id === mejor.dataset.caja) } : null;
+}
+/* (7/12, tanda L, N6-P2-1) Al borrar una salida de una decisión, las etiquetas automáticas se reacomodan: con Sí / No /
+   Opción 3 / Opción 4, borrar el Sí dejaba «No» y «Opción 3». Si TODAS las etiquetas son de las automáticas (Sí, No,
+   Opción N) y falta el Sí o el No o la numeración tiene un hueco, se vuelven a poner por orden: Sí, No, Opción 3…
+   Si alguien escribió una a mano (o dio vuelta Sí y No), no se toca nada. */
+function reetiquetarDecisiones(f) {
+  (f && f.pasos || []).forEach(o => {
+    const sg = o.siguientes || []; if (formaDe(o) !== 'decision' || sg.length < 2) return;
+    const t = sg.map(s => s.si || '');
+    if (!t.every(v => /^(Sí|No|Opción \d+)$/.test(v))) return;
+    const bien = t.map((v, i) => i === 0 ? 'Sí' : i === 1 ? 'No' : 'Opción ' + (i + 1));
+    const ops = t.filter(v => v.startsWith('Opción')).map(v => +v.slice(7)).sort((x, y) => x - y);
+    if (t.includes('Sí') && t.includes('No') && ops.every((n, i) => n === i + 3)) return;
+    sg.forEach((s, i) => { s.si = bien[i]; });
+  });
 }
 // (7/12) La salida nueva de una decisión: si la única que había no tenía texto, esa es el «Sí»; la nueva lleva el que falte.
 function etiquetaRama(o, s) {
