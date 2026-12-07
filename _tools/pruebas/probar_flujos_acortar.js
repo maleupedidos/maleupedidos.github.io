@@ -95,7 +95,6 @@ const flechaVa = (fr, clave) => fr.evaluate(k => { const g = document.querySelec
   pasa('rectángulo en el vacío de la 1 para abajo, y arrastrado para arriba: todo junto, la flecha a la mitad (' + Math.round(L0) + ' → ' + Math.round(L1) + ' px) y nada encimado');
 
   // 3. Shift+clic suma cajas, y se arrastran juntas.
-  await page.mouse.click(5 + (await page.locator('#flujosFrame').boundingBox()).x + 400, 140); await T(200);   // soltar todo
   await fr.evaluate(() => soltarTodo && soltarTodo()); await T(200);
   await fr.locator('[data-caja="c2"]').click(); await T(200);
   await page.keyboard.down('Shift'); await fr.locator('[data-caja="c3"]').click(); await page.keyboard.up('Shift'); await T(200);
