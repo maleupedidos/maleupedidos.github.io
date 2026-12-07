@@ -1509,6 +1509,62 @@ function dibujarFlechas() {
     });
   });
   const lim = (v, x1, x2) => { const lo = Math.min(x1, x2) + 12, hi = Math.max(x1, x2) - 12; return lo > hi ? (x1 + x2) / 2 : Math.max(lo, Math.min(hi, v)); };
+  /* (7/12, tanda K, N5-P2-2) Una decisión con 3 o más salidas hacia abajo: cada flecha sale de SU punto del rombo (lo más
+     cerca posible de su destino, separadas al menos 24 px) y dobla a su propia altura: la que va más lejos dobla primero,
+     así ninguna cruza a otra. Antes bajaban las tres por el mismo punto y se encimaban. */
+  const salida = {};
+  S.f.pasos.forEach(p => {
+    const a = R[p.id]; if (!a || formaDe(p) !== 'decision') return;
+    const ax = a.x + a.w / 2, xs = p.siguientes.map((s, j) => ({ j, b: R[s.a] })).filter(o => o.b && vertical(a, o.b) && o.b.y > a.y);
+    if (xs.length < 3) return;
+    xs.forEach(o => { o.dx = o.b.x + o.b.w / 2 - ax; }); xs.sort((u, v) => u.dx - v.dx || u.j - v.j);
+    const M = a.w / 3, gap = Math.min(24, 2 * M / (xs.length - 1)); let prev = -Infinity;
+    xs.forEach(o => { o.off = Math.max(-M, Math.min(M, o.dx)); if (o.off < prev + gap) o.off = prev + gap; prev = o.off; });
+    // Si se pasó del borde, se aprieta desde ese lado (la que baja derecho no se corre si hay lugar: sin quiebre).
+    for (let i = xs.length - 1; i >= 0; i--) xs[i].off = Math.min(xs[i].off, i === xs.length - 1 ? M : xs[i + 1].off - gap);
+    xs.filter(o => o.dx > o.off + 1).sort((u, v) => v.dx - u.dx).forEach((o, i) => { o.rank = i; });
+    xs.filter(o => o.dx < o.off - 1).sort((u, v) => u.dx - v.dx).forEach((o, i) => { o.rank = i; });
+    xs.forEach(o => { salida[p.id + ':' + o.j] = { dx: o.off, rank: o.rank || 0 }; });
+  });
+  /* (7/12, tanda K, N5-P2-1) Ninguna flecha atraviesa una caja (Miro las rutea por afuera). Si el recorrido de siempre
+     pisa otra caja (con 8 px de aire), se prueba rodearla: por el costado de la caja que estorba o del destino, entrando
+     por arriba/abajo o por el lado. Gana el que no pisa nada; entre esos, el más corto y con menos dobleces. */
+  const OBS = Object.keys(R).map(id => ({ id, r: R[id] })), AIRE = 8;
+  const pisa = (pts, fuera) => {
+    let n = 0; const hit = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const u = pts[i], v = pts[i + 1], x1 = Math.min(u.x, v.x), x2 = Math.max(u.x, v.x), y1 = Math.min(u.y, v.y), y2 = Math.max(u.y, v.y);
+      OBS.forEach(o => { if (fuera.includes(o.id)) return; const r = o.r; if (x2 > r.x - AIRE && x1 < r.x + r.w + AIRE && y2 > r.y - AIRE && y1 < r.y + r.h + AIRE) { n++; hit.push(r); } });
+    }
+    return { n, hit };
+  };
+  const largo = pts => pts.reduce((t, q, i) => i ? t + Math.abs(q.x - pts[i - 1].x) + Math.abs(q.y - pts[i - 1].y) : 0, 0);
+  const esquivar = (pts, eje, a, b, fuera) => {
+    const p0 = pisa(pts, fuera); if (!p0.n) return pts;
+    const p1 = pts[0], p2 = pts[pts.length - 1], c = pts[1], M = 20, cands = [], rs = p0.hit.concat([a, b]);
+    if (eje === 'y') {
+      const abajo = p2.y > p1.y, cy = c.y, yIn = p2.y + (abajo ? -16 : 16), byc = b.y + b.h / 2;
+      const lanes = []; rs.forEach(r => lanes.push(r.x - M, r.x + r.w + M));
+      cands.push([p1, { x: p1.x, y: yIn }, { x: p2.x, y: yIn }, p2]);
+      lanes.forEach(x => {
+        if (abajo ? yIn > cy + 4 : yIn < cy - 4) cands.push([p1, { x: p1.x, y: cy }, { x, y: cy }, { x, y: yIn }, { x: p2.x, y: yIn }, p2]);
+        if (x < b.x) cands.push([p1, { x: p1.x, y: cy }, { x, y: cy }, { x, y: byc }, { x: b.x, y: byc }]);
+        else if (x > b.x + b.w) cands.push([p1, { x: p1.x, y: cy }, { x, y: cy }, { x, y: byc }, { x: b.x + b.w, y: byc }]);
+      });
+    } else {
+      const der = p2.x > p1.x, cx = c.x, xIn = p2.x + (der ? -16 : 16), bxc = b.x + b.w / 2;
+      const lanes = []; rs.forEach(r => lanes.push(r.y - M, r.y + r.h + M));
+      cands.push([p1, { x: xIn, y: p1.y }, { x: xIn, y: p2.y }, p2]);
+      lanes.forEach(y => {
+        if (der ? xIn > cx + 4 : xIn < cx - 4) cands.push([p1, { x: cx, y: p1.y }, { x: cx, y }, { x: xIn, y }, { x: xIn, y: p2.y }, p2]);
+        if (y < b.y) cands.push([p1, { x: cx, y: p1.y }, { x: cx, y }, { x: bxc, y }, { x: bxc, y: b.y }]);
+        else if (y > b.y + b.h) cands.push([p1, { x: cx, y: p1.y }, { x: cx, y }, { x: bxc, y }, { x: bxc, y: b.y + b.h }]);
+      });
+    }
+    let mejor = pts, nota = p0.n * 1e5 + largo(pts);
+    cands.forEach(q => { const v = pisa(q, fuera).n * 1e5 + largo(q) + q.length * 30; if (v < nota) { nota = v; mejor = q; } });
+    return mejor;
+  };
   // Recorrido de líneas rectas con las esquinas redondeadas.
   const trazo = pts => {
     pts = pts.filter((q, i) => i === 0 || Math.hypot(q.x - pts[i - 1].x, q.y - pts[i - 1].y) > .5);
@@ -1527,11 +1583,14 @@ function dibujarFlechas() {
     const a = R[p.id], b = R[s.a]; if (!a || !b) return;
     const ax = a.x + a.w / 2, ay = a.y + a.h / 2, bx = b.x + b.w / 2, by = b.y + b.h / 2;
     let pts, eje, lx, ly, codo, k = p.id + ':' + j;
+    const sal = salida[p.id + ':' + j];
     if (vertical(a, b)) {
       const abajo = by > ay, p1 = { x: ax, y: abajo ? a.y + a.h : a.y }, p2 = { x: bx, y: abajo ? b.y : b.y + b.h };
       k = p.id + (abajo ? 'v' : '^');
       const auto = p1.y + (abajo ? 1 : -1) * Math.min(2 * GRILLA, bus[k] / 2);
-      const cy = lim(manual[k] != null ? manual[k] + S.off.y : auto, p1.y, p2.y);
+      let cy = lim(manual[k] != null ? manual[k] + S.off.y : auto, p1.y, p2.y);
+      // Salida propia en el rombo: el punto del borde de abajo que queda en ese x, y su altura para doblar.
+      if (sal) { p1.x = ax + sal.dx; p1.y = a.y + a.h / 2 + a.h / 2 * (1 - 2 * Math.abs(sal.dx) / a.w); cy = lim(cy + sal.rank * 12, a.y + a.h, p2.y); }
       pts = [p1, { x: p1.x, y: cy }, { x: p2.x, y: cy }, p2]; eje = 'y'; codo = cy - S.off.y;
       lx = p2.x; ly = (cy + p2.y) / 2;
     } else {
@@ -1540,6 +1599,8 @@ function dibujarFlechas() {
       pts = [p1, { x: cx, y: p1.y }, { x: cx, y: p2.y }, p2]; eje = 'x'; codo = cx - S.off.x;
       lx = (cx + p2.x) / 2; ly = p2.y;
     }
+    const ruta = esquivar(pts, eje, a, b, [p.id, s.a]);
+    if (ruta !== pts) { pts = ruta; const n = pts.length - 1; lx = (pts[n - 1].x + pts[n].x) / 2; ly = (pts[n - 1].y + pts[n].y) / 2; }
     const camino = trazo(pts);
     const clave = p.id + ':' + j;
     d += '<g class="' + eje + (mov && mov.clave === clave ? ' moviendo' : '') + (S.flSel === clave ? ' sel' : '') + '" data-flecha="' + clave + '" data-k="' + k + '" data-eje="' + eje + '" data-codo="' + codo + '"><path class="fl" d="' + camino + '" marker-end="url(#punta)"/><path class="toque" d="' + camino + '"><title>Arrastrá para correr la flecha · doble clic: escribirle un texto (Sí, No…)</title></path></g>';
@@ -3922,6 +3983,9 @@ function etiquetaRama(o, s) {
   if (otras.length === 1 && !otras[0].si) otras[0].si = 'Sí';
   const usados = otras.map(x => x.si).filter(Boolean), r = ['Sí', 'No'].find(v => !usados.includes(v));
   if (r && otras.length < 2) s.si = r;
+  // (7/12, tanda K, P3) De la tercera en adelante: «Opción 3», «Opción 4»… (antes salía sin texto y no se veía de qué rama
+  // era). Es un texto para cambiar: doble clic en la etiqueta, o «Texto» en la barrita de la flecha.
+  else { let n = o.siguientes.length + (o.siguientes.includes(s) ? 0 : 1); while (usados.includes('Opción ' + n)) n++; s.si = 'Opción ' + n; }
   return s;
 }
 function conectarPasos(o, d) {
@@ -3993,7 +4057,8 @@ function abrirMenuRapido(id, q, cx, cy) {
   cerrarMenuRapido(true);
   const d = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'menuRapido', className: 'paleta' }));
   d.setAttribute('role', 'menu'); d.dataset.de = id; d.dataset.x = q.x; d.dataset.y = q.y;
-  d.innerHTML = Object.keys(FORMAS).map(k => '<button type="button" role="menuitem" data-rapida="' + k + '" title="' + FORMAS[k].t + '">' + iconoForma(k) + '<span>' + nombreForma(k) + '</span></button>').join('');
+  // (7/12, tanda K, P3) Arranca por «Paso», la forma más usada (antes arrancaba por «Inicio / Fin» y se elegía sin querer).
+  d.innerHTML = ['paso'].concat(Object.keys(FORMAS).filter(k => k !== 'paso')).filter(k => FORMAS[k]).map(k => '<button type="button" role="menuitem" data-rapida="' + k + '" title="' + FORMAS[k].t + '">' + iconoForma(k) + '<span>' + nombreForma(k) + '</span></button>').join('');
   const W = d.offsetWidth, H = d.offsetHeight;
   d.style.left = Math.max(8, Math.min(cx + 12, innerWidth - W - 8)) + 'px';
   d.style.top = Math.max(8, Math.min(cy + 12, innerHeight - H - 8)) + 'px';
