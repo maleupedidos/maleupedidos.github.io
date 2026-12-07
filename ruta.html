@@ -17192,8 +17192,16 @@ function npDiscountInfo(){
   var effDisc=pctDisc>0?pctDisc:auto;
   var regalo=npDescuentoManualValor();
   var total=Math.max(0,sub-regProd-effDisc-regalo);
+  /* (1083, 7/12/2026) CUMPLEAÑOS: Home y precio normal, si el cliente cumple entre hoy y dentro de 7 días. No se suma:
+     si el % del subtotal es MAYOR que todo lo demás (%, productos y $ de regalo) lo reemplaza. La base aplica la misma
+     regla en _alta_importes; acá es para que quien carga vea el total que se va a guardar. El payload no cambia. */
+  var cumple=0, cp=npCumplePct(); _npCumpleVisto=cp;
+  if(cp>0&&npZona==='Home'&&tipo==='normal'){
+    var c=Math.round(sub*cp)/100;
+    if(c>regProd+effDisc+regalo){ cumple=c; total=Math.max(0,sub-c); }
+  }
   return {sub:sub,catDiscP:catDiscP,globalDiscP:globalDiscP,pctDisc:pctDisc,auto:auto,effDisc:effDisc,regalo:regalo,
-    regProd:regProd,rg:rg,regDet:regDet,total:total,authoritative:pctDisc>0||regProd>0,globalPct:gp};
+    regProd:regProd,rg:rg,regDet:regDet,total:total,authoritative:pctDisc>0||regProd>0,globalPct:gp,cumple:cumple,cumplePct:cumple?cp:0};
 }
 
 /* ══ PRODUCTOS DE REGALO (24/10/2026) ══════════════════════════════════════
@@ -17271,7 +17279,24 @@ function _rutEsMio(nombre,tel){
   var n=_npNrm(nombre), t=String(tel||'').replace(/\D/g,'').slice(-10);
   return (!!n&&n===_npNrm(b.yo.n))||(t.length>=8&&t===String(b.yo.tel||''));
 }
+/* (1083) ¿El cliente cumple años en estos 7 días? Lo dice la base (cumple_pantalla, palanca CUMPLE_DESCUENTO). */
+var _npCumple={tel:'',pct:0,pide:''}, _npCumpleVisto=0;   // el % con el que se pintó el total
+function npCumplePct(){
+  var t=String((document.getElementById('npTel')||{}).value||'').replace(/\D/g,'').slice(-10);
+  if(t.length<10)return 0;
+  if(t===_npCumple.tel)return _npCumple.pct;
+  if(t!==_npCumple.pide&&typeof _baseRpc==='function'){
+    _npCumple.pide=t;
+    _baseRpc('cumple_pantalla',{tel:t}).then(function(d){
+      if(_npCumple.pide!==t)return;
+      _npCumple={tel:t,pct:(d&&d.ok&&Number(d.pct))||0,pide:''};
+      if(_npCumple.pct!==_npCumpleVisto)try{npUpdateTotal();}catch(e){}
+    }).catch(function(){ if(_npCumple.pide===t)_npCumple={tel:t,pct:0,pide:''}; });
+  }
+  return 0;
+}
 function npBenefChequear(){
+  try{ if(npCumplePct()!==_npCumpleVisto)npUpdateTotal(); }catch(_eCu){}
   var box=document.getElementById('npBenef'); if(!box)return;
   var g=_npBenefDe((document.getElementById('npNombre')||{}).value,(document.getElementById('npTel')||{}).value);
   var pct=(_npBenef&&Number(_npBenef.pct))||0, el=document.getElementById('npGlobalPct');
@@ -17319,10 +17344,13 @@ function npUpdateTotal(){
   var parts=[];
   if(tipo==='costo')parts.push('al costo');
   else if(tipo==='club')parts.push('precio Club');
+  if(info.cumple>0)parts.push('cumpleaños '+info.cumplePct+'%');
+  else{
   if(info.globalDiscP>0)parts.push(info.globalPct+'% pedido');
   if(info.catDiscP>0)parts.push('% categoría');
   if(info.regProd>0)parts.push('productos de regalo');
   if(info.regalo>0)parts.push('regalo');
+  }
   if(envio>0)parts.push('envío '+npMoney(envio));
   else if(npEnvioRegalado())parts.push('envío de regalo');
   var label=parts.length?('Total ('+parts.join(' + ')+')'):'Total';
@@ -17331,11 +17359,12 @@ function npUpdateTotal(){
     var _rs=document.getElementById('npResumen');
     if(_rs){
       var _fila=function(l,v,cls){return '<div class="np-rs-f'+(cls?' '+cls:'')+'"><span>'+l+'</span><b>'+v+'</b></div>';};
-      var _desc=(info.effDisc||0)+(info.regProd||0)+(info.regalo||0), _nU=0;
+      var _desc=info.cumple>0?0:(info.effDisc||0)+(info.regProd||0)+(info.regalo||0), _nU=0;
       Object.keys(npCart).forEach(function(id){ var q=Number(npCart[id])||0; var pp=NP_CAT_FLAT.find(function(x){return x.id==id;}); if(q&&pp&&npUni(pp.abbr)!=='kg')_nU+=q; });
       _rs.innerHTML='<div class="np-rs-t">Resumen del pedido</div>'
         +_fila('Subtotal'+(_nU?' <small>('+_nU+(_nU===1?' unidad':' unidades')+')</small>':''),npMoney(info.sub||0))
         +(_desc>0?_fila('Descuentos y regalos','\u2212'+npMoney(_desc),'neg'):'')
+        +(info.cumple>0?_fila('Cumpleaños '+info.cumplePct+'%','\u2212'+npMoney(info.cumple),'neg'):'')
         +(envio>0?_fila('Envío',npMoney(envio)):(npEnvioRegalado()?_fila('Envío','bonificado'):''))
         +(prop>0?_fila('Propina',npMoney(prop)):'');
     }
