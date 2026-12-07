@@ -226,7 +226,8 @@ async function ensayo(br, nombre, opc, tactil) {
   }
   await page.keyboard.press('Escape'); await T(200);
   await toca('#btnDatos');
-  await fr().locator('#d_estado').selectOption('aprobado'); await T(1200);
+  await fr().locator('#d_estado').selectOption('aprobado'); await T(400);
+  await toca('[data-aprobar]'); await T(1200);
   await esperar(() => BASE.f.estado === 'aprobado', 6000, 'no quedó aprobado en la base');
   f = await sf();
   assert(f.preguntas.length === 1 && f.preguntas[0].respondida && f.arreglos.length === 1 && f.arreglos[0].estado === 'hecho', 'preguntas/arreglos: ' + JSON.stringify([f.preguntas, f.arreglos]));

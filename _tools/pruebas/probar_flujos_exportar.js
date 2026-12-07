@@ -66,18 +66,20 @@ const anotsDe = fr => fr.evaluate(() => JSON.parse(JSON.stringify(anots())));
 
 
 
-// Lee el PDF como lo leería un visor: cada objeto donde dice la tabla xref, y la imagen adentro.
+// Lee el PDF como lo leería un visor: cada objeto donde dice la tabla xref, las hojas, la imagen y los textos.
 function leerPdf(buf) {
   const t = buf.toString('latin1');
   assert.ok(t.startsWith('%PDF-1.4') && t.trimEnd().endsWith('%%EOF'), 'no parece un PDF');
   const sx = +t.match(/startxref\n(\d+)/)[1]; assert.ok(t.slice(sx).startsWith('xref'), 'startxref no apunta a la tabla');
-  const filas = t.slice(sx).split('\n').slice(3, 8).map(l => +l.slice(0, 10));
+  const n = +t.slice(sx).match(/xref\n0 (\d+)/)[1], filas = t.slice(sx).split('\n').slice(3, 3 + n - 1).map(l => +l.slice(0, 10));
   filas.forEach((o, i) => assert.ok(t.slice(o).startsWith((i + 1) + ' 0 obj'), 'la tabla xref apunta mal al objeto ' + (i + 1)));
   const mb = t.match(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/), w = +t.match(/\/Width (\d+)/)[1], h = +t.match(/\/Height (\d+)/)[1], len = +t.match(/\/DCTDecode \/Length (\d+)/)[1];
   const ini = t.indexOf('stream\n', t.indexOf('/DCTDecode')) + 7, jpg = buf.subarray(ini, ini + len);
   assert.ok(jpg[0] === 0xFF && jpg[1] === 0xD8 && jpg[len - 2] === 0xFF && jpg[len - 1] === 0xD9, 'la imagen no es un JPEG entero');
   assert.strictEqual(t.slice(ini + len, ini + len + 10), '\nendstream', 'el largo de la imagen está mal');
-  return { pw: +mb[1], ph: +mb[2], w, h, jpg };
+  // los textos: «/F1 9.00 Tf … (texto) Tj»
+  const textos = [...t.matchAll(/\/F(\d) ([\d.]+) Tf [^\n]*?\(((?:\\.|[^\\)])*)\) Tj/g)].map(m => ({ neg: m[1] === '2', tam: +m[2], s: m[3].replace(/\\([()\\])/g, '$1').replace(/\\(\d{3})/g, (_, o) => Buffer.from([parseInt(o, 8)]).toString('latin1')) }));
+  return { pw: +mb[1], ph: +mb[2], w, h, jpg, hojas: +t.match(/\/Count (\d+)/)[1], textos };
 }
 
 (async () => {
@@ -92,37 +94,53 @@ function leerPdf(buf) {
     await tecla(page, 'Escape'); assert.ok(!(await fr.evaluate(() => !!document.getElementById('expMenu'))), 'Esc no cerró el menú');
     pasa('«Exportar» en la cabecera: PDF, imprimir, imagen y copiar; Esc lo cierra');
 
-    // 2 · Descargar PDF: un PDF válido, A4 acostada (el flujo es ancho), con la imagen entera adentro.
+    // 2 · Descargar PDF: válido, y el TEXTO va como texto (se busca y se copia), con letra de 3 mm o más. Este flujo es
+    //     ancho (1.300 px): en una A4 la letra quedaría chica, así que va en UNA A3 acostada.
     await fr.locator('#btnExportar').click(); await T(200);
-    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), fr.locator('#expMenu [data-exp="pdf"]').click()]);
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), fr.locator('#expMenu [data-exp="pdf"]').click()]);
     assert.strictEqual(dl.suggestedFilename(), 'Prueba de exportar.pdf');
     const buf = fs.readFileSync(await dl.path()), pdf = leerPdf(buf);
-    assert.ok(Math.abs(pdf.pw - 841.89) < .1 && Math.abs(pdf.ph - 595.28) < .1, 'no es A4 acostada: ' + pdf.pw + '×' + pdf.ph);
-    const jp = path.join(os.tmpdir(), 'exportar_hoja.jpg'); fs.writeFileSync(jp, pdf.jpg);
+    assert.ok(Math.abs(pdf.pw - 1190.55) < .1 && Math.abs(pdf.ph - 841.89) < .1 && pdf.hojas === 1, 'no es una A3 acostada: ' + pdf.pw + '×' + pdf.ph + ' · ' + pdf.hojas + ' hojas');
+    const ss = pdf.textos.map(x => x.s);
+    ['Prueba de exportar', 'Toma el pedido', 'Arma la bolsa', 'Manda el aviso'].forEach(x => assert.ok(ss.some(y => y.includes(x)), 'el PDF no tiene el texto «' + x + '»: ' + JSON.stringify(ss)));
+    const enCajas = pdf.textos.filter(x => /Toma el pedido|Arma la bolsa|Manda el aviso/.test(x.s)).map(x => x.tam);
+    assert.ok(Math.min(...enCajas) >= 8.4, 'la letra de las cajas queda chica: ' + enCajas.join(', ') + ' pt');
     const dim = await page.evaluate(async b64 => { const i = new Image(); i.src = 'data:image/jpeg;base64,' + b64; await i.decode(); return [i.naturalWidth, i.naturalHeight]; }, pdf.jpg.toString('base64'));
     assert.deepStrictEqual(dim, [pdf.w, pdf.h], 'la imagen no abre o no mide lo que dice el PDF');
-    pasa('«Descargar PDF» baja «Prueba de exportar.pdf»: válido, A4 acostada, imagen ' + pdf.w + '×' + pdf.h);
+    pasa('«Descargar PDF»: una A3 acostada, con el texto como texto («Toma el pedido»…) en ' + Math.min(...enCajas).toFixed(1) + ' pt');
 
-    // 3 · la hoja tiene encabezado (nombre, estado, fecha, leyenda) arriba del dibujo, y las tres cajas.
-    const hoja = await fr.evaluate(async () => { const cv = await hojaDelFlujo(), g = cv.getContext('2d'), cab = Math.round(Math.max(96, Math.min(180, cv.width * .055)));
-      const d = g.getImageData(0, 0, cv.width, cab).data; let tinta = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 120 && d[i + 1] < 120) tinta++;
-      const e = g.getImageData(0, cab, cv.width, cv.height - cab).data; let amar = 0; for (let i = 0; i < e.length; i += 4) if (e[i] > 230 && e[i + 1] > 200 && e[i + 2] < 210 && e[i + 2] > 120) amar++;
-      return { tinta, amar, w: cv.width, h: cv.height }; });
-    assert.ok(hoja.tinta > 300, 'el encabezado está vacío'); assert.ok(hoja.amar > 3000, 'no se ven las cajas en la hoja');
-    pasa('La hoja lleva encabezado escrito y el dibujo con sus cajas');
+    // 3 · un flujo MUY ancho va en varias hojas A3, cada una con su encabezado «Hoja N de M»; la letra no baja de 3 mm.
+    const ancho = await fr.evaluate(async () => {
+      const ps = S.f.pasos; ps[2].pos = { x: 5200, y: 120 }; ps.push({ id: 'c4', titulo: 'Cobra', quien: '', estado: 'ok', siguientes: [], pos: { x: 2600, y: 900 } }); dibujar(); await new Promise(r => setTimeout(r, 300));
+      const H = await hojasDelFlujo(), b = await pdfDeHojas(H), u = new Uint8Array(await b.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192));
+      return { b64: btoa(s), plan: { nom: H.plan.nom, hojas: H.hojas.length, s: H.plan.s } };
+    });
+    const pdf2 = leerPdf(Buffer.from(ancho.b64, 'base64'));
+    assert.ok(pdf2.hojas >= 2 && ancho.plan.nom === 'A3', 'el flujo ancho no se partió en varias A3: ' + JSON.stringify(ancho.plan));
+    assert.ok(pdf2.textos.some(x => /Hoja 1 de \d/.test(x.s)) && pdf2.textos.some(x => new RegExp('Hoja ' + pdf2.hojas + ' de ' + pdf2.hojas).test(x.s)), 'falta el «Hoja N de M»');
+    const t2 = pdf2.textos.filter(x => /Toma el pedido|Arma la bolsa|Manda el aviso|Cobra/.test(x.s)).map(x => x.tam);
+    assert.ok(t2.length >= 4 && Math.min(...t2) >= 8.4, 'en varias hojas la letra quedó chica: ' + t2.join(', '));
+    fs.writeFileSync(path.join(os.tmpdir(), 'exportar_ancho.pdf'), Buffer.from(ancho.b64, 'base64'));
+    pasa('Un flujo muy ancho va en ' + pdf2.hojas + ' hojas A3 con «Hoja N de M», letra ' + Math.min(...t2).toFixed(1) + ' pt');
+    await fr.evaluate(() => { S.f.pasos.pop(); S.f.pasos[2].pos = { x: 1340, y: 120 }; dibujar(); }); await T(300);
 
-    // 4 · Ctrl+P en el diagrama imprime el flujo (no la pantalla), ajustado a una hoja acostada; con algo elegido, igual entero.
-    await fr.evaluate(() => { window.__impresos = []; window.__imprimir = w => window.__impresos.push({ img: w.document.querySelector('img').naturalWidth, page: w.document.querySelector('style').textContent, tit: w.document.title }); });
-    await vacio(page, fr); await tecla(page, 'Control+p'); await T(800);
-    let imp = await fr.evaluate(() => window.__impresos);
+    // 4 · Ctrl+P imprime las mismas hojas (A3 acostada, texto de verdad encima del dibujo); con algo elegido, igual entero.
+    await fr.evaluate(() => { window.__impresos = []; window.__imprimir = w => { const d = w.document; window.__impresos.push({ img: d.querySelector('img').naturalWidth, page: d.querySelector('style').textContent, tit: d.title, textos: [...d.querySelectorAll('.d span')].map(x => x.textContent), html: d.documentElement.outerHTML }); }; });
+    await vacio(page, fr); await tecla(page, 'Control+p'); await T(1200);
+    let imp = await fr.evaluate(() => window.__impresos.map(x => ({ img: x.img, page: x.page.slice(0, 60), tit: x.tit, textos: x.textos })));
     assert.strictEqual(imp.length, 1, 'Ctrl+P no imprimió el flujo');
-    assert.ok(/size:A4 landscape/.test(imp[0].page) && imp[0].img > 0 && imp[0].tit === 'Prueba de exportar', JSON.stringify(imp[0]));
+    assert.ok(/size:A3 landscape/.test(imp[0].page) && imp[0].img > 0 && imp[0].tit === 'Prueba de exportar', JSON.stringify(imp[0]).slice(0, 300));
+    assert.ok(['Toma el pedido', 'Arma la bolsa', 'Manda el aviso'].every(x => imp[0].textos.some(t => t.includes(x))), 'la hoja impresa no lleva el texto: ' + imp[0].textos);
+    // cómo se ve la hoja: se abre el mismo HTML en una página aparte (con la foto como data:) y se saca una foto
+    const vista = await fr.evaluate(async () => { const H = await hojasDelFlujo(), r = new FileReader(); const du = await new Promise(ok => { r.onload = () => ok(r.result); r.readAsDataURL(H.blob); }); return window.__impresos[0].html.replace(/blob:[^"']+/g, du); });
+    const pv = await ctx.newPage(); await pv.setViewportSize({ width: 1600, height: 1140 }); await pv.setContent(vista); await T(500);
+    await pv.screenshot({ path: path.join(os.tmpdir(), 'exportar_hoja.png') }); await pv.close();
     const ancho1 = await fr.evaluate(() => S.ultimaImpresion.ancho);
     await fr.evaluate(() => seleccionar('c1')); await T(200);
-    await fr.evaluate(() => imprimirFlujo()); await T(500);
+    await fr.evaluate(() => imprimirFlujo()); await T(800);
     assert.strictEqual(await fr.evaluate(() => S.ultimaImpresion.ancho), ancho1, 'con una caja elegida imprimió solo esa');
     await T(800); assert.strictEqual(await fr.evaluate(() => document.querySelectorAll('iframe[title="Impresión del flujo"]').length), 0, 'quedó la hoja de impresión colgada');
-    pasa('Ctrl+P imprime el flujo entero en A4 acostada (también con algo elegido) y no deja nada colgado');
+    pasa('Ctrl+P imprime las mismas hojas (A3 acostada, con el texto como texto), también con algo elegido, y no deja nada colgado');
 
     // 5 · el menú del lienzo vacío también baja el PDF; «Descargar imagen» baja un PNG.
     await vacio(page, fr);

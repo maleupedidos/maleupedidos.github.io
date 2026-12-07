@@ -85,7 +85,7 @@ const pos = (fr, id) => fr.evaluate(i => { const o = S.f.pasos.find(p => p.id ==
   assert(t1p.x - t0.x >= 40 && c1.x - c0.x === t1p.x - t0.x, JSON.stringify([c0, c1, t0, t1p])); pasa('arrastrar la anotación del grupo mueve todo el grupo');
   // 6. Doble clic edita una sola
   await fr.locator('[data-caja="v3"]').dblclick(); await T(300);   // v1 quedó debajo de v2 con los arrastres
-  assert.equal(await fr.evaluate(() => [S.sel, S.multi.length, document.activeElement.id].join()), 'v3,0,e_titulo'); pasa('doble clic en una del grupo la edita sola');
+  assert.equal(await fr.evaluate(() => [S.sel, S.multi.length, (document.activeElement.classList.contains('c-edit') ? 'c-edit' : document.activeElement.id)].join()), 'v3,0,e_titulo'); pasa('doble clic en una del grupo la edita sola');
   await page.keyboard.press('Escape'); await T(200);
   // 7. Ctrl+D duplica el grupo entero, como un grupo nuevo
   await fr.locator('[data-caja="v3"]').click(); await T(300); await fr.evaluate(() => document.activeElement.blur());
@@ -138,10 +138,10 @@ const pos = (fr, id) => fr.evaluate(i => { const o = S.f.pasos.find(p => p.id ==
   assert(await cerrado(), 'agrupar abrió el panel');
   pasa('con el panel cerrado, elegir no lo abre y la barrita flotante agrupa');
   await fr.locator('[data-caja="p3"]').dblclick(); await T(400);
-  assert(!(await cerrado()), 'el doble clic no abrió el panel'); assert.equal(await fr.evaluate(() => document.activeElement.id), 'e_titulo');
+  assert(await cerrado(), 'el doble clic abrió el panel'); assert.equal(await fr.evaluate(() => (document.activeElement.classList.contains('c-edit') ? 'c-edit' : document.activeElement.id)), 'c-edit');   // (tanda C) se escribe en la caja, el panel no se abre
   assert.equal(await fr.locator('#selbar [data-agrupar], #selbar [data-desagrupar]').count(), 0, 'con una sola elegida la barrita ofrece agrupar');
-  pasa('el doble clic sí abre el panel, con el cursor en el nombre (la barrita queda la de una sola, como Miro: sin Agrupar)');
-  await page.keyboard.press('Escape'); await T(200);
+  pasa('el doble clic escribe en la caja sin abrir el panel (la barrita queda la de una sola, como Miro: sin Agrupar)');
+  await page.keyboard.press('Escape'); await T(200); await page.keyboard.press('Escape'); await T(200);   // Esc sale de escribir; otro Esc suelta
   assert.equal(await fr.locator('#selbar').count(), 0, 'la barrita quedó flotando sin nada elegido');
   // 11. Todo llega al guardado (el grupo incluido)
   await T(1500);

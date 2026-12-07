@@ -137,10 +137,10 @@ const paleta = async (fr, sel) => { await fr.locator('[data-paleta]').click(); a
   assert(/Proveedor C/.test(await fr.locator('.ed-cab b').textContent()), 'el encabezado no dice el nombre');
   pasa('17 mover una caja con otra elegida cambia el panel, y el encabezado dice el nombre');
 
-  // 9. Doble clic en una caja: el cursor en su nombre
+  // 9. Doble clic en una caja: se escribe ahí mismo, encima de la caja (tanda C, como Miro)
   await fr.evaluate(() => { document.activeElement.blur(); S.sel = null; renderEditor(); });
   await fr.locator('[data-caja="p3"]').dblclick(); await T(300);
-  assert.equal(await fr.evaluate(() => [S.sel, document.activeElement.id].join()), 'p3,e_titulo'); pasa('9 doble clic en una caja pone el cursor en su nombre');
+  assert.equal(await fr.evaluate(() => [S.sel, (document.activeElement.classList.contains('c-edit') ? 'c-edit' : document.activeElement.id)].join()), 'p3,c-edit'); pasa('9 doble clic en una caja pone el cursor en su nombre, ahí mismo');
   await page.keyboard.press('Escape'); await T(200);
 
   // 8. Zoom a mano, panel cerrado, clic en una caja del borde derecho: queda a la vista
