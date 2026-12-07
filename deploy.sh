@@ -27,7 +27,7 @@ fallar(){ echo "${RED}✖ $1${RST}" >&2; exit 1; }
 #  app.html NO se edita: se arma con _tools/build.js a partir de
 #  _src/panel.src.html + ruta.html + red.html + busqueda.html. Se regenera
 #  SIEMPRE, asi es imposible publicar un ERP viejo despues de tocar una sub-app.
-echo "→ [0/8] Armando app.html…"
+echo "$(date +%H:%M:%S) → [0/8] Armando app.html…"
 [ -d node_modules ] || { echo "    faltan dependencias, instalando…"; npm install --no-audit --no-fund >/dev/null; }
 node _tools/build.js | sed 's/^/    /' || fallar "El build no compilo — no se publica nada."
 # El motor de las jugadas (164): las reglas de Code.js, copiadas. Se regenera SIEMPRE, igual que
@@ -41,7 +41,7 @@ if [ -f ../flujos/public/index.html ] && ! node _tools/flujos_armar.js --chequea
 fi
 
 # ── 1. Rama y sincronia con origin ───────────────────────────────────────────
-echo "→ [1/8] Sincronia con origin…"
+echo "$(date +%H:%M:%S) → [1/8] Sincronia con origin…"
 BR="$(git rev-parse --abbrev-ref HEAD)"
 [ "$BR" = "main" ] || fallar "Estas en la rama '$BR', no en main."
 git fetch -q origin main
@@ -56,7 +56,7 @@ fi
 echo "  OK: al dia con origin/main."
 
 # ── 2. Que haya algo que publicar ────────────────────────────────────────────
-echo "→ [2/8] Cambios a publicar…"
+echo "$(date +%H:%M:%S) → [2/8] Cambios a publicar…"
 # (6/11/2026) Tambien lo commiteado y todavia no pusheado: un arreglo commiteado antes del deploy salia sin subir el
 # CACHE_NAME (y sin chequear su sintaxis), y los celulares no se enteraban de la version nueva. Paso con la v955.
 CAMBIOS="$( { git status --porcelain -- '*.html' '*.js' '*.json' '*.css' | awk '{print $NF}'; git diff --name-only origin/main..HEAD -- '*.html' '*.js' '*.json' '*.css'; } | sort -u)"
@@ -66,7 +66,7 @@ fi
 [ -n "$CAMBIOS" ] && echo "$CAMBIOS" | sed 's/^/    /' || echo "    (solo commits ya hechos, pendientes de push)"
 
 # ── 3. Sintaxis de los HTML tocados ──────────────────────────────────────────
-echo "→ [3/8] Sintaxis…"
+echo "$(date +%H:%M:%S) → [3/8] Sintaxis…"
 HTMLS="$(echo "${CAMBIOS:-}" | grep -E '\.html$' || true)"
 if [ -n "$HTMLS" ]; then
   while IFS= read -r f; do
@@ -85,7 +85,7 @@ fi
 #  la consola. Fueron 311 botones y me entere semanas despues. (25/08/2026)
 # (26/11/2026) Un logout de Supabase sin scope=local cierra la sesión en TODOS los aparatos del usuario (12/11: a Lou).
 node _tools/sin_logout_global.js >/dev/null || { node _tools/sin_logout_global.js; fallar "Hay un logout global de Supabase — no se publica."; }
-echo "→ [3b/8] Botones muertos…"
+echo "$(date +%H:%M:%S) → [3b/8] Botones muertos…"
 if [ -n "$HTMLS" ]; then
   node _tools/verificar.js | sed 's/^/    /' || fallar "Hay botones que no hacen nada — no se publica."
 else
@@ -114,7 +114,7 @@ node _tools/probar-representantes-operativo.js | sed 's/^/    /' || fallar "Fall
 #  Abastecimiento pasando el chequeo de sintaxis. (19/08/2026)
 #  Abre el ERP en un Chrome headless y prueba las tres sub-apps. Tarda ~1 min.
 #  Si alguna vez hay que saltarlo por una urgencia:  SIN_HUMO=1 ./deploy.sh "…"
-echo "→ [3c/8] Arranca en un navegador de verdad…"
+echo "$(date +%H:%M:%S) → [3c/8] Arranca en un navegador de verdad…"
 if [ -n "${SIN_HUMO:-}" ]; then
   echo "${YEL}    SALTEADO a mano (SIN_HUMO=1). Abri el ERP y miralo vos.${RST}"
 elif [ -n "$HTMLS" ]; then
@@ -129,7 +129,7 @@ fi
 #  Prueba el app.html local (ROBOT_LOCAL) contra el backend y la base de verdad.
 #  El resultado del deploy no se guarda (el aviso de las 8 es el de la noche).
 #  Urgencia: SIN_ROBOT=1 ./deploy.sh "…"
-echo "→ [3c2/8] El robot de pruebas…"
+echo "$(date +%H:%M:%S) → [3c2/8] El robot de pruebas…"
 if [ -n "${SIN_ROBOT:-}" ] || [ -n "${SIN_HUMO:-}" ]; then
   echo "${YEL}    SALTEADO a mano (SIN_ROBOT/SIN_HUMO). Corré: node _tools/robot/robot.js${RST}"
 elif [ -n "$HTMLS" ] || echo "${CAMBIOS:-}" | grep -qE '(^|/)[a-z]+_motor\.js$|^_src/motor_comun_shim\.js$|^lec_arma\.js$|^_tools/robot/'; then
@@ -163,7 +163,7 @@ fi
 #  la prueba del caso que cambiaste, la que viene en este mismo commit: todo `_tools/pruebas/*.js` modificado o
 #  nuevo que diga «DEPLOY: corre sola» en sus primeras líneas (sin token, sin base, sin servidor). Cada una con
 #  tope de 5 min. La batería entera es del robot nocturno. Urgencia: SIN_PANTALLAS=1 ./deploy.sh "…".
-echo "→ [3c2b/8] La prueba del caso que tocaste…"
+echo "$(date +%H:%M:%S) → [3c2b/8] La prueba del caso que tocaste…"
 PANT=""
 for f in $(echo "${CAMBIOS:-}" | grep -E '^_tools/pruebas/[^/]+\.js$'); do
   [ -f "$f" ] && head -5 "$f" | grep -q 'DEPLOY: corre sola' && PANT="$PANT $f"
@@ -192,7 +192,7 @@ fi
 #  commit (_tools/pisadas_tabs.js, por el diff), el detector abre cada tab, sus sub-tabs y sus detalles en WebKit a 390 px
 #  con una sesión temporal (toda escritura cortada) y frena si hay texto encimado o scroll de costado. Deja una captura
 #  por pantalla. Urgencia: SIN_PISADAS=1 ./deploy.sh "…"
-echo "→ [3c3/8] En el iPhone nada se pisa…"
+echo "$(date +%H:%M:%S) → [3c3/8] En el iPhone nada se pisa…"
 TABS_PIS=$(node _tools/pisadas_tabs.js 2>/dev/null || true)
 PW_DIR=$(node _tools/pw_buscar.js 2>/dev/null || true)
 if [ -n "${SIN_PISADAS:-}" ] || [ -n "${SIN_HUMO:-}" ]; then
@@ -229,7 +229,7 @@ fi
 #  celular se veia bien y en la computadora era ilegible (el label a 1189px de
 #  su numero, medido). Ninguna otra red lo agarra: parsea, arranca, no tira un
 #  error. Esto mide el hueco entre cada label y su valor a 1440, 1180 y 390px.
-echo "→ [3d/8] Se lee en la computadora…"
+echo "$(date +%H:%M:%S) → [3d/8] Se lee en la computadora…"
 if [ -n "${SIN_HUMO:-}" ]; then
   echo "${YEL}    SALTEADO a mano (SIN_HUMO=1). Abrilo en la compu y miralo vos.${RST}"
 elif [ -n "$HTMLS" ]; then
@@ -245,7 +245,7 @@ fi
 #  fallar; mientras tanto vale lo del archivo. El 3/9/2026 la Margarita decia
 #  $11.200 y la hoja $11.500: un mes desfasada, sin un solo error en consola.
 #  Si no hay internet, el chequeo se saltea solo — no frena un arreglo urgente.
-echo "→ [3e/8] Precios del AUTOPEDIDO…"
+echo "$(date +%H:%M:%S) → [3e/8] Precios del AUTOPEDIDO…"
 if echo "$HTMLS" | grep -q "ruta.html" || [ -n "${PRECIOS_SIEMPRE:-}" ]; then
   node _tools/precios.js | sed 's/^/    /' || fallar "Los precios del AUTOPEDIDO no coinciden con la hoja — corre: node _tools/precios.js --escribir"
 else
@@ -260,7 +260,7 @@ fi
 #  Si se despegan, una pantalla dice "sale del freezer" y la otra "hay que
 #  comprarlo" sobre el mismo producto, y con Origen: Deposito el backend
 #  descuenta stock que no existe sin dar ningun error.
-echo "→ [3f/8] Reparto entre depositos…"
+echo "$(date +%H:%M:%S) → [3f/8] Reparto entre depositos…"
 if echo "$HTMLS" | grep -qE "ruta.html|busqueda.html"; then
   node _tools/probar-depositos.js | sed 's/^/    /' || fallar "El AUTOPEDIDO y Abastecimiento reparten distinto entre depositos — corre: npm run depositos"
 else
@@ -272,7 +272,7 @@ fi
 #  sea lo que despues se le paga al proveedor. La pantalla muestra el producto
 #  SUMADO, pero atras pueden ser dos ordenes distintas (27 = 15 + 12): repartir
 #  mal no rompe nada visible, descuadra la deuda.
-echo "→ [3f2/8] El conteo del deposito y su reparto entre OC…"
+echo "$(date +%H:%M:%S) → [3f2/8] El conteo del deposito y su reparto entre OC…"
 if echo "$HTMLS" | grep -qE "ruta.html"; then
   node _tools/pruebas/probar_conteo_descarga.js | sed 's/^/    /' || fallar "El conteo del deposito reparte mal entre las OC — corre: node _tools/pruebas/probar_conteo_descarga.js"
   # El confirm dice cuanto suma de verdad (4/10/2026): con todo ya recibido
@@ -288,7 +288,7 @@ fi
 #  parada en blanco sin tirar nada —ya paso con los 14 ids repetidos— y ahi
 #  Tadeo llega al deposito y no tiene la lista.
 #  Levanta su propio Chrome y stubbea el backend: no toca produccion.
-echo "→ [3f3/8] La card «Descargar el auto» se dibuja…"
+echo "$(date +%H:%M:%S) → [3f3/8] La card «Descargar el auto» se dibuja…"
 if echo "$HTMLS" | grep -qE "ruta.html"; then
   if curl -s -o /dev/null --max-time 2 http://localhost:8080/app.html; then
     node _tools/pruebas/ver_descarga_auto.js | sed 's/^/    /' || fallar "La card de la descarga no se dibuja — corre: node _tools/pruebas/ver_descarga_auto.js"
@@ -304,7 +304,7 @@ fi
 #  afirmaba "el pedido ya tendria que estar hecho" mirando SOLO el dia de la
 #  semana, con la ultima compra cargada de hace 16 dias. Corre la funcion real
 #  con el reloj congelado, asi el resultado no depende del dia del deploy.
-echo "→ [3g/8] Bloque de carne de Inicio…"
+echo "$(date +%H:%M:%S) → [3g/8] Bloque de carne de Inicio…"
 if echo "$HTMLS" | grep -qE "panel.src.html|app.html"; then
   node _tools/probar-carne-repo.js | sed 's/^/    /' || fallar "El bloque de carne no dice la verdad sobre la reposicion — corre: npm run carne"
 else
@@ -317,7 +317,7 @@ fi
 #  de solo lectura que consulta Claude las tiene COPIADAS en el Code.js del backend
 #  (_mlReglasPanel_). Si se cambia una aca y no alla, Claude y el panel darian
 #  numeros distintos sin ningun error. Contrato de Datos de Maleu v0.2 (15/9/2026).
-echo "→ [3h/8] Reglas del resultado copiadas en Maleu - Lectura…"
+echo "$(date +%H:%M:%S) → [3h/8] Reglas del resultado copiadas en Maleu - Lectura…"
 LECTURA_REGLAS="../estancias/_tools/probar_lectura_reglas.js"
 if echo "$HTMLS" | grep -qE "panel.src.html|app.html"; then
   if [ -f "$LECTURA_REGLAS" ]; then
@@ -332,7 +332,7 @@ fi
 # ── 4. Service worker al dia ─────────────────────────────────────────────────
 #  Si cambio el HTML de una PWA, su CACHE_NAME tiene que cambiar tambien, o el
 #  celular que ya tiene ese nombre cacheado no invalida nada.
-echo "→ [4/8] Service workers…"
+echo "$(date +%H:%M:%S) → [4/8] Service workers…"
 # Ruta, Mi Portal y Abastecimiento ya no son PWAs aparte: se compilan adentro
 # de panel.html. Entonces tocar CUALQUIERA de las cuatro fuentes obliga a subir
 # el CACHE_NAME de sw-panel.js — es el unico service worker que queda vivo.
@@ -364,7 +364,7 @@ fi
 #  y la noche dio 3 MAL que no eran del ERP. Espera hasta 50 min; si sigue
 #  corriendo, NO publica. Urgencia de verdad: SIN_ESPERA_ROBOT=1 ./deploy.sh "…"
 #  (y entonces el MAL de esa noche hay que leerlo sabiendo que se publicó encima).
-echo "→ [4b/8] ¿Hay un robot corriendo en GitHub?"
+echo "$(date +%H:%M:%S) → [4b/8] ¿Hay un robot corriendo en GitHub?"
 if [ -n "${SIN_ESPERA_ROBOT:-}" ]; then
   echo "${YEL}    SALTEADO a mano (SIN_ESPERA_ROBOT=1): si hay un robot corriendo, esta publicación le puede dar MAL falsos.${RST}"
 elif command -v gh >/dev/null 2>&1; then
@@ -382,7 +382,7 @@ else
 fi
 
 # ── 5. Commit + push ─────────────────────────────────────────────────────────
-echo "→ [5/8] Publicando…"
+echo "$(date +%H:%M:%S) → [5/8] Publicando…"
 git add -A
 git diff --cached --quiet || git -c commit.gpgsign=false commit -q -m "$MSG
 

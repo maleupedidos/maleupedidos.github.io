@@ -90,18 +90,21 @@ const verMas = (fr, id, cual) => fr.evaluate(([i, c]) => { document.querySelecto
   const c1 = await caja(fr, 'c1');
   await clicEn(page, fr, c1.x + 60, c1.y + 20); await tecla(page, 'Escape');
 
-  // 1. Pasar el mouse por el «+» de abajo de c2 propone la flecha a c3; el clic la crea (no una caja nueva).
+  // 1. (7/12/2026, tanda E, N4-P1-1 — cambió la regla) El «+» de abajo de c2 crea SIEMPRE una caja nueva: no propone
+  //    la flecha a la caja suelta de abajo ni la engancha. Conectar es arrastrar el «+» (caso 2). Antes (#109-#111) el clic
+  //    conectaba con c3, y Tadeo terminaba con flechas que no quería. Se deshace para que el resto siga igual.
   await clicEn(page, fr, 280, 340);
   let b = await enIframe(fr, '#plano [data-caja-hija="c2"]');
   await page.mouse.move(b.x, b.y); await T(300);
-  const prop = await fr.evaluate(() => ({ destino: !!document.querySelector('#plano [data-caja="c3"].destino'), linea: !!document.querySelector('#plano .fl-previa') }));
-  assert(prop.destino && prop.linea, 'el «+» no propone la flecha a la caja de abajo: ' + JSON.stringify(prop));
-  await sacarFoto(page, 'flujos_miro3_propuesta.png');
+  const prop = await fr.evaluate(() => ({ destino: !!document.querySelector('#plano [data-caja="c3"].destino') }));
+  assert(!prop.destino, 'el «+» de abajo todavía propone engancharse con la caja de abajo: ' + JSON.stringify(prop));
   let n0 = await cuenta(fr);
   await page.mouse.click(b.x, b.y); await T(500);
-  let c2 = await paso_(fr, 'c2'), n1 = await cuenta(fr), fl = await fr.evaluate(() => S.flSel);
-  assert(c2.siguientes.some(s => s.a === 'c3') && n1.c === n0.c && fl === 'c2:0', 'el clic no conectó con c3: ' + JSON.stringify({ sig: c2.siguientes, n0, n1, fl }));
-  pasa('el «+» de abajo propone la flecha a la caja suelta de abajo y el clic la conecta (#109 #110 #111)');
+  await tecla(page, 'Escape');
+  let c2 = await paso_(fr, 'c2'), n1 = await cuenta(fr);
+  assert(!c2.siguientes.some(s => s.a === 'c3') && n1.c === n0.c + 1, 'el clic no creó una caja nueva: ' + JSON.stringify({ sig: c2.siguientes, n0, n1 }));
+  await fr.evaluate(() => { deshacer(); soltarTodo(); }); await T(400);
+  pasa('el «+» de abajo crea una caja nueva aunque haya una suelta debajo (no la engancha)');
 
   // 2. Arrastrar el «+» del costado de c1 hasta c3 los conecta.
   await tecla(page, 'Escape'); await fr.evaluate(() => { S.zoomAuto = false; S.zoom = .6; aplicarZoom(); }); await T(200);

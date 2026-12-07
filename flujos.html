@@ -388,7 +388,7 @@ body.lienzo-angosto .flota-izq .leyenda{flex-wrap:nowrap}
 .plano{position:absolute;left:0;top:0;transform-origin:0 0}
 .flechas{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
 .caja{position:absolute;width:220px;display:flex;flex-direction:column;justify-content:center;padding:10px 12px;border-radius:10px;border:1.5px solid var(--bs);background:#fff;color:var(--b);text-align:center;font-size:13.5px;line-height:1.3;box-shadow:var(--sh);cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;transition:box-shadow .12s}
-.caja .cn{font-weight:700}
+.caja .cn{font-weight:700;margin-right:3px}   /* (7/12, tanda E) sin «· »: partido en dos renglones, el título arrancaba con un punto */
 .caja small{display:block;font-size:11.5px;opacity:.75;margin-top:3px}
 .caja.rojo{background:var(--rb);border-color:var(--r);border-width:2px;color:#7b1d14}
 .caja.amarillo{background:var(--wb);border-color:var(--wl);border-width:2px;color:#5c4300}
@@ -763,6 +763,10 @@ const ICO_CAJA = {
    seguidas: «si sí → 2, si no → 3»). Lo suelto, por dónde está (de arriba abajo, de izquierda a derecha). Los números,
    la lista de Pasos, el panel y la presentación usan este orden; antes era el de creación. */
 let _ordenMemo = null;
+// (7/12, tanda E) Las salidas de una decisión, el «Sí» antes que el «No» (para numerar y para la tarjeta), sin importar
+// en qué orden se crearon. Las demás quedan como están.
+const SINO = { 'sí': 0, 'si': 0, 'no': 1 };
+function salidasSiNo(p) { const ss = (p && p.siguientes) || []; return formaDe(p) !== 'decision' ? ss : ss.map((x, i) => [x, i]).sort((a, b) => ((SINO[String(a[0].si || '').toLowerCase()] ?? 2) - (SINO[String(b[0].si || '').toLowerCase()] ?? 2)) || a[1] - b[1]).map(z => z[0]); }
 function ordenLectura(f) {
   f = f || S.f; if (!f) return [];
   const ps = f.pasos || [];
@@ -771,9 +775,12 @@ function ordenLectura(f) {
   const byId = new Map(ps.map(p => [p.id, p])), entra = new Set();
   ps.forEach(p => (p.siguientes || []).forEach(x => entra.add(x.a)));
   const P = p => p.pos || { x: 0, y: 0 }, porLugar = (a, b) => (P(a).y - P(b).y) || (P(a).x - P(b).x);
-  const raices = ps.filter(p => !entra.has(p.id)).sort((a, b) => ((formaDe(b) === 'inicio') - (formaDe(a) === 'inicio')) || (((b.siguientes || []).length > 0) - ((a.siguientes || []).length > 0)) || porLugar(a, b));
+  // (7/12, tanda E, N4-P2-2) Las puertas de entrada (Persona e Inicio sin nada que entre) van primero, en el orden en que
+  // están dibujadas (de arriba a abajo): son por donde empieza el flujo. Antes una Persona sin flecha quedaba al final.
+  const entrada = p => formaDe(p) === 'inicio' || formaDe(p) === 'persona';
+  const raices = ps.filter(p => !entra.has(p.id)).sort((a, b) => (entrada(b) - entrada(a)) || (entrada(a) ? porLugar(a, b) : 0) || (((b.siguientes || []).length > 0) - ((a.siguientes || []).length > 0)) || porLugar(a, b));
   const visto = new Set(), out = [];
-  const recorrer = r => { if (visto.has(r.id)) return; const q = [r]; visto.add(r.id); while (q.length) { const p = q.shift(); out.push(p); (p.siguientes || []).map(x => byId.get(x.a)).filter(x => x && !visto.has(x.id)).forEach(x => { visto.add(x.id); q.push(x); }); } };
+  const recorrer = r => { if (visto.has(r.id)) return; const q = [r]; visto.add(r.id); while (q.length) { const p = q.shift(); out.push(p); salidasSiNo(p).map(x => byId.get(x.a)).filter(x => x && !visto.has(x.id)).forEach(x => { visto.add(x.id); q.push(x); }); } };
   raices.forEach(recorrer);
   ps.slice().sort(porLugar).forEach(recorrer);   // un ciclo sin entrada
   _ordenMemo = { f, firma, out };
@@ -1410,7 +1417,7 @@ function cajaHTML(p, num) {
   const sel = S.sel === p.id || enMulti('c:' + p.id) ? ' sel' : '';
   if (k === 'paso') // el paso se dibuja igual que antes del 2/12
     return '<div class="caja ' + (esMapa() ? 'ok' : ESTADOS[p.estado] ? p.estado : 'amarillo') + sel + lugar +
-      (esMapa() ? '<span class="cn">' + tituloCaja(p) + '</span>' : '<span class="cn">' + num + '</span> · ' + tituloCaja(p)) + (p.quien ? '<small>' + esc(p.quien) + '</small>' : '') + cajaAtajos(p) + comentBadge(p) + '</div>';
+      (esMapa() ? '<span class="cn">' + tituloCaja(p) + '</span>' : '<span class="cn">' + num + '</span> ' + tituloCaja(p)) + (p.quien ? '<small>' + esc(p.quien) + '</small>' : '') + cajaAtajos(p) + comentBadge(p) + '</div>';
   return '<div class="caja f-' + k + sel + lugar + (SVG_FORMA[k] || '') + '<div class="dentro">' +
     (k === 'nota' ? '<span class="tn">Nota</span>' : '') + (ICO_CAJA[k] || '') +
     '<span class="cn">' + tituloCaja(p) + '</span>' +
@@ -2089,7 +2096,9 @@ function unidadesAlinear() {
     unidad.forEach(x => {
       const q = objDe(x), el = $(x[0] === 'c' ? '#plano [data-caja="' + x.slice(2) + '"]' : '#plano div[data-anot="' + x.slice(2) + '"]');
       const w = el ? el.offsetWidth : (q.w || anchoCaja(q)), h = el ? el.offsetHeight : (q.h || 80);
-      const c = { x: q.pos.x, y: q.pos.y, r: q.pos.x + w, b: q.pos.y + h };
+      // (7/12, tanda E, N4-P2-1) Girada (la llave acostada): el marco que se VE, el rectángulo girado alrededor de su centro.
+      const A = (q.ang || 0) * Math.PI / 180, cs = Math.abs(Math.cos(A)), sn = Math.abs(Math.sin(A)), vw = w * cs + h * sn, vh = w * sn + h * cs;
+      const cx = q.pos.x + w / 2, cy = q.pos.y + h / 2, c = { x: cx - vw / 2, y: cy - vh / 2, r: cx + vw / 2, b: cy + vh / 2 };
       b = b ? { x: Math.min(b.x, c.x), y: Math.min(b.y, c.y), r: Math.max(b.r, c.r), b: Math.max(b.b, c.b) } : c;
     });
     if (b) us.push({ ks: unidad, x: b.x, y: b.y, w: b.r - b.x, h: b.b - b.y });
@@ -2799,7 +2808,7 @@ $('#cuerpo').addEventListener('click',e=>{
   masPend = setTimeout(() => {
     borrarPrevia();
     if(par)agregarPar(par.dataset.cajaPar);
-    else{const o=S.f.pasos.find(p=>p.id===hija.dataset.cajaHija),cand=cajaCercanaAbajo(o);if(cand)conectarPasos(o,cand);else agregarHija(hija.dataset.cajaHija);}
+    else{const o=S.f.pasos.find(p=>p.id===hija.dataset.cajaHija);if(masAbajoEnMedio(o))agregarPaso(o.id,false);else agregarHija(hija.dataset.cajaHija);}
   }, 260);
 },true);
 document.addEventListener('dblclick', e => {
@@ -2876,6 +2885,12 @@ function agregarCaja(k) {
     if (sel) pos = { x: sel.pos.x + anchoCaja(sel) + 40, y: sel.pos.y };
     else { const c = $('#plano') ? vistaCentro() : { x: 0, y: 0 }; pos = { x: c.x - CAJA_W / 2, y: c.y - 40 }; }
     p.pos = lugarLibre(pos);
+    // (7/12, tanda E) Una Persona o un Inicio es una puerta de entrada: no nace adentro del bloque de carriles (le
+    // tomaría el carril). Va arriba del bloque, a la misma altura de pantalla en x.
+    if (k === 'persona' || k === 'inicio') {
+      const b = anots().find(a => a.carriles && a.carriles.length && a.pos && p.pos.x + CAJA_W > a.pos.x && p.pos.x < a.pos.x + (a.w || 0) && p.pos.y + 80 > a.pos.y && p.pos.y < a.pos.y + (a.h || 0));
+      if (b) p.pos = lugarLibre({ x: p.pos.x, y: b.pos.y - 140 });
+    }
   }
   if (k === 'inicio') f.pasos.unshift(p);
   else if (sel) f.pasos.splice(f.pasos.indexOf(sel) + 1, 0, p);
@@ -3824,13 +3839,11 @@ function posPar(o) {
 }
 const posHija = o => lugarLibre({ x: o.pos.x + o.siguientes.length * (CAJA_W + 40), y: debajo(o) });
 // La caja suelta más cercana debajo (que todavía no recibe una flecha de esta): el «+» de abajo propone conectarla.
-function cajaCercanaAbajo(o) {
-  if (!o || !o.pos) return null;
-  const r = cajaPlano(o), ya = new Set(o.siguientes.map(s => s.a));
-  return S.f.pasos.filter(q => q.id !== o.id && q.pos && !ya.has(q.id)).map(q => ({ q, r: cajaPlano(q) }))
-    .filter(({ r: r2 }) => r2.y >= r.y + r.h + 10 && r2.y - (r.y + r.h) <= 300 && r2.x + r2.w / 2 >= r.x - 20 && r2.x + r2.w / 2 <= r.x + r.w + 20)
-    .sort((a, b) => a.r.y - b.r.y)[0]?.q || null;
-}
+/* (7/12, tanda E, N4-P1-1 y N4-P2-3) «+ abajo» SIEMPRE crea una caja nueva, como en Miro: conectar con una que ya existe
+   es arrastrar el «+» hasta ella. Antes conectaba con cualquier caja hasta 300 px abajo (aunque fuera de otro carril) y lo
+   que se escribía iba a la flecha. Si la caja ya tiene salida (y no es una decisión, que abre rama Sí/No), el paso se mete
+   en el medio: A → nueva → B. */
+function masAbajoEnMedio(o) { return !!(o && o.pos && formaDe(o) !== 'decision' && (o.siguientes || []).length); }
 function cajaBajo(cx, cy, fuera) {
   for (const el of document.elementsFromPoint(cx, cy)) {
     const c = el.closest && el.closest('#plano [data-caja]');
@@ -3866,8 +3879,7 @@ function mostrarPropuesta(b) {
   const o = S.f && S.f.pasos.find(p => p.id === (b.dataset.cajaPar || b.dataset.cajaHija)); if (!o || !o.pos) return;
   const r = cajaPlano(o);
   if (b.dataset.cajaHija) {
-    const cand = cajaCercanaAbajo(o);
-    if (cand) { const r2 = cajaPlano(cand), el = $('#plano [data-caja="' + cand.id + '"]'); if (el) el.classList.add('destino'); return lineaPrevia({ x: r.x + r.w / 2, y: r.y + r.h }, { x: r2.x + r2.w / 2, y: r2.y }); }
+    if (masAbajoEnMedio(o)) { const p = { x: o.pos.x, y: o.pos.y + 140 }; fantasma(p, CAJA_W, Math.max(60, Math.min(r.h, 120))); return lineaPrevia({ x: r.x + r.w / 2, y: r.y + r.h }, { x: p.x + CAJA_W / 2, y: p.y }); }
     const p = posHija(o); fantasma(p, CAJA_W, Math.max(60, Math.min(r.h, 120))); lineaPrevia({ x: r.x + r.w / 2, y: r.y + r.h }, { x: p.x + CAJA_W / 2, y: p.y });
   } else { const p = posPar(o); fantasma(p, CAJA_W, Math.max(60, Math.min(r.h, 120))); }
 }
@@ -5434,6 +5446,9 @@ async function pdfDeLienzo(cv) {
 const PDF_MIN = .64;   // puntos por píxel: la letra de las cajas (13,5 px) queda en 8,6 pt ≈ 3 mm
 const PDF_MAX = 1.15, PDF_M = 24, PDF_CAB = 44;
 const HOJAS_PT = { A4: [595.28, 841.89], A3: [841.89, 1190.55] };
+// (7/12, tanda E) Con varias hojas, cada una repite PDF_PISA px del borde de la anterior (como un póster por partes): una
+// caja de hasta ese alto/ancho sale ENTERA en alguna hoja. Antes el corte caía donde caía y partía cajas («· C»).
+const PDF_PISA = 180;
 // Los textos del dibujo, renglón por renglón, en coordenadas del plano. Marca de dónde salieron para sacarlos de la foto.
 function textosDelPlano() {
   const pl = $('#plano'); if (!pl) return { items: [], marcados: [] };
@@ -5463,7 +5478,8 @@ function planHojas(w, h) {
   const ops = [];
   Object.keys(HOJAS_PT).forEach(nom => [true, false].forEach(ac => { const [a, b] = HOJAS_PT[nom], PW = ac ? b : a, PH = ac ? a : b, aw = PW - 2 * PDF_M, ah = PH - 2 * PDF_M - PDF_CAB; ops.push({ nom, ac, PW, PH, aw, ah, s: Math.min(aw / w, ah / h) }); }));
   for (const nom of ['A4', 'A3']) { const o = ops.filter(x => x.nom === nom).sort((p, q) => q.s - p.s)[0]; if (o.s >= PDF_MIN) return Object.assign({}, o, { s: Math.min(o.s, PDF_MAX), cols: 1, filas: 1 }); }
-  return ops.filter(x => x.nom === 'A3').map(o => { const cols = Math.ceil(w * PDF_MIN / o.aw), filas = Math.ceil(h * PDF_MIN / o.ah); return Object.assign({}, o, { cols, filas, s: Math.min(o.aw * cols / w, o.ah * filas / h) }); })
+  const V = PDF_PISA, cuantas = (t, a) => Math.max(1, Math.ceil(PDF_MIN * (t - V) / (a - PDF_MIN * V)));
+  return ops.filter(x => x.nom === 'A3').map(o => { const cols = cuantas(w, o.aw), filas = cuantas(h, o.ah); return Object.assign({}, o, { cols, filas, s: Math.min(o.aw * cols / (w + (cols - 1) * V), o.ah * filas / (h + (filas - 1) * V)) }); })
     .sort((p, q) => (p.cols * p.filas - q.cols * q.filas) || (q.s - p.s))[0];
 }
 // Todo lo que hace falta para las hojas: la foto sin texto, los textos y el plan.
@@ -5479,7 +5495,7 @@ async function hojasDelFlujo() {
   const sub = 'Maleu · Flujos · ' + (ESTADOS_FLUJO[S.f.estado] || 'Borrador') + (S.f.tema ? ' · ' + S.f.tema : '') + ' · ' + dd(hoy.getDate()) + '/' + dd(hoy.getMonth() + 1) + '/' + hoy.getFullYear() + ' ' + dd(hoy.getHours()) + ':' + dd(hoy.getMinutes());
   const ley = esMapa() ? [] : Object.keys(ESTADOS).map(k => ({ t: ESTADOS[k].t, c: (MM_COL[k] || MM_COL.sinerp) }));
   const hojas = []; for (let j = 0; j < plan.filas; j++) for (let i = 0; i < plan.cols; i++) hojas.push({ i, j });
-  const tw = plan.aw / plan.s, th = plan.ah / plan.s;
+  const tw = plan.aw / plan.s - (plan.cols > 1 ? PDF_PISA : 0), th = plan.ah / plan.s - (plan.filas > 1 ? PDF_PISA : 0);   // el paso de una hoja a la otra
   // una sola hoja: el dibujo centrado de costado y arriba
   const cx = plan.cols === 1 ? (plan.aw - info.w * plan.s) / 2 : 0;
   return { blob: b, w: info.w, h: info.h, plan, items, hojas, tw, th, cx, titulo: S.f.titulo || 'Flujo', sub, ley };
@@ -5503,12 +5519,12 @@ async function pdfDeHojas(H) {
   const { plan } = H, f = v => (+v).toFixed(2), te = new TextEncoder(), partes = [], offs = []; let n = 0;
   const add = d => { const u = typeof d === 'string' ? te.encode(d) : d; partes.push(u); n += u.length; };
   const obj = (i, t) => { offs[i] = n; add(i + ' 0 obj\n' + t + '\nendobj\n'); };
-  const N = H.hojas.length, primera = 6, ids = H.hojas.map((_, k) => primera + 2 * k);
+  const N = H.hojas.length, primera = 6, ids = H.hojas.map((_, k) => primera + 2 * k), TU = primera + 2 * N;
   add('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n');
   obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
   obj(2, '<< /Type /Pages /Kids [' + ids.map(i => i + ' 0 R').join(' ') + '] /Count ' + N + ' >>');
-  obj(3, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
-  obj(4, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+  obj(3, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /ToUnicode ' + TU + ' 0 R >>');
+  obj(4, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding /ToUnicode ' + TU + ' 0 R >>');
   offs[5] = n; add('5 0 obj\n<< /Type /XObject /Subtype /Image /Width ' + iw + ' /Height ' + ih + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + jpg.length + ' >>\nstream\n'); add(jpg); add('\nendstream\nendobj\n');
   const rgb = c => c.map(v => f(v / 255)).join(' ');
   const texto = (t, x, y, tam, neg, col, ancho) => {
@@ -5537,10 +5553,24 @@ async function pdfDeHojas(H) {
     obj(ids[k], '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + f(PW) + ' ' + f(PH) + '] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject << /Im0 5 0 R >> >> /Contents ' + (ids[k] + 1) + ' 0 R >>');
     offs[ids[k] + 1] = n; add((ids[k] + 1) + ' 0 obj\n<< /Length ' + cs.length + ' >>\nstream\n'); add(cs); add('\nendstream\nendobj\n');
   });
-  const tot = primera + 2 * N, xref = n;
+  // (7/12, tanda E) /ToUnicode: sin él, al copiar o buscar, las tildes salían «�» en varios visores.
+  { const cm = toUnicodeCMap(); offs[TU] = n; add(TU + ' 0 obj\n<< /Length ' + te.encode(cm).length + ' >>\nstream\n' + cm + '\nendstream\nendobj\n'); }
+  const tot = TU + 1, xref = n;
   let x = 'xref\n0 ' + tot + '\n0000000000 65535 f \n'; for (let i = 1; i < tot; i++) x += String(offs[i]).padStart(10, '0') + ' 00000 n \n';
   add(x + 'trailer\n<< /Size ' + tot + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n');
   return new Blob(partes, { type: 'application/pdf' });
+}
+// El mapa byte WinAnsi → Unicode (el inverso de WIN_ANSI, más Latin-1 tal cual).
+function toUnicodeCMap() {
+  const inv = {}; Object.keys(WIN_ANSI).forEach(u => { inv[WIN_ANSI[u]] = +u; });
+  const h = (v, n) => v.toString(16).toUpperCase().padStart(n, '0'), filas = [];
+  for (let b = 0x80; b <= 0xFF; b++) { const u = b < 0xA0 ? inv[b] : b; if (u) filas.push('<' + h(b, 2) + '> <' + h(u, 4) + '>'); }
+  const tandas = []; for (let i = 0; i < filas.length; i += 100) tandas.push(filas.slice(i, i + 100));
+  return ['/CIDInit /ProcSet findresource begin', '12 dict begin', 'begincmap',
+    '/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def', '/CMapName /Maleu-WinAnsi-UCS def', '/CMapType 2 def',
+    '1 begincodespacerange', '<00> <FF>', 'endcodespacerange', '1 beginbfrange', '<20> <7E> <0020>', 'endbfrange']
+    .concat(...tandas.map(t => [t.length + ' beginbfchar'].concat(t, ['endbfchar'])))
+    .concat(['endcmap', 'CMapName currentdict /CMap defineresource pop', 'end', 'end']).join('\n');
 }
 function hexRect(c, x, y, l) { const h = v => { const m = String(v).match(/^#?([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i); return m ? [1, 2, 3].map(i => (parseInt(m[i], 16) / 255).toFixed(3)).join(' ') : '0.9 0.9 0.9'; };
   return h(c[0]) + ' rg ' + h(c[1]) + ' RG 0.8 w ' + x.toFixed(2) + ' ' + y.toFixed(2) + ' ' + l + ' ' + l + ' re B\n'; }
@@ -5589,11 +5619,20 @@ async function imprimirFlujo() {
   try { ifr.contentWindow.focus(); (window.__imprimir || (w => w.print()))(ifr.contentWindow); } finally { setTimeout(() => { ifr.remove(); URL.revokeObjectURL(u); }, 1000); }
   return true;
 }
+// (7/12, tanda E) Lo que de verdad baja: «una hoja A4», «una hoja A3» o «4 hojas A3» (el mismo plan que arma el PDF).
+function hojasQueBajan() {
+  try {
+    const ks = S.f.pasos.filter(p => p.pos).map(p => 'c:' + p.id).concat(anots().filter(a => a.pos).map(a => 'a:' + a.id)), r = ks.length && rectDeClaves(ks);
+    if (!r) return 'PDF';
+    const pl = planHojas(r.w + 80, r.h + 80), n = pl.cols * pl.filas;
+    return (n === 1 ? 'una hoja ' : n + ' hojas ') + pl.nom;
+  } catch (e) { return 'A4 o A3'; }
+}
 function menuExportar(btn) {
   let m = $('#expMenu'); if (m) { m.remove(); return; }
   m = Object.assign(document.createElement('div'), { id: 'expMenu', className: 'zmenu' }); m.setAttribute('role', 'menu');
   const it = (v, t, sub) => '<button type="button" role="menuitem" data-exp="' + v + '"><span>' + t + '</span>' + (sub ? '<small>' + sub + '</small>' : '') + '</button>';
-  m.innerHTML = '<div class="zt">El flujo entero</div>' + it('pdf', 'Descargar PDF', 'una hoja A4') + it('imprimir', 'Imprimir…', 'Ctrl+P') + '<hr>' + it('png', 'Descargar imagen', 'PNG') + it('copiar', 'Copiar como imagen', 'Alt+Shift+C');
+  m.innerHTML = '<div class="zt">El flujo entero</div>' + it('pdf', 'Descargar PDF', hojasQueBajan()) + it('imprimir', 'Imprimir…', 'Ctrl+P') + '<hr>' + it('png', 'Descargar imagen', 'PNG') + it('copiar', 'Copiar como imagen', 'Alt+Shift+C');
   document.body.appendChild(m);
   const r = btn.getBoundingClientRect();
   m.style.top = (r.bottom + 6) + 'px'; m.style.right = Math.max(8, innerWidth - r.right) + 'px';
@@ -5796,7 +5835,7 @@ function pintarPresentacion(p) {
     : campo('Aclaración', p.texto);
   const abiertos = (p.comentarios || []).filter(h => !h.ok);
   // las salidas: en una decisión es lo que más hay que explicar («si sí → 2, si no → 3»)
-  const sal = (p.siguientes || []).map(x => { const q = S.f.pasos.find(z => z.id === x.a); if (!q) return ''; const nom = (nums[q.id] ? nums[q.id] + ' · ' : '') + (q.titulo || nombreForma(formaDe(q)));
+  const sal = salidasSiNo(p).map(x => { const q = S.f.pasos.find(z => z.id === x.a); if (!q) return ''; const nom = (nums[q.id] ? nums[q.id] + ' · ' : '') + (q.titulo || nombreForma(formaDe(q)));
     return '<li>' + (x.si ? 'Si <b class="pres-si">' + esc(x.si) + '</b> → ' : '→ ') + esc(nom) + '</li>'; }).filter(Boolean);
   const salidas = sal.length && (formaDe(p) === 'decision' || sal.length > 1) ? '<ul class="pres-sal">' + sal.join('') + '</ul>' : '';
   const quien = ((carrilDe(p) || {}).t || '') || p.quien || '';
