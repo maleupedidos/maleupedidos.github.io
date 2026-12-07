@@ -558,6 +558,11 @@ textarea.campo{resize:vertical;min-height:84px;line-height:1.45;overflow:hidden}
 .anot{position:absolute;user-select:none;-webkit-user-select:none;cursor:move;box-sizing:border-box}
 .a-caja{border:1.5px solid;border-radius:14px}
 .a-carriles{border-radius:6px}
+/* (7/12, tanda C) Como un frame de Miro: el interior de los carriles es lienzo. Arrastrar adentro hace la banda de
+   selección, un clic suelta lo elegido y el doble clic escribe un texto; los carriles se agarran por los nombres. */
+#plano .a-carriles{pointer-events:none}
+#plano .a-carriles .a-carril-nom,#plano .a-carriles .a-carril-div,#plano .a-carriles>.c-tir{pointer-events:auto}
+#plano .a-carriles .a-carril-nom{cursor:grab}
 .a-carril{position:absolute;left:0;right:0;border-top:1.5px solid rgba(92,58,42,.28)}
 .a-carril:first-child{border-top:0}
 .a-carril-nom{position:absolute;left:0;top:0;bottom:0;width:42px;border-right:1.5px solid rgba(92,58,42,.28);background:rgba(255,255,255,.5);display:flex;align-items:center;justify-content:center;cursor:text}
@@ -1204,9 +1209,57 @@ function anclarAnotaciones(f) {
   const anclar = (obj, pt) => { const p = cerca(pt); if (p) out.push({ obj, p, dx: obj.x - p.pos.x, dy: obj.y - p.pos.y }); };
   (f.anotaciones || []).forEach(a => {
     if (a.tipo === 'flecha') ['de', 'a'].forEach(k => { const e = a[k]; if (e && e.id == null && e.x != null) anclar(e, e); });
-    else if (a.pos) anclar(a.pos, { x: a.pos.x + (a.w || 0) / 2, y: a.pos.y + (a.h || a.largo || 0) / 2 });
+    else if (a.pos && !(a.tipo === 'caja' && a.carriles && a.carriles.length)) anclar(a.pos, { x: a.pos.x + (a.w || 0) / 2, y: a.pos.y + (a.h || a.largo || 0) / 2 });
   });
   return out;
+}
+/* (7/12, tanda C) «Acomodar» con carriles: cada caja se queda en SU carril (el responsable no cambia por acomodar).
+   Los carriles no se mueven; adentro, las cajas van de izquierda a derecha en el orden del proceso (las columnas de
+   Mermaid en horizontal) y centradas en el alto de su carril. Lo que estaba afuera se acomoda como siempre y, si cae
+   encima de los carriles, baja hasta abajo de ellos. */
+function carrilesAntesDeAcomodar(f) {
+  return (f.anotaciones || []).filter(a => a.tipo === 'caja' && a.carriles && a.carriles.length && a.pos).map(a => {
+    const hs = altosCarriles(a), carril = {};
+    f.pasos.filter(p => p.pos).forEach(p => {
+      const q = cajaPlano(p), cx = q.x + q.w / 2, cy = q.y + q.h / 2;
+      if (cx <= a.pos.x || cx >= a.pos.x + a.w || cy <= a.pos.y || cy >= a.pos.y + a.h) return;
+      let y = a.pos.y; for (let i = 0; i < hs.length; i++) { if (cy < y + hs[i] || i === hs.length - 1) { carril[p.id] = i; break; } y += hs[i]; }
+    });
+    return { a, pos: { x: a.pos.x, y: a.pos.y }, w: a.w, h: a.h, carril };
+  }).filter(x => Object.keys(x.carril).length);
+}
+function acomodarEnCarriles(f, pools, posLR) {
+  const dentro = new Set();
+  pools.forEach(P => {
+    const a = P.a; a.pos = { x: P.pos.x, y: P.pos.y }; a.w = P.w; a.h = P.h;
+    const ids = Object.keys(P.carril), ps = ids.map(id => f.pasos.find(p => p.id === id)).filter(Boolean);
+    ps.forEach(p => dentro.add(p.id));
+    // las columnas: el x de Mermaid en horizontal, juntando los que caen casi en el mismo lugar
+    const xs = [...new Set(ps.map(p => (posLR[p.id] || p.pos).x))].sort((u, v) => u - v), col = {};
+    let c = -1, prev = -1e9; xs.forEach(x => { if (x - prev > 60) c++; col[x] = c; prev = x; });
+    const porCol = []; ps.forEach(p => { const k = col[(posLR[p.id] || p.pos).x]; (porCol[k] = porCol[k] || []).push(p); });
+    // si un carril no alcanza para lo más alto que tiene, crece
+    const altos = altosCarriles(a).slice();
+    ps.forEach(p => { const i = P.carril[p.id]; altos[i] = Math.max(altos[i], altoCaja(p) + 60); });
+    const tot = altos.reduce((s, h) => s + h, 0);
+    if (tot > a.h + 1) { a.carriles.forEach((l, i) => { l.f = Math.round(altos[i]); }); a.h = g10(tot); }
+    const hs = altosCarriles(a), y0 = []; hs.reduce((y, h, i) => (y0[i] = y, y + h), a.pos.y);
+    let x = a.pos.x + 42 + 50;
+    porCol.forEach(lista => {
+      if (!lista) return;
+      const ocup = {}; let w = 0;   // dos del mismo carril en la misma columna: uno al lado del otro
+      lista.forEach(p => { const i = P.carril[p.id], dx = ocup[i] || 0; p.pos = { x: g10(x + dx), y: g10(y0[i] + (hs[i] - altoCaja(p)) / 2) }; ocup[i] = dx + anchoCaja(p) + 40; w = Math.max(w, ocup[i] - 40); });
+      x += w + 70;
+    });
+    const fin = x - 70 + 50 - a.pos.x; if (fin > a.w) a.w = g10(fin);
+  });
+  // lo de afuera que quedó encima de algún carril baja hasta abajo de todos
+  const fuera = f.pasos.filter(p => p.pos && !dentro.has(p.id));
+  const pisa = p => { const q = cajaPlano(p); return pools.some(P => q.x < P.a.pos.x + P.a.w && q.x + q.w > P.a.pos.x && q.y < P.a.pos.y + P.a.h && q.y + q.h > P.a.pos.y); };
+  if (fuera.some(pisa)) {
+    const abajo = Math.max(...pools.map(P => P.a.pos.y + P.a.h)) + 80, arriba = Math.min(...fuera.map(p => p.pos.y));
+    fuera.forEach(p => { p.pos = { x: p.pos.x, y: g10(p.pos.y - arriba + abajo) }; });
+  }
 }
 function moverAnotaciones(ancla) { ancla.forEach(x => { x.obj.x = g10(x.p.pos.x + x.dx); x.obj.y = g10(x.p.pos.y + x.dy); }); }
 async function asegurarPosiciones(f) {
@@ -1764,9 +1817,11 @@ async function clicDiagrama(e) {
       return;
     }
     const pos = await posicionesMermaid(S.f, ac.dataset.acomodar);
+    const pools = carrilesAntesDeAcomodar(S.f), posLR = pools.length ? await posicionesMermaid(S.f, 'LR') : null;
     const ancla = anclarAnotaciones(S.f);   // (5/12, bug 6) cada anotación recuerda su caja más cercana
     S.f.pasos.forEach(p => { if (pos[p.id]) p.pos = pos[p.id]; p.siguientes.forEach(s => { delete s.codoX; delete s.codoY; }); }); // los codos movidos a mano ya no tienen sentido
     separarEncimadas(S.f, ac.dataset.acomodar); moverAnotaciones(ancla);
+    if (pools.length) acomodarEnCarriles(S.f, pools, posLR);
     S.zoomAuto = true; S.zoomAplicado = null; cambio(false); return renderDiagrama();
   }
   const dh = e.target.closest('[data-deshacer]'); if (dh) return deshacer(dh.dataset.deshacer === '1');
@@ -3708,6 +3763,7 @@ document.addEventListener('touchend', e => {
 
 /* ── Escribir sobre lo elegido y limpiar ── */
 function escribirEnElegida(ch) {
+  if (S.anot && anotDe(S.anot) && anotDe(S.anot).carriles) return;
   if (S.anot && anotDe(S.anot)) {
     anotEditarEnLugar(S.anot); const i = $('#plano .a-edit');
     if (i) { i.value = ch; i.setSelectionRange(ch.length, ch.length); i.dispatchEvent(new Event('input')); }

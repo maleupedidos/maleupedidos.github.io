@@ -132,7 +132,7 @@ const anotsDe = fr => fr.evaluate(() => JSON.parse(JSON.stringify(anots())));
 
     // 7 · mover los carriles lleva lo de adentro; Ctrl+Z vuelve todo.
     await fr.evaluate(id => anotSeleccionar(id, true), b.id); await T(150);
-    q = await ifrXY(page, await fr.evaluate(id => { const r = document.querySelector('#plano div[data-anot="' + id + '"]').getBoundingClientRect(); return { x: r.right - 40, y: r.bottom - 30 }; }, b.id));
+    q = await ifrXY(page, await fr.evaluate(id => { const r = document.querySelector('#plano div[data-anot="' + id + '"] .a-carril-nom[data-carril="2"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, b.id));   // (tanda C) se agarran por el nombre, como un frame de Miro
     const c4a = await fr.evaluate(() => ({ ...S.f.pasos.find(p => p.id === 'c4').pos }));
     await page.mouse.move(q.x, q.y); await page.mouse.down(); await page.mouse.move(q.x - 40, q.y - 20, { steps: 4 }); await page.mouse.move(q.x - 100 * z, q.y - 50 * z, { steps: 4 }); await page.mouse.up(); await T(400);
     const b2 = await pool(), c4b = await fr.evaluate(() => ({ ...S.f.pasos.find(p => p.id === 'c4').pos }));
