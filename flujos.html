@@ -2449,7 +2449,7 @@ function agregarPar(id) {
   const p=nuevaCaja(formaDe(origen)), paso=CAJA_W+60;
   let x=origen.pos.x+paso;
   while(f.pasos.some(q=>q.pos && Math.abs(q.pos.x-x)<CAJA_W+30 && Math.abs(q.pos.y-origen.pos.y)<Math.max(80,altoCaja(q)))) x+=paso;
-  p.pos={x,y:origen.pos.y};
+  p.pos=lugarLibre({x,y:origen.pos.y});
   f.pasos.forEach(q=>{if(q.siguientes.some(a=>a.a===id))q.siguientes.push({a:p.id});});
   f.pasos.splice(f.pasos.indexOf(origen)+1,0,p);trasAgregar(p);
 }
@@ -2497,11 +2497,27 @@ function llevarAVista(id) {
    proceso Le Unike → Sevuchitas → … → «Paso nuevo»). Para conectar está el + de la caja (abajo: hija; al costado:
    hermana) o «Flechas que salen de acá». La caja nace al lado de la elegida o, sin nada elegido, en el medio de lo que
    se ve (la Nota nacía a la derecha de todo, detrás del panel, y se volvía a agregar sin verla). */
-function lugarLibre(pos) {
-  const f = S.f, ocupa = (x, y) => f.pasos.some(q => q.pos && Math.abs(q.pos.x - x) < anchoCaja(q) + 20 && Math.abs(q.pos.y - y) < Math.max(70, altoCaja(q) + 20));
-  let { x, y } = pos, n = 0;
-  while (ocupa(x, y) && n++ < 40) y += 100;
-  return { x: g10(x), y: g10(y) };
+/* (6/12, antes del día de Tadeo) Lo nuevo NUNCA nace encima de otra cosa, como en Miro: va al lugar libre más cercano a
+   donde iba. Cuenta cajas, textos, llaves y notas (las zonas —caja de anotación— no, porque se ponen cosas adentro; salvo
+   que lo nuevo sea otra zona). Antes miraba solo las cajas y solo buscaba para abajo: un texto «ó» o una caja nueva podían
+   quedar tapando otra. tam = { w, h } de lo nuevo; opc.extra = lugares ya tomados que todavía no están en el flujo. */
+let OFFS_LIBRE = null;
+function lugarLibre(pos, tam, opc) {
+  opc = opc || {};
+  const w = (tam && tam.w) || CAJA_W, h = (tam && tam.h) || 80, M = 20, P = 20;
+  const obst = (S.f.pasos || []).filter(q => q.pos && q.id !== opc.sin).map(cajaPlano)
+    .concat(anots().filter(a => a.id !== opc.sin && a.tipo !== 'flecha' && (opc.zona || a.tipo !== 'caja')).map(rectAnot).filter(Boolean))
+    .concat(opc.extra || []);
+  const libre = (x, y) => !obst.some(r => x < r.x + r.w + M && x + w + M > r.x && y < r.y + r.h + M && y + h + M > r.y);
+  const x0 = g10(pos.x), y0 = g10(pos.y);
+  if (libre(x0, y0)) return { x: x0, y: y0 };
+  if (!OFFS_LIBRE) {   // los corrimientos posibles, del más cerca al más lejos (para arriba cuesta un poco más: lo nuevo baja o va al costado)
+    OFFS_LIBRE = [];
+    for (let i = -70; i <= 70; i++) for (let j = -70; j <= 70; j++) if (i || j) OFFS_LIBRE.push([i * P, j * P, Math.hypot(i, j) + (j < 0 ? 1.5 : 0)]);
+    OFFS_LIBRE.sort((a, b) => a[2] - b[2]);
+  }
+  for (const [dx, dy] of OFFS_LIBRE) if (libre(x0 + dx, y0 + dy)) return { x: x0 + dx, y: y0 + dy };
+  return { x: x0, y: y0 };
 }
 function agregarCaja(k) {
   const f = S.f; if (!f) return;
@@ -2524,10 +2540,10 @@ function caminosSiNo(d) {
   const f = S.f, conLugar = f.pasos.every(x => x.pos);
   const nuevos = ['Sí', 'No'].map((r, n) => {
     const p = nuevaCaja('paso');
-    if (conLugar) p.pos = { x: d.pos.x + (n ? 1 : -1) * (CAJA_W / 2 + 30), y: debajo(d) };
     d.siguientes.push({ a: p.id, si: r });
     return p;
   });
+  if (conLugar) { const ya = []; nuevos.forEach((p, n) => { p.pos = lugarLibre({ x: d.pos.x + (n ? 1 : -1) * (CAJA_W / 2 + 30), y: debajo(d) }, null, { extra: ya }); ya.push({ x: p.pos.x, y: p.pos.y, w: CAJA_W, h: 80 }); }); }
   f.pasos.splice(f.pasos.indexOf(d) + 1, 0, ...nuevos);
   trasAgregar(nuevos[0]);
 }
@@ -2539,7 +2555,7 @@ function agregarPaso(desdeId, rama) {
     // El último que no sea nota (2/12): una nota no se engancha sola con el paso que sigue.
     const ult = [...f.pasos].reverse().find(x => formaDe(x) !== 'nota');
     if (ult && !ult.siguientes.length) ult.siguientes = [{ a: p.id }];
-    if (conLugar) { const bajo = f.pasos.reduce((a, b) => b.pos.y > a.pos.y ? b : a); p.pos = { x: (ult || f.pasos[0]).pos.x, y: Math.max(bajo.pos.y + 140, debajo(bajo)) }; }
+    if (conLugar) { const bajo = f.pasos.reduce((a, b) => b.pos.y > a.pos.y ? b : a); p.pos = lugarLibre({ x: (ult || f.pasos[0]).pos.x, y: Math.max(bajo.pos.y + 140, debajo(bajo)) }); }
     f.pasos.push(p);
   } else {
     const d = f.pasos.find(x => x.id === desdeId), i = f.pasos.indexOf(d);
@@ -2547,7 +2563,7 @@ function agregarPaso(desdeId, rama) {
       const s = { a: p.id };
       if (formaDe(d) === 'decision' && ['Sí', 'No'][d.siguientes.length]) s.si = ['Sí', 'No'][d.siguientes.length];
       d.siguientes.push(s);
-      if (conLugar) p.pos = { x: d.pos.x + CAJA_W + 40, y: esPaso(d) ? d.pos.y + 140 : debajo(d) };
+      if (conLugar) p.pos = lugarLibre({ x: d.pos.x + CAJA_W + 40, y: esPaso(d) ? d.pos.y + 140 : debajo(d) });
     } else {
       p.siguientes = d.siguientes; d.siguientes = [{ a: p.id }];
       // Se mete abajo del paso: lo que estaba más abajo baja un lugar para hacerle espacio.
@@ -2836,7 +2852,7 @@ function pegar(c, n) {
   const f = S.f; if (!f || !c || aprobado(f) || (typeof SOLO !== 'undefined' && SOLO)) return;
   const d = 40 * (n || 1), o = JSON.parse(JSON.stringify(c.obj)); o.id = nuevoId();
   if (c.tipo === 'caja') { o.siguientes = []; if (o.pos) o.pos = lugarLibre({ x: o.pos.x + d, y: o.pos.y + d }); f.pasos.push(o); trasAgregar(o); return o.id; }
-  if (o.pos) o.pos = { x: g10(o.pos.x + d), y: g10(o.pos.y + d) };
+  if (o.pos) { const r0 = rectAnot(c.obj); o.pos = { x: g10(o.pos.x + d), y: g10(o.pos.y + d) }; if (r0 && o.tipo !== 'flecha') o.pos = lugarLibre(o.pos, { w: r0.w, h: r0.h }, { zona: o.tipo === 'caja' }); }
   if (o.tipo === 'flecha') ['de', 'a'].forEach((k, i) => { const q = o[k].id == null ? o[k] : (c.pts ? c.pts[i] : o[k]); o[k] = { x: g10((q.x || 0) + d), y: g10((q.y || 0) + d) }; });
   (f.anotaciones = f.anotaciones || []).push(o); S.sel = null; S.anot = o.id; cambio(false);
   dibujar().then(() => anotSeleccionar(o.id));
@@ -3028,6 +3044,9 @@ function agregarAnot(tipo) {
     if (elSel) { a.pos = { x: sel.pos.x - 40, y: sel.pos.y - 10 }; a.h = g10(elSel.offsetHeight + 20); }
     else { a.pos = { x: g10(c.x), y: g10(c.y - 80) }; a.h = 160; }
   }
+  if (a.tipo === 'texto') a.pos = lugarLibre(a.pos, { w: a.w, h: 30 });
+  else if (a.tipo === 'llave' && !elSel) a.pos = lugarLibre(a.pos, { w: a.w, h: a.h });
+  else if (a.tipo === 'caja' && !elSel) a.pos = lugarLibre(a.pos, { w: a.w, h: a.h }, { zona: true });
   // (5/12, bug 15) Dos seguidas nacían en el mismo punto, una arriba de la otra: la nueva se corre en diagonal.
   for (let n = 0; n < 30 && (f.anotaciones || []).some(b => b.pos && Math.abs(b.pos.x - a.pos.x) < 24 && Math.abs(b.pos.y - a.pos.y) < 24); n++) { a.pos.x += 30; a.pos.y += 30; }
   (f.anotaciones = f.anotaciones || []).push(a);
@@ -3419,7 +3438,7 @@ document.addEventListener('mousemove', e => {
 // T: el próximo clic pone un texto ahí y se escribe de una.
 function empezarTexto() { S.nuevaFlecha = { texto: true }; pintarAyudaFlecha(); }
 function ponerTexto(pos) {
-  const a = { id: nuevoId(), tipo: 'texto', pos, w: 200, texto: '' };
+  const a = { id: nuevoId(), tipo: 'texto', pos: lugarLibre(pos, { w: 200, h: 30 }), w: 200, texto: '' };
   (S.f.anotaciones = S.f.anotaciones || []).push(a);
   S.sel = null; S.anot = a.id; cambio(false);
   dibujar().then(() => { anotSeleccionar(a.id); anotEditarEnLugar(a.id); });
@@ -3429,7 +3448,7 @@ function ponerTexto(pos) {
 function posPar(o) {
   const paso = CAJA_W + 60; let x = o.pos.x + paso;
   while (S.f.pasos.some(q => q.pos && Math.abs(q.pos.x - x) < CAJA_W + 30 && Math.abs(q.pos.y - o.pos.y) < Math.max(80, altoCaja(q)))) x += paso;
-  return { x, y: o.pos.y };
+  return lugarLibre({ x, y: o.pos.y });
 }
 const posHija = o => lugarLibre({ x: o.pos.x + o.siguientes.length * (CAJA_W + 40), y: debajo(o) });
 // La caja suelta más cercana debajo (que todavía no recibe una flecha de esta): el «+» de abajo propone conectarla.
