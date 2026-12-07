@@ -131,7 +131,7 @@ async function dedo(cdp, a, b) {
   assert(t1.tam === 16 && /b/.test(t1.fmt || '') && t1.texto === '• Nota suelta', 'texto: ' + JSON.stringify(t1));
   await sel1(fr, 'a:F1'); await T(300);
   await fr.locator('#selbar [data-bt="tipo"]').click(); await T(250); await fr.locator('#selbar [data-bt="puntas"]').click(); await T(250);
-  await fr.locator('#selbar [data-bt="grosor"]').click(); await T(250); await fr.locator('#selbar [data-bt-color="rojo"]').click(); await T(300);
+  await fr.locator('#selbar [data-bt="grosor"]').click(); await T(250); await fr.locator('#selbar [data-bt="color"]').click(); await fr.locator('#selbar [data-bt-color="rojo"]').click(); await T(300);
   const f1 = await anot(fr, 'F1');
   assert(f1.forma === 'codo' && f1.puntas === 'ambas' && f1.grosor === 'grueso' && f1.colorL === 'rojo', 'flecha: ' + JSON.stringify(f1));
   pasa('la barrita cambia según lo elegido: forma del paso, color de la caja, letra/negrita/lista del texto, tipo/puntas/grosor/color de la flecha (#233 #234 #236)');
