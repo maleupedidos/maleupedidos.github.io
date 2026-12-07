@@ -591,7 +591,10 @@ textarea.campo{resize:vertical;min-height:84px;line-height:1.45;overflow:hidden}
 .a-carril:first-child{border-top:0}
 .a-carril-nom{position:absolute;left:0;top:0;bottom:0;width:42px;border-right:1.5px solid rgba(92,58,42,.28);background:rgba(255,255,255,.5);display:flex;align-items:center;justify-content:center;cursor:text}
 .a-carril-nom span{writing-mode:vertical-rl;transform:rotate(180deg);font-size:14px;font-weight:700;color:var(--ink2,#3b2a22);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-height:calc(100% - 14px)}
-.a-carril-div{position:absolute;left:42px;right:0;bottom:-6px;height:12px;cursor:row-resize;z-index:2}
+/* (7/12, tanda K, N5-P1-1) Sin z-index: con el 2 la raya quedaba por encima de la capa de flechas (que va después en el
+   plano) y la flecha que la cruza no se podía agarrar. Como en Miro, la flecha gana; la raya se agarra donde no hay flecha.
+   Los carriles de abajo tienen pointer-events:none, así que no le tapan la mitad que se mete en ellos. */
+.a-carril-div{position:absolute;left:42px;right:0;bottom:-6px;height:12px;cursor:row-resize}
 .a-carriles.sel .a-carril-div:hover,.a-carril-div.arrastrando{background:linear-gradient(transparent 5px,var(--o,#e07b39) 5px,var(--o,#e07b39) 7px,transparent 7px)}
 .carril-fila{display:flex;gap:6px;align-items:center;margin-bottom:6px}
 .carril-fila .campo{flex:1;min-width:0}
@@ -2036,7 +2039,8 @@ function toggleMulti(k) {
 /* (6/12) La R gira 90° la llave o la caja de anotación elegida, sobre su centro. El giro libre es el círculo de arriba. */
 function girar90() {
   if (!S.f || aprobado(S.f) || (typeof SOLO !== 'undefined' && SOLO)) return false;
-  const xs = elegidas().map(objDe).filter(o => o && GIRAN[o.tipo] && o.tipo !== 'texto' && o.pos);   // al texto, la R lo escribe if (!xs.length) return false;
+  const xs = elegidas().map(objDe).filter(o => o && GIRAN[o.tipo] && o.tipo !== 'texto' && o.pos);   // al texto no se lo gira
+  if (!xs.length) return false;   // (tanda K) estaba adentro del comentario: sin nada que girar, marcaba un cambio igual
   xs.forEach(a => { if (a.tipo === 'llave') llaveNorm(a); a.ang = ((Math.round(a.ang || 0) + 90) % 360 + 360) % 360; });
   cambio(false); if ($('#plano')) dibujar(); renderEditor(); return true;
 }
@@ -2045,6 +2049,10 @@ function pintarSelbar() {
   let b = $('#selbar');
   const puede = S.f && !aprobado(S.f) && !(typeof SOLO !== 'undefined' && SOLO), uno = !((S.multi || []).length > 1);
   const ks = !puede ? null : !uno ? S.multi : elegidas().length === 1 && !document.querySelector('#plano .a-edit, #plano .etq-edit, body.a-moviendo') && !(mov && mov.activo) ? elegidas() : null;
+  // (7/12, tanda K, N5-P1-3) Una flecha del proceso elegida también tiene su barrita (como el conector de Miro): en el
+  // iPad no hay Supr y el Borrar del panel queda plegado.
+  const flG = !ks && puede && uno && !elegidas().length && S.flSel && !document.querySelector('#plano .etq-edit, body.a-moviendo') && !(mov && mov.activo) && document.querySelector('#plano g[data-flecha="' + S.flSel + '"] path.fl');
+  if (flG) return pintarSelbarFlecha(b, flG);
   if (!ks) { if (b) b.remove(); return; }
   let r = null;
   ks.forEach(k => { const el = $(k[0] === 'c' ? '#plano [data-caja="' + k.slice(2) + '"]' : '#plano div[data-anot="' + k.slice(2) + '"], #aflechas g[data-anot="' + k.slice(2) + '"]'); if (!el) return; [el, ...el.querySelectorAll(':scope > .a-giro, :scope > .c-tir, :scope > .a-tir, :scope > .a-tam, :scope > .caja-mas')].forEach(x => { if (x !== el && getComputedStyle(x).display === 'none') return; const q = x.getBoundingClientRect(); if (!q.width && !q.height) return; r = r ? { l: Math.min(r.l, q.left), t: Math.min(r.t, q.top), rr: Math.max(r.rr, q.right), bb: Math.max(r.bb, q.bottom) } : { l: q.left, t: q.top, rr: q.right, bb: q.bottom }; }); });
@@ -2078,6 +2086,22 @@ function pintarSelbar() {
   let mejor = cands[0], tm = tapa(mejor[0], mejor[1]);
   cands.concat(lados).forEach(c => { const v = tapa(c[0], c[1]) + Math.abs(c[1] - bl) / 100 + (c[2] || 0); if (v < tm) { mejor = c; tm = v; } });
   const top = mejor[0]; b.style.left = mejor[1] + 'px';
+  b.style.top = top + 'px'; b.style.visibility = fuera ? 'hidden' : '';
+  b.classList.toggle('sube', top + bh / 2 > l.top + l.height / 2);
+}
+// (7/12, tanda K) La barrita de una flecha del proceso: Texto, Borrar y «···». Va arriba de la mitad del recorrido (si no
+// entra, abajo), como la del conector de Miro. Los botones se atienden en el clic de #selbar (captura).
+function pintarSelbarFlecha(b, path) {
+  const h = '<button type="button" data-fl-sb-texto title="Escribirle un texto: Sí, No… (doble clic)">Texto</button><button type="button" class="peligro" data-fl-sb-borrar title="Supr">Borrar</button><button type="button" data-mas-menu title="Más: texto, enderezar, borrar" aria-label="Más">&middot;&middot;&middot;</button>';
+  if (!b) { b = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'selbar' })); b.addEventListener('mousedown', e => e.stopPropagation()); b.addEventListener('pointerdown', e => e.stopPropagation()); }
+  if (b.dataset.h !== h) { b.innerHTML = h; b.dataset.h = h; }
+  b.classList.remove('abierto', 'bt-abierto');
+  const q = path.getBoundingClientRect(); let cx = q.left + q.width / 2, cy = q.top + q.height / 2;
+  try { const L = path.getTotalLength(), p = path.getPointAtLength(L / 2), m = path.getScreenCTM(); if (m) { cx = m.a * p.x + m.c * p.y + m.e; cy = m.b * p.x + m.d * p.y + m.f; } } catch (_) {}
+  const l = $('#lienzo').getBoundingClientRect(), bw = b.offsetWidth, bh = b.offsetHeight, sep = matchMedia('(pointer:coarse)').matches ? 30 : 16;
+  const vis = $('#cuerpo').getBoundingClientRect(), fuera = cy < vis.top - 60 || cy > vis.bottom + 60 || cx < vis.left - 60 || cx > vis.right + 60;
+  let top = cy - bh - sep; if (top < l.top + 8) top = Math.min(cy + sep, l.bottom - bh - 8);
+  b.style.left = Math.max(l.left + 8, Math.min(cx - bw / 2, l.right - bw - 8)) + 'px';
   b.style.top = top + 'px'; b.style.visibility = fuera ? 'hidden' : '';
   b.classList.toggle('sube', top + bh / 2 > l.top + l.height / 2);
 }
@@ -2144,6 +2168,8 @@ function alinear(tipo) {
 document.addEventListener('click', e => {
   const b = e.target.closest && e.target.closest('#selbar button'); if (!b) return;
   e.stopPropagation();
+  if (b.matches('[data-fl-sb-borrar]')) return borrarFlechaSel();   // (tanda K) un toque, como Miro; Deshacer la vuelve
+  if (b.matches('[data-fl-sb-texto]')) { editarElegida(); return pintarSelbar(); }
   if (b.matches('[data-alin-menu]')) { $('#selbar').classList.toggle('abierto'); return; }
   if (b.matches('[data-alin]')) { $('#selbar').classList.remove('abierto'); alinear(b.dataset.alin); return; }
   if (b.matches('[data-agrupar]')) { agrupar(); return pintarSelbar(); }
@@ -4044,15 +4070,19 @@ document.addEventListener('keydown', e => {
   if (mod && !e.altKey && e.key === 'Backspace') { if (limpiarContenido()) hecho(); return; }
   if (mod || e.altKey) return;
   const una = elegidas().length === 1 || (!elegidas().length && !!S.flSel), giraR = k === 'r' && S.anot && /llave|caja/.test((anotDe(S.anot) || {}).tipo);
-  if (e.key.length === 1 && e.key !== ' ' && una && editable() && !giraR && !(elegidas()[0] && bloqueada(elegidas()[0]))) { hecho(); return escribirEnElegida(e.key); }
+  // (7/12, tanda K, N5-P1-2) Un atajo de una sola letra NUNCA escribe en lo elegido (la L le ponía «l» de nombre a la caja):
+  // para escribir están el doble clic y Enter. Las demás letras siguen arrancando a escribir, como en Miro.
+  const atajo = PREF.unaTecla !== false && e.key.length === 1 && 'ltvhsrog'.includes(k);
+  if (e.key.length === 1 && e.key !== ' ' && !atajo && una && editable() && !giraR && !(elegidas()[0] && bloqueada(elegidas()[0]))) { hecho(); return escribirEnElegida(e.key); }
   if (PREF.unaTecla === false) return;   // (tanda 10, #62) apagadas desde la lista de atajos (F1)
-  if (k === 'l' && editable()) { hecho(); return empezarNuevaFlecha(); }
+  if (k === 'l' && editable()) { hecho(); return empezarNuevaFlecha(); }   // con una caja elegida, arranca de ella
   if (k === 't' && editable()) { hecho(); return empezarTexto(); }
   if (k === 'v' || k === 'h') { hecho(); return herramienta(k); }
   // (tanda 10, #4 #5 #6) S abre las formas; sin nada elegido, R pone un rectángulo (un paso) y O un óvalo (Inicio / Fin).
   // Con una llave o una caja de anotación elegida, la R sigue girando 90° (lo que Tadeo usa desde el 6/12).
   if (k === 's' && editable()) { hecho(); return abrirPaleta(true); }
-  if ((k === 'r' || k === 'o') && editable() && !elegidas().length && !S.flSel) { hecho(); return agregarCaja(k === 'r' ? 'paso' : 'inicio'); }
+  // (tanda K) Con algo elegido también: la caja nueva va al lado del paso elegido. La R con una llave o caja de anotación gira.
+  if ((k === 'r' || k === 'o') && editable() && !giraR) { hecho(); return agregarCaja(k === 'r' ? 'paso' : 'inicio'); }
   if (k === 'g') { hecho(); PREF.grilla = PREF.grilla === 'nada' ? 'puntos' : 'nada'; guardarPref(); return pintarMenuZoom(); }
 }, true);
 // Ctrl+C: además de copiar las formas, deja su texto en el portapapeles (varios: uno por renglón).
@@ -4255,6 +4285,8 @@ function itemsMenu(vacio) {
     it('iman', 'Imán a la grilla', '', PREF.iman ? 'act' : '') + it('desbloquear-todo', 'Desbloquear todo') + '<hr>' +
     '<div class="zt">Ruedita</div>' + it('r:auto', 'Automático', '', PREF.rueda === 'auto' ? 'act' : '') + it('r:mouse', 'Mouse', '', PREF.rueda === 'mouse' ? 'act' : '') + it('r:trackpad', 'Trackpad', '', PREF.rueda === 'trackpad' ? 'act' : '');
   const ks = elegidas(), conAnot = ks.some(k => k[0] === 'a'), bloq = ks.length && ks.every(bloqueada);
+  // (tanda K) Una flecha del proceso elegida: su propio menú (copiar o duplicar una flecha suelta no existe).
+  if (!ks.length && S.flSel && flSelDe()) return it('fl-texto', 'Escribirle un texto', 'Doble clic') + it('fl-enderezar', 'Enderezar') + '<hr>' + it('borrar', 'Borrar', 'Supr', 'peligro');
   const tipos = (S.multi || []).length > 1 ? FILTROS.filter(([t]) => S.multi.some(k => tipoEstilo(k) === t)) : [];
   const unaCaja = ks.length === 1 && ks[0][0] === 'c';
   return (unaCaja ? it('comentar', 'Comentar') + '<hr>' : '') + it('copiar', 'Copiar', 'Ctrl+C') + it('pegar', 'Pegar', 'Ctrl+V') + it('duplicar', 'Duplicar', 'Ctrl+D') + it('png', 'Copiar como imagen', 'Alt+Shift+C') + '<hr>' +
@@ -4276,6 +4308,11 @@ document.addEventListener('click', e => {
   if (!b) { if ($('#ctxMenu') && !e.target.closest('#ctxMenu, [data-mas-menu]')) cerrarMenuCtx(); return; }
   e.preventDefault(); e.stopImmediatePropagation();
   const v = b.dataset.cm; cerrarMenuCtx();
+  if (!elegidas().length && S.flSel && flSelDe()) {   // (tanda K) el menú de la flecha
+    if (v === 'borrar') return borrarFlechaSel();
+    if (v === 'fl-texto') { editarElegida(); return pintarSelbar(); }
+    if (v === 'fl-enderezar') return enderezarFlecha(true);
+  }
   if (v === 'pdf' || v === 'imprimir') return exportar(v);   // (7/12, tanda B 3)
   if (v === 'comentar') { const k = elegidas()[0]; return k && abrirComentarios(k.slice(2), true); }   // (7/12, tanda B 4)
   if (v === 'png') return copiarComoImagen();   // (7/12, P1-7) este manejador frenaba el clic y el de la imagen no se enteraba
@@ -4295,6 +4332,8 @@ document.addEventListener('contextmenu', e => {
   if (e.defaultPrevented || !S.f || S.vista !== 'diagrama' || !e.target.closest || !e.target.closest('#lienzo') || e.target.closest('input,textarea')) return;
   e.preventDefault();
   const c = e.target.closest('#plano [data-caja]'), a = e.target.closest('#plano [data-anot], #plano [data-anot-etq]');
+  const fg = !c && !a && e.target.closest('#plano g[data-flecha]');   // (tanda K) clic derecho en una flecha: la elige y abre su menú
+  if (fg) { if (S.flSel !== fg.dataset.flecha) seleccionarFlecha(fg.dataset.flecha); return abrirMenuCtx(e.clientX, e.clientY, false); }
   if (c || a) {
     const k = c ? 'c:' + c.dataset.caja : 'a:' + (a.dataset.anot || a.dataset.anotEtq);
     if (!elegidas().includes(k)) { if (k[0] === 'c') seleccionar(k.slice(2), true); else anotSeleccionar(k.slice(2), true); }
