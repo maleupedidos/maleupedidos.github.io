@@ -111,6 +111,11 @@ body.aprobado #editorIn .estados button,body.aprobado #editorIn .formas button,b
 .titulo:hover{border-color:var(--cd)} .titulo:focus{outline:none;border-color:var(--bs);background:var(--sf)}
 .guardado{font-size:12.5px;color:var(--ink4);white-space:nowrap}
 .guardado.err{color:var(--r);font-weight:600}
+.guardado{cursor:pointer}
+.hist{display:grid;margin:6px 0 4px}
+.hist-v{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid rgba(60,40,30,.12);font-size:13px}
+.hist-v small{display:block;color:var(--ink4);font-size:12px;margin-top:1px}
+.hist-v .btn{flex:none}
 .cab-meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0 10px}
 .chip{font-size:12.5px;padding:3px 10px;border-radius:999px;background:var(--sf);border:1px solid var(--cd);color:var(--ink2)}
 .tabs{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}
@@ -675,6 +680,13 @@ let _filaPut = Promise.resolve();
 async function api(metodo, url, cuerpo) {
   /* (5/12, 1076) Los nombres del ERP para nombrar una caja: proveedores, equipo y representantes. */
   if (metodo === 'GET' && url === '/api/nombres') { const l = await _rpc('flujos_nombres_pantalla', {}); return Array.isArray(l) ? l : []; }
+  /* (6/12, tanda 9, 1079) El historial de versiones de un flujo, y una versión entera. */
+  const mv = String(url).match(/^\/api\/flujos\/([^/?#]+)\/versiones(?:\/(\d+))?$/);
+  if (mv && metodo === 'GET') {
+    const idv = decodeURIComponent(mv[1]);
+    if (!mv[2]) { const l = await _rpc('flujo_versiones_pantalla', { id: idv }); return Array.isArray(l) ? l : []; }
+    const r = await _rpc('flujo_version_pantalla', { id: idv, n: +mv[2] }); if (!r || !r.ok) throw new Error((r && r.error) || 'no se pudo leer esa versión'); return r.flujo;
+  }
   const m = String(url).match(/^\/api\/flujos(?:\/([^/?#]+))?$/);
   if (!m) throw new Error('ruta desconocida: ' + url);
   const id = m[1] ? decodeURIComponent(m[1]) : null;
@@ -700,7 +712,7 @@ async function api(metodo, url, cuerpo) {
             S.f = normalizar(fusionar(datos, S.f, mezcla)); S.base = JSON.parse(JSON.stringify(mezcla));
             S.sel = sel && S.f.pasos.some(p => p.id === sel) ? sel : (sel === '__datos' ? sel : null);
             S.anot = an && (S.f.anotaciones || []).some(a => a.id === an) ? an : null;
-            setTimeout(() => { try { renderCab(); renderCuerpo(); } catch (e) {} }, 0);
+            setTimeout(() => { try { renderCab(); renderCuerpo(); avisoCorto('Este flujo cambió en otro equipo: junté tus cambios con los suyos'); } catch (e) {} }, 0);
           }
           return Object.assign({}, res, { base: mezcla });
         }
@@ -727,6 +739,7 @@ async function abrir(id, sinHash) {
   catch (e) { S.f = null; renderTodo(); return; }
   S.base = JSON.parse(JSON.stringify(S.f));   // (5/12, bug 10) lo que tiene la base, para juntar si otro guarda en el medio
   S.sel = null; S.anot = null; S.nuevaFlecha = null; pintarAyudaFlecha(); fotoInicial();
+  recuperarPendiente();   // (6/12, tanda 9) lo que quedó sin subir en este equipo
   if (!sinHash) history.replaceState(null, '', '#' + id);
   // (5/12, bug 12) En el iPad (o una ventana angosta) con las dos columnas abiertas, al diagrama le quedaban 338 px y el
   // título se cortaba: al abrir un flujo se pliega la lista de flujos (se abre con la franja de la izquierda).
@@ -789,7 +802,7 @@ function deshacer(rehacer) {
   S.f = normalizar(JSON.parse(HIST.foto));
   if (S.sel && S.sel !== '__datos' && !S.f.pasos.some(p => p.id === S.sel)) { S.sel = null; document.body.classList.remove('editando'); }
   if (S.anot && !anotDe(S.anot)) { S.anot = null; document.body.classList.remove('editando'); }
-  S.sucio = true; S.error = null; clearTimeout(tGuardar); tGuardar = setTimeout(guardar, 700); pintarGuardado();
+  S.sucio = true; S.error = null; anotarPendiente(); clearTimeout(tGuardar); tGuardar = setTimeout(guardar, 700); pintarGuardado();
   // Se redibuja sin mover la vista: deshacer no tiene que hacerte perder dónde estabas mirando.
   renderLista(); renderCab();
   if (S.vista === 'diagrama' && $('#plano')) dibujar(); else renderCuerpo();
@@ -818,7 +831,7 @@ function cambio(diagrama) {
     return;
   }
   anotarCambio();
-  S.sucio = true; S.error = null; pintarGuardado();
+  S.sucio = true; S.error = null; anotarPendiente(); pintarGuardado();
   clearTimeout(tGuardar); tGuardar = setTimeout(guardar, 700);
   if (diagrama !== false) programarDiagrama();
 }
@@ -836,8 +849,14 @@ async function guardar() {
     const l = S.lista.find(x => x.id === S.f.id); if (l) S.mtime = l.mtime;
     // (5/12) Si se siguió tocando mientras viajaba, queda pendiente (antes se marcaba guardado y se perdía).
     S.sucio = JSON.stringify(Object.assign({}, S.f, { actualizado: 0 })) !== JSON.stringify(Object.assign(JSON.parse(enviado), { actualizado: 0 }));
-    if (S.sucio) { clearTimeout(tGuardar); tGuardar = setTimeout(guardar, 700); }
-  } catch (e) { S.error = 'No se guardó: ' + e.message; }
+    if (S.sucio) { clearTimeout(tGuardar); tGuardar = setTimeout(guardar, 700); anotarPendiente(); }
+    else borrarPendiente(JSON.parse(enviado).id);
+    S.error = null; nReintento = 0; clearTimeout(tReintento);
+  } catch (e) {
+    // (6/12, tanda 9) No se pierde: queda anotado en este equipo y se reintenta solo.
+    S.error = (navigator.onLine === false ? 'Sin conexión' : 'No se guardó (' + e.message + ')') + ': quedó en este equipo, lo subo solo';
+    if (S.sucio) { anotarPendiente(); reintentarGuardar(); }
+  }
   S.guardando = false; pintarGuardado();
 }
 function pintarGuardado() {
@@ -939,6 +958,9 @@ function renderCab() {
 $('#titulo').addEventListener('input', e => { S.f.titulo = e.target.value; cambio(false); });
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('[data-vista]'); if (!b) return; S.vista = b.dataset.vista; guardarPref(); renderCab(); renderCuerpo(); });
 $('#btnDatos').addEventListener('click', () => seleccionar('__datos'));
+// (6/12, tanda 9) Tocar «Guardado hace…» abre el historial, como el nombre del tablero en Miro.
+$('#guardado').addEventListener('click', () => { if (!S.f) return; seleccionar('__datos'); setTimeout(() => verHistorial(true), 60); });
+$('#guardado').title = 'Ver el historial de versiones';
 $('#volver').addEventListener('click', async () => { if (S.sucio) await guardar(); S.f = null; S.sel = null; history.replaceState(null, '', location.pathname); document.body.classList.remove('abierto', 'editando'); renderTodo(); });
 
 /* ───────────────────────── Cuerpo ───────────────────────── */
@@ -1764,7 +1786,7 @@ function alinear(tipo) {
   const dest = new Map();
   if (tipo === 'dv' || tipo === 'dh') {
     const v = tipo === 'dv', p = v ? 'y' : 'x', t = v ? 'h' : 'w', o = us.slice().sort((a, b) => a[p] - b[p] || a[t] - b[t]);
-    const ini = o[0][p], fin = Math.max(...o.map(u => u[p] + u[t])), hueco = (fin - ini - o.reduce((s, u) => s + u[t], 0)) / (o.length - 1);
+    const ini = o[0][p], fin = Math.max(...o.map(u => u[p] + u[t])), hueco = Math.max(20, (fin - ini - o.reduce((s, u) => s + u[t], 0)) / (o.length - 1));   // (6/12, ensayo) encimadas: se separan, no quedan encimadas
     let c = ini; o.forEach(u => { dest.set(u, { x: v ? u.x : Math.round(c), y: v ? Math.round(c) : u.y }); c += u[t] + hueco; });
   } else us.forEach(u => dest.set(u, {
     x: tipo === 'izq' ? L : tipo === 'der' ? R - u.w : tipo === 'ch' ? Math.round((L + R) / 2 - u.w / 2) : u.x,
@@ -2199,7 +2221,7 @@ function bloqueEstado(f) {
   const opciones = Object.keys(ESTADOS_FLUJO).map(k => '<option value="' + k + '"' + (f.estado === k ? ' selected' : '') + (k === 'aprobado' && (falta.length || !puede) ? ' disabled' : '') + '>' + ESTADOS_FLUJO[k] + (k === 'aprobado' && falta.length ? ' (falta)' : '') + '</option>').join('');
   return '<div><label class="lbl" for="d_estado">Cómo está el flujo</label><select id="d_estado" class="campo" data-d="estado">' + opciones + '</select>' +
     (falta.length
-      ? '<div class="aviso-aprobar" data-falta>No se puede aprobar todavía: ' + (falta.length === 1 ? 'queda ' : 'quedan ') + esc(unirY(falta)) + '.</div>'
+      ? '<div class="aviso-aprobar" data-falta>No se puede aprobar todavía: ' + (falta.length === 1 && /^1 /.test(falta[0]) ? 'queda ' : 'quedan ') + esc(unirY(falta)) + '.</div>'
       : '<div class="listo-aprobar">Está todo en verde: se puede aprobar.' + (puede ? '' : ' Lo aprueba Tadeo.') + '</div>') +
     '<div class="ayuda">Antes de aprobar: que el porqué de cada decisión esté escrito en el texto del paso. Al aprobar, Preguntas y Arreglos dejan de verse (quedan en «Ver historia»).</div></div>';
 }
@@ -2217,6 +2239,7 @@ function renderDatos() {
     bloqueEstado(f) +
     '<div><label class="lbl" for="d_desc">De qué se trata y de dónde salió</label><textarea id="d_desc" class="campo" data-d="descripcion" style="min-height:140px">' + esc(f.descripcion) + '</textarea></div>' +
     '<div class="titulillo">Última vez guardado: ' + esc((S.mtime ? hace(new Date(S.mtime).toISOString()) : hace(f.actualizado)) || '—') + '. Cada guardado deja una copia de la versión anterior.</div>' +
+    '<div class="botonera"><button class="btn chico" data-historial>Historial de versiones</button></div><div id="historial"></div>' + (S.histAbierto === f.id ? (setTimeout(() => verHistorial(true), 0), '') : '') +
     '<div class="sep"></div>' +
     '<div class="botonera"><button class="btn chico peligro" data-borrar-flujo>Borrar este flujo</button></div>' +
     '</div>';
@@ -2358,8 +2381,10 @@ $('#editor').addEventListener('change', e => {
 });
 $('#editor').addEventListener('click', async e => {
   const f = S.f;
-  if (e.target.closest('[data-cerrar]')) { S.sel = null; document.body.classList.remove('editando'); renderEditor(); document.querySelectorAll('.sel').forEach(x => x.classList.remove('sel')); return; }
+  if (e.target.closest('[data-cerrar]')) { S.histAbierto = null; S.sel = null; document.body.classList.remove('editando'); renderEditor(); document.querySelectorAll('.sel').forEach(x => x.classList.remove('sel')); return; }
   if (!f) return;
+  if (e.target.closest('[data-historial]')) return verHistorial(true);
+  const vv = e.target.closest('[data-volver-version]'); if (vv) return volverAVersion(+vv.dataset.volverVersion, vv);
   const reab = e.target.closest('[data-reabrir]');
   if (reab) {
     if (!puedeAprobar()) return;
@@ -4394,6 +4419,111 @@ document.addEventListener('click', e => {
   const b = e.target.closest && e.target.closest('[data-cm="png"]'); if (!b) return;
   e.preventDefault(); e.stopImmediatePropagation(); cerrarMenuCtx(); copiarComoImagen();
 }, true);
+/* ── (6/12/2026, tanda 9) QUE NO SE PIERDA TRABAJO NUNCA. El 7/12 Tadeo trabaja todo el día sobre sus 13 flujos.
+   1. Todo cambio queda anotado en este equipo (localStorage) hasta que la base confirma que lo guardó. Si se cierra la
+      pestaña, se corta internet o se cae algo, al volver a abrir el flujo se junta con lo de la base y se sube solo.
+   2. Si no se pudo guardar, se reintenta solo (cada vez más espaciado, y ya mismo al volver la conexión).
+   3. Al irse de la pantalla (cambiar de app en el iPad, cerrar la pestaña) se guarda ya, sin esperar los 700 ms.
+   4. Si el flujo cambió en otro equipo, se trae y se avisa (antes se veía recién al guardar, y solo si chocaban).
+   5. Historial de versiones: cada guardado deja la anterior en la base (995); desde «Datos» se ve y se vuelve. ── */
+const PEND = 'flujos_pend_';
+const soloLectura = () => typeof SOLO !== 'undefined' && SOLO;
+function anotarPendiente() {
+  if (!S.f || soloLectura()) return;
+  try { localStorage.setItem(PEND + S.f.id, JSON.stringify({ t: Date.now(), base: S.base || null, f: S.f })); } catch (e) {}
+}
+function borrarPendiente(id) { try { localStorage.removeItem(PEND + id); } catch (e) {} }
+function leerPendiente(id) { try { return JSON.parse(localStorage.getItem(PEND + id) || 'null'); } catch (e) { return null; } }
+const sinSello = f => JSON.stringify(Object.assign({}, f, { actualizado: 0 }));
+function recuperarPendiente() {
+  const id = S.f && S.f.id, p = id && leerPendiente(id);
+  if (!p || !p.f || p.f.id !== id) return false;
+  if (aprobado(S.f) || soloLectura()) { borrarPendiente(id); return false; }
+  const base = p.base && p.base.id === id ? p.base : S.f;
+  const mezcla = normalizar(fusionar(base, p.f, S.f));
+  if (sinSello(mezcla) === sinSello(S.f)) { borrarPendiente(id); return false; }
+  S.f = mezcla; S.sucio = true; S.error = null; anotarPendiente();
+  clearTimeout(tGuardar); tGuardar = setTimeout(guardar, 300);
+  setTimeout(() => avisoCorto('Recuperé cambios que no se habían llegado a guardar: ya los subo'), 400);
+  return true;
+}
+let tReintento = 0, nReintento = 0;
+function reintentarGuardar() {
+  clearTimeout(tReintento);
+  const ms = Math.min(30000, 3000 * Math.pow(2, nReintento++));
+  tReintento = setTimeout(() => { if (S.sucio) guardar(); }, ms);
+}
+window.addEventListener('online', () => { nReintento = 0; if (S.sucio) guardar(); else revisarAjeno(); });
+function guardarYa() { if (S.f && S.sucio) { anotarPendiente(); guardar(); } }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') guardarYa(); else revisarAjeno(); });
+window.addEventListener('pagehide', guardarYa);
+/* 4. Cambios de otro equipo. Solo con el flujo sin tocar: si hay algo mío sin guardar, lo junta el guardado (bug 10). */
+let revisando = false;
+function quieto() {
+  if (document.visibilityState === 'hidden' || !S.f || S.sucio || S.guardando) return false;
+  if (typeof enVista === 'function' && !enVista()) return false;   // en el ERP: solo con la tab Flujos a la vista
+  if ((typeof am !== 'undefined' && am) || (typeof mov !== 'undefined' && mov) || (typeof banda !== 'undefined' && banda)) return false;
+  return !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '');
+}
+async function revisarAjeno() {
+  if (revisando || !quieto()) return;
+  revisando = true;
+  try {
+    const id = S.f.id, l = await api('GET', '/api/flujos'), it = Array.isArray(l) && l.find(x => x.id === id);
+    if (!it || !it.mtime || !S.mtime || +it.mtime <= +S.mtime || !quieto() || S.f.id !== id) return;
+    const suyo = normalizar(await api('GET', '/api/flujos/' + encodeURIComponent(id)));
+    if (!quieto() || S.f.id !== id) return;
+    S.f = suyo; S.base = JSON.parse(JSON.stringify(suyo)); S.mtime = it.mtime; S.lista = l;
+    if (S.sel && S.sel !== '__datos' && !S.f.pasos.some(p => p.id === S.sel)) { S.sel = null; document.body.classList.remove('editando'); }
+    if (S.anot && !anotDe(S.anot)) S.anot = null;
+    if (S.multi && S.multi.length) S.multi = S.multi.filter(k => objDe(k));
+    fotoInicial();   // el deshacer no vuelve atrás lo que hizo el otro
+    renderLista(); renderCab();
+    if (S.vista === 'diagrama' && $('#plano')) dibujar(); else renderCuerpo();
+    renderEditor();
+    avisoCorto('Este flujo cambió en otro equipo' + (it.actualizado_por ? ' (' + it.actualizado_por + ')' : '') + ': ya lo traje');
+  } catch (e) {} finally { revisando = false; }
+}
+setInterval(revisarAjeno, 15000);
+window.addEventListener('focus', () => setTimeout(revisarAjeno, 300));
+/* 5. Historial de versiones. */
+async function verHistorial(mostrar) {
+  const box = $('#historial'); if (!box || !S.f) return;
+  S.histAbierto = S.f.id;   // queda abierto aunque se vuelva a pintar el panel (cambios de otro equipo, guardados)
+  box.innerHTML = '<div class="ayuda">Buscando las versiones…</div>';
+  let l;
+  try { l = await api('GET', '/api/flujos/' + encodeURIComponent(S.f.id) + '/versiones'); }
+  catch (e) { box.innerHTML = '<div class="ayuda">No pude traer el historial: ' + esc(e.message) + '</div>'; return; }
+  if (!Array.isArray(l) || !l.length) { box.innerHTML = '<div class="ayuda">Todavía no hay versiones anteriores.</div>'; return; }
+  const ed = !aprobado(S.f) && !soloLectura(), pl = (n, a, b) => n + ' ' + (n === 1 ? a : b);
+  box.innerHTML = '<div class="hist">' + l.map(v => '<div class="hist-v"><div><b>' + esc(hace(v.cuando)) + '</b>' + (v.por ? ' · ' + esc(v.por) : '') +
+      (v.motivo && v.motivo !== 'guardado' ? ' · ' + esc(v.motivo) : '') + '<small>' + pl(v.cajas || 0, 'caja', 'cajas') + (v.notas ? ' · ' + pl(v.notas, 'nota', 'notas') : '') + '</small></div>' +
+      (ed ? '<button class="btn chico" data-volver-version="' + v.n + '">Volver a esta</button>' : '') + '</div>').join('') + '</div>' +
+    '<div class="ayuda">Volver a una versión no borra nada: la de ahora queda primera en esta lista, y Ctrl+Z la trae de vuelta.</div>';
+  if (mostrar) box.scrollIntoView({ block: 'start', behavior: 'smooth' });   // está al pie del panel: se baja hasta la lista
+}
+async function volverAVersion(n, btn) {
+  if (!S.f || aprobado(S.f) || soloLectura()) return;
+  if (!btn.classList.contains('armado')) {
+    btn.classList.add('armado'); btn.textContent = 'Tocá de nuevo para volver';
+    setTimeout(() => { if (btn.isConnected && !btn.disabled) { btn.classList.remove('armado'); btn.textContent = 'Volver a esta'; } }, 4000);
+    return;
+  }
+  btn.disabled = true; btn.textContent = 'Volviendo…';
+  try {
+    const id = S.f.id, v = await api('GET', '/api/flujos/' + encodeURIComponent(id) + '/versiones/' + n);
+    if (!S.f || S.f.id !== id) return;
+    // El estado y las aprobaciones no vuelven atrás: volver a una versión no aprueba ni reabre nada.
+    const datos = normalizar(Object.assign(JSON.parse(JSON.stringify(v)), { id, actualizado: S.f.actualizado, estado: S.f.estado, aprobaciones: S.f.aprobaciones }));
+    if (datos.aprobaciones === undefined) delete datos.aprobaciones;
+    S.f = datos; S.anot = null; S.multi = [];
+    cambio();
+    renderLista(); renderCab();
+    if (S.vista === 'diagrama' && $('#plano')) dibujar(); else renderCuerpo();
+    renderEditor(); verHistorial();
+    avisoCorto('Listo: volviste a esa versión (Ctrl+Z la deshace)');
+  } catch (e) { btn.disabled = false; btn.classList.remove('armado'); btn.textContent = 'No se pudo: ' + e.message; }
+}
 (async () => {
   await cargarLista().catch(() => { $('#items').innerHTML = '<div class="vacio-lista">No hay conexión con el servidor. ¿Está corriendo <b>npm run dev</b> en la carpeta flujos?</div>'; });
   const h = decodeURIComponent(location.hash.slice(1));

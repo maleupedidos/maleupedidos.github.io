@@ -62,6 +62,13 @@ let _filaPut = Promise.resolve();
 async function api(metodo, url, cuerpo) {
   /* (5/12, 1076) Los nombres del ERP para nombrar una caja: proveedores, equipo y representantes. */
   if (metodo === 'GET' && url === '/api/nombres') { const l = await _rpc('flujos_nombres_pantalla', {}); return Array.isArray(l) ? l : []; }
+  /* (6/12, tanda 9, 1079) El historial de versiones de un flujo, y una versión entera. */
+  const mv = String(url).match(/^\\/api\\/flujos\\/([^/?#]+)\\/versiones(?:\\/(\\d+))?$/);
+  if (mv && metodo === 'GET') {
+    const idv = decodeURIComponent(mv[1]);
+    if (!mv[2]) { const l = await _rpc('flujo_versiones_pantalla', { id: idv }); return Array.isArray(l) ? l : []; }
+    const r = await _rpc('flujo_version_pantalla', { id: idv, n: +mv[2] }); if (!r || !r.ok) throw new Error((r && r.error) || 'no se pudo leer esa versión'); return r.flujo;
+  }
   const m = String(url).match(/^\\/api\\/flujos(?:\\/([^/?#]+))?$/);
   if (!m) throw new Error('ruta desconocida: ' + url);
   const id = m[1] ? decodeURIComponent(m[1]) : null;
@@ -87,7 +94,7 @@ async function api(metodo, url, cuerpo) {
             S.f = normalizar(fusionar(datos, S.f, mezcla)); S.base = JSON.parse(JSON.stringify(mezcla));
             S.sel = sel && S.f.pasos.some(p => p.id === sel) ? sel : (sel === '__datos' ? sel : null);
             S.anot = an && (S.f.anotaciones || []).some(a => a.id === an) ? an : null;
-            setTimeout(() => { try { renderCab(); renderCuerpo(); } catch (e) {} }, 0);
+            setTimeout(() => { try { renderCab(); renderCuerpo(); avisoCorto('Este flujo cambió en otro equipo: junté tus cambios con los suyos'); } catch (e) {} }, 0);
           }
           return Object.assign({}, res, { base: mezcla });
         }
