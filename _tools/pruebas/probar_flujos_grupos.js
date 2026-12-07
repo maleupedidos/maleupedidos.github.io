@@ -129,7 +129,9 @@ const pos = (fr, id) => fr.evaluate(i => { const o = S.f.pasos.find(p => p.id ==
   assert(await cerrado(), 'elegir varias abrió el panel');
   assert(await fr.locator('#selbar').isVisible(), 'no apareció la barrita');
   const sb = await fr.locator('#selbar').boundingBox(), b3 = await fr.locator('[data-caja="p3"]').boundingBox();
-  assert(sb.y + sb.height <= b3.y + 2, 'la barrita no está arriba de la selección');
+  // (tanda C, N-P2-2) arriba de la selección, salvo que ahí tape otra caja: entonces abajo
+  const tapaOtra = await fr.evaluate(() => { const b = document.getElementById('selbar').getBoundingClientRect(); return [...document.querySelectorAll('#plano [data-caja]')].some(e => { const q = e.getBoundingClientRect(); return b.left < q.right && b.right > q.left && b.top < q.bottom && b.bottom > q.top; }); });
+  assert(!tapaOtra && (sb.y + sb.height <= b3.y + 2 || sb.y >= b3.y + b3.height - 2), 'la barrita tapa una caja o está encima de la selección');
   await fr.locator('#selbar [data-agrupar]').click(); await T(300);
   const gg = await fr.evaluate(() => [S.f.pasos.find(p => p.id === 'p3').grupo, S.f.pasos.find(p => p.id === 'p4').grupo]);
   assert(gg[0] && gg[0] === gg[1], 'la barrita no agrupó'); assert(await fr.locator('#selbar [data-desagrupar]').isVisible());

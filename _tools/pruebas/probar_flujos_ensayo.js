@@ -220,6 +220,8 @@ async function ensayo(br, nombre, opc, tactil) {
     const bq = await ifr();
     if (tactil) await page.touchscreen.tap(pv.x + bq.x, pv.y + bq.y); else await page.mouse.click(pv.x + bq.x, pv.y + bq.y);
     await T(300);
+    // (tanda C) «Listo» cierra el panel: como Tadeo, lo abre con la franja de la derecha para cambiar el estado
+    if (await fr().evaluate(() => document.body.classList.contains('der-cerrada'))) await toca('#editor [data-plegar]');
     await toca('[data-estado="ok"]');
   }
   await page.keyboard.press('Escape'); await T(200);

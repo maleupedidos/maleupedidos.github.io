@@ -105,7 +105,7 @@ const seVe = (fr, id) => fr.evaluate(id => { const e = document.querySelector('#
     const c4 = await ifrXY(page, await fr.evaluate(() => window.__c4));
     await page.mouse.click(c4.x, c4.y); await T(300);
     assert.strictEqual((await estado(fr)).act, 'c4', 'clic en la caja no fue a ella');
-    assert.ok(await fr.evaluate(() => document.querySelector('#presCard [data-pres="1"]').disabled), '«Siguiente» sigue prendido en el último');
+    assert.ok(await fr.evaluate(() => !document.querySelector('#presCard [data-pres="1"]') && /Terminar/.test(document.getElementById('presCard').textContent)), 'el último no dice «Terminar»');   // (tanda C) en vez de «Siguiente» apagado
     await tecla(page, 'Home'); assert.strictEqual((await estado(fr)).act, 'c1');
     await tecla(page, 'End'); assert.strictEqual((await estado(fr)).act, 'c4');
     await fr.locator('#presCard [data-pres="-1"]').click(); await T(300); assert.strictEqual((await estado(fr)).act, 'c3');

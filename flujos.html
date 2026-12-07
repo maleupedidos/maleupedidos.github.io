@@ -162,6 +162,7 @@ body.con-shift #selbar{visibility:hidden}
 @media (pointer:coarse){#selbar button{min-height:44px;padding:10px 15px;font-size:14px}}
 #selbar .alin-menu{display:none;position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);background:#fff;border:1px solid var(--cd);border-radius:10px;padding:4px;box-shadow:var(--shl);grid-template-columns:repeat(3,auto);gap:2px;width:max-content}
 #selbar.abierto .alin-menu{display:grid}
+#selbar.sube .alin-menu{top:auto;bottom:calc(100% + 6px)}
 #selbar .alin-menu button{display:flex;align-items:center;gap:8px;font-weight:500;text-align:left;white-space:nowrap}
 #selbar .alin-menu button svg{flex:none;color:var(--b)}
 #selbar .alin-menu button:disabled{opacity:.35;cursor:default}
@@ -310,6 +311,9 @@ body.presentando #plano .caja-mas,body.presentando #plano .c-tir,body.presentand
 .pres-det{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:6px 18px;margin-top:8px;font-size:13.5px;max-height:30vh;overflow:auto}
 .pres-det b{display:block;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink4,#9a8b80)}
 .pres-det p{margin:1px 0 0;white-space:pre-wrap}
+.pres-sal{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px}
+.pres-sal li{padding:4px 10px;border-radius:999px;background:#fff6ef;border:1px solid #f0cfb6}
+.pres-sal .pres-si{color:var(--o,#e07b39)}
 .pres-nav{display:flex;align-items:center;gap:8px;margin-top:10px}
 .pres-nav .pres-barra{flex:1;height:4px;border-radius:2px;background:#f0e8e1;overflow:hidden}
 .pres-nav .pres-barra i{display:block;height:100%;background:#e07b39}
@@ -701,6 +705,8 @@ function faltaParaAprobar(f) {
   if (r) out.push(pl(r, 'paso en rojo', 'pasos en rojo'));
   if (a) out.push(pl(a, 'paso en amarillo', 'pasos en amarillo'));
   if (ar) out.push(pl(ar, 'arreglo sin hacer', 'arreglos sin hacer'));
+  const co = (f.pasos || []).reduce((n, p) => n + (p.comentarios || []).filter(h => !h.ok).length, 0);
+  if (co) out.push(pl(co, 'comentario sin resolver', 'comentarios sin resolver'));
   return out;
 }
 const unirY = xs => xs.length <= 1 ? (xs[0] || '') : xs.slice(0, -1).join(', ') + ' y ' + xs[xs.length - 1];
@@ -743,7 +749,27 @@ const ICO_CAJA = {
   espera: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
 };
 // Numeración: solo los pasos, en el orden del arreglo; las demás formas se saltean. En un mapa no hay números.
-function numeros(f) { f = f || S.f; const m = {}; let n = 0; if (f && f.tipo !== 'mapa') f.pasos.forEach(p => { if (esPaso(p)) m[p.id] = ++n; }); return m; }
+/* (7/12, tanda C) El orden de lectura: desde el inicio, siguiendo las flechas (las dos salidas de una decisión van
+   seguidas: «si sí → 2, si no → 3»). Lo suelto, por dónde está (de arriba abajo, de izquierda a derecha). Los números,
+   la lista de Pasos, el panel y la presentación usan este orden; antes era el de creación. */
+let _ordenMemo = null;
+function ordenLectura(f) {
+  f = f || S.f; if (!f) return [];
+  const ps = f.pasos || [];
+  const firma = ps.map(p => p.id + ':' + (p.siguientes || []).map(x => x.a).join(',') + ':' + (p.pos ? p.pos.x + ',' + p.pos.y : '') + ':' + formaDe(p)).join('|');
+  if (_ordenMemo && _ordenMemo.f === f && _ordenMemo.firma === firma) return _ordenMemo.out;
+  const byId = new Map(ps.map(p => [p.id, p])), entra = new Set();
+  ps.forEach(p => (p.siguientes || []).forEach(x => entra.add(x.a)));
+  const P = p => p.pos || { x: 0, y: 0 }, porLugar = (a, b) => (P(a).y - P(b).y) || (P(a).x - P(b).x);
+  const raices = ps.filter(p => !entra.has(p.id)).sort((a, b) => ((formaDe(b) === 'inicio') - (formaDe(a) === 'inicio')) || (((b.siguientes || []).length > 0) - ((a.siguientes || []).length > 0)) || porLugar(a, b));
+  const visto = new Set(), out = [];
+  const recorrer = r => { if (visto.has(r.id)) return; const q = [r]; visto.add(r.id); while (q.length) { const p = q.shift(); out.push(p); (p.siguientes || []).map(x => byId.get(x.a)).filter(x => x && !visto.has(x.id)).forEach(x => { visto.add(x.id); q.push(x); }); } };
+  raices.forEach(recorrer);
+  ps.slice().sort(porLugar).forEach(recorrer);   // un ciclo sin entrada
+  _ordenMemo = { f, firma, out };
+  return out;
+}
+function numeros(f) { f = f || S.f; const m = {}; let n = 0; if (f && f.tipo !== 'mapa') ordenLectura(f).forEach(p => { if (esPaso(p)) m[p.id] = ++n; }); return m; }
 function resumen(f) { const ps = f.pasos.filter(esPaso); return { pasos: f.tipo === 'mapa' ? f.pasos.length : ps.length, rojos: ps.filter(p => p.estado === 'rojo').length, amarillos: ps.filter(p => p.estado === 'amarillo').length }; }
 function nuevaCaja(k) {
   // (5/12, bug 16) Nacen SIN título: el «Paso nuevo» / «Persona» / «Nota» es un relleno que se ve en gris y no se guarda,
@@ -869,6 +895,7 @@ async function abrir(id, sinHash) {
   S.sel = null; S.anot = null; S.nuevaFlecha = null; pintarAyudaFlecha(); fotoInicial();
   recuperarPendiente();   // (6/12, tanda 9) lo que quedó sin subir en este equipo
   if (!sinHash) history.replaceState(null, '', '#' + id);
+  try { localStorage.setItem('flujos_ultimo', id); } catch (e) {}
   // (5/12, bug 12) En el iPad (o una ventana angosta) con las dos columnas abiertas, al diagrama le quedaban 338 px y el
   // título se cortaba: al abrir un flujo se pliega la lista de flujos (se abre con la franja de la izquierda).
   if (innerWidth < 1180 && innerWidth >= 900 && !document.body.classList.contains('izq-cerrada')) plegar('izq', true);
@@ -958,6 +985,7 @@ function cambio(diagrama) {
     setTimeout(async () => { try { if (S.f && S.f.id === id) { await abrir(id); renderTodo(); } } catch (e) {} }, 0);
     return;
   }
+  quienDeCarriles(S.f);
   anotarCambio();
   S.sucio = true; S.error = null; anotarPendiente(); pintarGuardado();
   clearTimeout(tGuardar); tGuardar = setTimeout(guardar, 700);
@@ -1944,7 +1972,15 @@ function pintarSelbar() {
   b.style.left = Math.max(l.left + 8, Math.min((r.l + r.rr) / 2 - b.offsetWidth / 2, l.right - b.offsetWidth - 8)) + 'px';
   // Como Miro: arriba de la forma y de sus tiradores; si no entra arriba, abajo (nunca tapando el círculo de girar).
   const sep = matchMedia('(pointer:coarse)').matches ? 26 : 10, arriba = r.t - b.offsetHeight - sep;   // en el iPad el tirador se agarra en 44 px
-  b.style.top = (arriba >= l.top + 8 ? arriba : Math.min(r.bb + sep, l.bottom - b.offsetHeight - 8)) + 'px';
+  const abajo = Math.min(r.bb + sep, l.bottom - b.offsetHeight - 8), bl = parseFloat(b.style.left), bw = b.offsetWidth, bh = b.offsetHeight;
+  const otras = [...document.querySelectorAll('#plano [data-caja]')].filter(e => !ks.includes('c:' + e.dataset.caja)).map(e => e.getBoundingClientRect());
+  const barras = [...document.querySelectorAll('#flota .flota-der, #flota .flota-izq > *, #flota .minimapa, .herr')].map(e => e.getBoundingClientRect()).filter(q => q.width);
+  const area = (q, t) => Math.max(0, Math.min(bl + bw, q.right) - Math.max(bl, q.left)) * Math.max(0, Math.min(t + bh, q.bottom) - Math.max(t, q.top));
+  const tapa = t => otras.reduce((s, q) => s + area(q, t), 0) + barras.reduce((s, q) => s + 1000 * area(q, t), 0);
+  let top = arriba >= l.top + 8 ? arriba : abajo;
+  if (top === arriba && tapa(arriba) > 0 && tapa(abajo) < tapa(arriba)) top = abajo;
+  b.style.top = top + 'px';
+  b.classList.toggle('sube', top + bh / 2 > l.top + l.height / 2);
 }
 /* ───────── (6/12, Tadeo vía Organizador: «que todas las cajas queden con el mismo espacio», copiando a Miro) Con varias
    elegidas, la barrita ofrece Alinear ▾: izquierda / centro / derecha, arriba / medio / abajo, y Distribuir en vertical u
@@ -2254,7 +2290,7 @@ function renderPasos() {
   const nums = numeros(f);
   // «Sigue a»: un paso se nombra por su número; las otras formas, por su título.
   const ref = s => { const x = f.pasos.find(q => q.id === s.a); return !x ? '' : (esPaso(x) ? nums[x.id] : '«' + esc(x.titulo || FORMAS[formaDe(x)].t) + '»') + (s.si ? ' (' + esc(s.si) + ')' : ''); };
-  f.pasos.forEach(p => {
+  (f.tipo === 'mapa' ? f.pasos : ordenLectura(f)).forEach(p => {
     const sig = p.siguientes.map(ref).filter(Boolean);
     if (!esPaso(p)) { h += tarjForma(p, sig.length ? '<div class="titulillo">Sigue a: ' + sig.join(', ') + '</div>' : ''); return; }
     h += '<div class="tarj ' + p.estado + (S.sel === p.id ? ' sel' : '') + '" data-tarj="' + p.id + '">' +
@@ -2295,7 +2331,7 @@ function renderPreguntas() {
 function renderArreglos() {
   const f = S.f;
   const conArreglo = new Set(f.arreglos.map(a => a.paso));
-  const nums = numeros(f), pasos = f.pasos.filter(esPaso);
+  const nums = numeros(f), pasos = ordenLectura(f).filter(esPaso);
   const rojosSin = pasos.filter(p => p.estado === 'rojo' && !conArreglo.has(p.id));
   let h = '<div class="pila"><div class="ayuda">Cada caja roja es un arreglo. Se le manda al Organizador, no a Backend.</div>';
   rojosSin.forEach(p => { h += '<div class="tarj rojo"><div class="fila"><span style="flex:1"><b>' + nums[p.id] + ' · ' + esc(p.titulo) + '</b> está en rojo y no tiene arreglo.</span><button class="btn chico" data-a-desde="' + p.id + '">Crear arreglo</button></div></div>'; });
@@ -2394,7 +2430,7 @@ function renderEditor() {
       bloqueComentarios(p) + '</div>';
     return;
   }
-  const nums = numeros(f), ordenPasos = f.pasos.filter(esPaso), i = ordenPasos.indexOf(p);
+  const nums = numeros(f), ordenPasos = ordenLectura(f).filter(esPaso), i = ordenPasos.indexOf(p);
   if (esMapa()) {
     ed.innerHTML =
       '<div class="ed-cab"><b>Caja</b><button class="btn chico" data-duplicar title="Duplicar (Ctrl+D)">Duplicar</button><button class="btn chico peligro" data-borrar-paso data-etq="Borrar" title="Borrar esta caja (tecla Supr)">Borrar</button><button class="btn chico" data-cerrar>Listo</button></div>' +
@@ -2439,7 +2475,7 @@ function bloqueEstado(f) {
   return '<div><label class="lbl" for="d_estado">Cómo está el flujo</label><select id="d_estado" class="campo" data-d="estado">' + opciones + '</select>' +
     (falta.length
       ? '<div class="aviso-aprobar" data-falta>No se puede aprobar todavía: ' + (falta.length === 1 && /^1 /.test(falta[0]) ? 'queda ' : 'quedan ') + esc(unirY(falta)) + '.</div>'
-      : '<div class="listo-aprobar">Está todo en verde: se puede aprobar.' + (puede ? '' : ' Lo aprueba Tadeo.') + '</div>') +
+      : '<div class="listo-aprobar">Se puede aprobar: no quedan pasos en amarillo ni en rojo, ni preguntas, arreglos o comentarios abiertos.' + (puede ? '' : ' Lo aprueba Tadeo.') + '</div>') +
     '<div class="ayuda">Antes de aprobar: que el porqué de cada decisión esté escrito en el texto del paso. Al aprobar, Preguntas y Arreglos dejan de verse (quedan en «Ver historia»).</div></div>';
 }
 function renderDatos() {
@@ -2599,7 +2635,7 @@ $('#editor').addEventListener('change', e => {
 });
 $('#editor').addEventListener('click', async e => {
   const f = S.f;
-  if (e.target.closest('[data-cerrar]')) { S.histAbierto = null; S.sel = null; document.body.classList.remove('editando'); renderEditor(); document.querySelectorAll('.sel').forEach(x => x.classList.remove('sel')); return; }
+  if (e.target.closest('[data-cerrar]')) { S.histAbierto = null; S.sel = null; document.body.classList.remove('editando'); renderEditor(); document.querySelectorAll('.sel').forEach(x => x.classList.remove('sel')); plegar('der', true); return; }
   if (!f) return;
   if (e.target.closest('[data-historial]')) return verHistorial(true);
   const vv = e.target.closest('[data-volver-version]'); if (vv) return volverAVersion(+vv.dataset.volverVersion, vv);
@@ -2695,6 +2731,7 @@ function agregarHija(id) {
   f.pasos.splice(f.pasos.indexOf(d)+1,0,p);trasAgregar(p);
 }
 function trasAgregar(p) {
+  if (p && p.pos) alCarril(p);
   cambio(); renderCab(); renderCuerpo(); seleccionar(p.id);
   if (document.body.classList.contains('der-cerrada')) plegar('der', false);   // una caja nueva se nombra: el panel sí se abre
   setTimeout(() => { const t = $('#e_titulo'); if (t) { t.focus({preventScroll:true}); t.select(); } }, 30);
@@ -3141,7 +3178,7 @@ function medidasEstirar(b, ex, ey, hx, hy, minW, minH, e, red) {
   }
   return { w: hx ? Math.max(minW, red(w)) : b.w, h: hy ? Math.max(minH, red(h)) : b.h };
 }
-const soltarRz = () => { if (!rz) return; const m = rz; rz = null; if (m.activo) { cambio(false); dibujar(); } };
+const soltarRz = () => { if (!rz) return; const m = rz; rz = null; if (m.activo) { cambio(false); dibujar(); renderEditor(); } };
 document.addEventListener('pointerup', soltarRz);
 document.addEventListener('pointercancel', soltarRz);
 /* (6/12, Tadeo: girarla «como en Word») El círculo de arriba gira la llave o la caja de anotación a cualquier ángulo,
@@ -3262,8 +3299,8 @@ function agregarAnot(tipo) {
     a.titulo = ''; a.color = 'crema';
   }
   if (tipo === 'llave') {
-    a.ang = 180; a.w = LLAVE_T; a.texto = '';
-    if (elSel) { a.pos = { x: sel.pos.x - 40, y: sel.pos.y - 10 }; a.h = g10(elSel.offsetHeight + 20); }
+    a.ang = 0; a.w = LLAVE_T; a.texto = '';
+    if (elSel) { a.pos = { x: sel.pos.x + elSel.offsetWidth + 14, y: sel.pos.y - 10 }; a.h = g10(elSel.offsetHeight + 20); }
     else { a.pos = { x: g10(c.x), y: g10(c.y - 80) }; a.h = 160; }
   }
   if (a.tipo === 'texto') a.pos = lugarLibre(a.pos, { w: a.w, h: 30 });
@@ -3273,7 +3310,7 @@ function agregarAnot(tipo) {
   for (let n = 0; n < 30 && (f.anotaciones || []).some(b => b.pos && Math.abs(b.pos.x - a.pos.x) < 24 && Math.abs(b.pos.y - a.pos.y) < 24); n++) { a.pos.x += 30; a.pos.y += 30; }
   (f.anotaciones = f.anotaciones || []).push(a);
   S.sel = null; S.anot = a.id; cambio(false);
-  dibujar().then(() => { anotSeleccionar(a.id); anotEditarEnLugar(a.id); });
+  dibujar().then(() => { anotSeleccionar(a.id); if (a.tipo !== 'llave') anotEditarEnLugar(a.id); });
 }
 // La flecha libre se dibuja con dos clics: donde arranca y donde termina (una caja, o un lugar vacío). Con un paso
 // elegido arranca de él, y alcanza con un clic.
@@ -3663,7 +3700,8 @@ document.addEventListener('mousemove', e => {
 // T: el próximo clic pone un texto ahí y se escribe de una.
 function empezarTexto() { S.nuevaFlecha = { texto: true }; pintarAyudaFlecha(); }
 function ponerTexto(pos) {
-  const a = { id: nuevoId(), tipo: 'texto', pos: lugarLibre(pos, { w: 200, h: 30 }), w: 200, texto: '' };
+  const lib = lugarLibre(pos, { w: 200, h: 30 }), cerca = Math.hypot(lib.x - pos.x, lib.y - pos.y) <= 320;   // (7/12, tanda C) nunca lejos del clic
+  const a = { id: nuevoId(), tipo: 'texto', pos: cerca ? lib : { x: g10(pos.x), y: g10(pos.y) }, w: 200, texto: '' };
   (S.f.anotaciones = S.f.anotaciones || []).push(a);
   S.sel = null; S.anot = a.id; cambio(false);
   dibujar().then(() => { anotSeleccionar(a.id); anotEditarEnLugar(a.id); });
@@ -5001,6 +5039,32 @@ function enCarril(a, i) {
     const o = objDe(k), q = k[0] === 'c' ? cajaPlano(o) : rectAnot(o), cy = q.y + q.h / 2; return cy >= y0 && cy < y1;
   });
 }
+/* (7/12, tanda C) En qué carril está una caja (por su centro): el pool, el número y el nombre. */
+function carrilDe(p, f) {
+  f = f || S.f; if (!p || !p.pos || !f) return null;
+  const q = cajaPlano(p), cx = q.x + q.w / 2, cy = q.y + q.h / 2;
+  for (const a of (f.anotaciones || [])) {
+    if (a.tipo !== 'caja' || !a.carriles || !a.carriles.length || !a.pos) continue;
+    if (cx <= a.pos.x || cx >= a.pos.x + a.w || cy <= a.pos.y || cy >= a.pos.y + a.h) continue;
+    const hs = altosCarriles(a); let y = a.pos.y;
+    for (let i = 0; i < hs.length; i++) { if (cy < y + hs[i] || i === hs.length - 1) return { a, i, y0: y, y1: y + hs[i], t: (a.carriles[i].t || '').trim() }; y += hs[i]; }
+  }
+  return null;
+}
+// El «quién» de una caja adentro de un carril con nombre es el del carril (como en Lucidchart): se pone en cada cambio.
+function quienDeCarriles(f) {
+  f = f || S.f; if (!f || !(f.anotaciones || []).some(a => a.carriles)) return;
+  f.pasos.forEach(p => { if (!esPaso(p)) return; const c = carrilDe(p, f); if (c && c.t && p.quien !== c.t) p.quien = c.t; });
+}
+// Una caja nueva adentro de los carriles queda entera en el carril de su centro (no cruzada sobre la raya).
+function alCarril(p) {
+  const c = carrilDe(p); if (!c) return;
+  const h = altoCaja(p), w = anchoCaja(p), aire = 10;
+  if (h + 2 * aire <= c.y1 - c.y0) p.pos = { x: p.pos.x, y: g10(Math.min(Math.max(p.pos.y, c.y0 + aire), c.y1 - h - aire)) };
+  else p.pos = { x: p.pos.x, y: g10(c.y0 + (c.y1 - c.y0 - h) / 2) };
+  for (let n = 0; n < 20 && S.f.pasos.some(q => q !== p && q.pos && q.pos.x < p.pos.x + w + 20 && q.pos.x + anchoCaja(q) + 20 > p.pos.x && q.pos.y < p.pos.y + h && q.pos.y + altoCaja(q) > p.pos.y); n++) p.pos = { x: g10(p.pos.x + w + 40), y: p.pos.y };
+  if (c.t && esPaso(p)) p.quien = c.t;
+}
 function correrClaves(ks, dy) {
   ks.forEach(k => { const o = objDe(k); if (!o) return; if (o.pos) o.pos = { x: o.pos.x, y: o.pos.y + dy }; ['de', 'a'].forEach(e => { if (o[e] && o[e].id == null && o[e].y != null) o[e] = { x: o[e].x, y: o[e].y + dy }; }); });
 }
@@ -5400,7 +5464,7 @@ window.addEventListener('resize', () => { if ($('#comPop')) ubicarCom(); });
 const PRES = { orden: [], i: 0, antes: null };
 function ordenPresentacion() {
   const f = S.f; if (!f) return [];
-  if (f.tipo !== 'mapa') { const ps = f.pasos.filter(p => esPaso(p) && p.pos); if (ps.length) return ps.map(p => p.id); }
+  if (f.tipo !== 'mapa') { const ps = ordenLectura(f).filter(p => p.pos && formaDe(p) !== 'nota'); if (ps.some(esPaso)) return ps.map(p => p.id); }
   return f.pasos.filter(p => p.pos && formaDe(p) !== 'nota').slice().sort((a, b) => (a.pos.y - b.pos.y) || (a.pos.x - b.pos.x)).map(p => p.id);
 }
 function presentar() {
@@ -5446,15 +5510,20 @@ function pintarPresentacion(p) {
   const det = esPaso(p) && !esMapa()
     ? campo('En la vida real', p.realidad) + campo('Pantalla y botón del ERP', p.pantalla) + campo('Qué registra el ERP', p.registra) + (p.estado === 'rojo' ? campo('Qué no coincide', p.diferencia) : '')
     : campo('Aclaración', p.texto);
-  const abiertos = (p.comentarios || []).filter(h => !h.ok).length;
+  const abiertos = (p.comentarios || []).filter(h => !h.ok);
+  // las salidas: en una decisión es lo que más hay que explicar («si sí → 2, si no → 3»)
+  const sal = (p.siguientes || []).map(x => { const q = S.f.pasos.find(z => z.id === x.a); if (!q) return ''; const nom = (nums[q.id] ? nums[q.id] + ' · ' : '') + (q.titulo || nombreForma(formaDe(q)));
+    return '<li>' + (x.si ? 'Si <b class="pres-si">' + esc(x.si) + '</b> → ' : '→ ') + esc(nom) + '</li>'; }).filter(Boolean);
+  const salidas = sal.length && (formaDe(p) === 'decision' || sal.length > 1) ? '<ul class="pres-sal">' + sal.join('') + '</ul>' : '';
+  const quien = p.quien || ((carrilDe(p) || {}).t || '');
   card.innerHTML = '<div class="pres-top"><span class="pres-n">' + (nums[p.id] === i + 1 ? 'Paso ' + (i + 1) + ' de ' + n : (nums[p.id] ? 'Paso ' + nums[p.id] : nombreForma(formaDe(p))) + ' · ' + (i + 1) + ' de ' + n) + '</span>' +
-    (p.quien ? '<span class="pres-quien">' + esc(p.quien) + '</span>' : '') + (est && !esMapa() ? '<span class="pres-est">' + esc(est.t) + '</span>' : '') + '</div>' +
+    (quien ? '<span class="pres-quien">Lo hace: <b>' + esc(quien) + '</b></span>' : '') + (est && !esMapa() && esPaso(p) ? '<span class="pres-est">' + esc(est.t) + '</span>' : '') + '</div>' +
     '<div class="pres-tit">' + (p.titulo ? esc(p.titulo) : '<i class="vacio">' + esc(relleno(p)) + '</i>') + '</div>' +
-    (det ? '<div class="pres-det">' + det + '</div>' : '') +
-    (abiertos ? '<div class="pres-det"><div><b>Comentarios sin resolver</b><p>' + abiertos + '</p></div></div>' : '') +
+    salidas + (det ? '<div class="pres-det">' + det + '</div>' : '') +
+    (abiertos.length ? '<div class="pres-det"><div><b>Comentarios sin resolver (' + abiertos.length + ')</b>' + abiertos.map(h => '<p>' + (h.por ? '<i>' + esc(h.por) + ':</i> ' : '') + esc(h.texto || '') + '</p>').join('') + '</div></div>' : '') +
     '<div class="pres-nav"><button type="button" class="btn chico" data-pres="-1"' + (i ? '' : ' disabled') + ' aria-label="Paso anterior">&#8592; Anterior</button>' +
     '<span class="pres-barra" aria-hidden="true"><i style="width:' + Math.round((i + 1) / n * 100) + '%"></i></span>' +
-    '<button type="button" class="btn chico prim" data-pres="1"' + (i < n - 1 ? '' : ' disabled') + ' aria-label="Paso siguiente">Siguiente &#8594;</button>' +
+    (i < n - 1 ? '<button type="button" class="btn chico prim" data-pres="1" aria-label="Paso siguiente">Siguiente &#8594;</button>' : '<button type="button" class="btn chico prim" data-pres-salir aria-label="Terminar la presentación">Terminar</button>') +
     '<button type="button" class="btn chico" data-pres-salir title="Esc">Salir</button></div>';
 }
 function salirPresentacion() {
@@ -5544,8 +5613,10 @@ async function armarPlantilla(k) {
 }
 (async () => {
   await cargarLista().catch(() => { $('#items').innerHTML = '<div class="vacio-lista">No hay conexión con el servidor. ¿Está corriendo <b>npm run dev</b> en la carpeta flujos?</div>'; });
-  const h = decodeURIComponent(location.hash.slice(1));
-  if (h && S.lista.some(f => f.id === h)) await abrir(h, true); else renderTodo();
+  let h = decodeURIComponent(location.hash.slice(1));
+  // (7/12, tanda C) al recargar vuelve al último flujo abierto en este equipo; sin ninguno, la lista queda a la vista
+  if (!(h && S.lista.some(f => f.id === h))) { let u = ''; try { u = localStorage.getItem('flujos_ultimo') || ''; } catch (e) {} h = S.lista.some(f => f.id === u) ? u : ''; }
+  if (h) await abrir(h, true); else { if (document.body.classList.contains('izq-cerrada')) plegar('izq', false); renderTodo(); }
 })();
 </script>
 </body>

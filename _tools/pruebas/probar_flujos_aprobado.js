@@ -31,7 +31,7 @@ const leer = (id) => DATOS ? JSON.parse(fs.readFileSync(path.join(DATOS, id + '.
   // 2) En verde: se aprueba.
   await pg.click('[data-abrir="prueba-verde"]'); await T(800);
   await pg.click('#btnDatos'); await T(500);
-  chk('en verde dice que se puede aprobar', await pg.evaluate(() => /todo en verde/.test((document.querySelector('.listo-aprobar') || {}).textContent || '')));
+  chk('en verde dice que se puede aprobar', await pg.evaluate(() => /Se puede aprobar/.test((document.querySelector('.listo-aprobar') || {}).textContent || '')));
   await pg.selectOption('#d_estado', 'aprobado'); await T(1500);
   const a2 = await pg.evaluate(() => ({ cls: document.body.classList.contains('aprobado'), tabs: Array.from(document.querySelectorAll('#tabs .tab')).map((b) => b.textContent.trim()),
     hist: !!document.querySelector('#tabs [data-vista="historia"]'), sello: !!document.querySelector('.sello-aprobado'), ley: !!(document.querySelector('.leyenda') || {}).offsetParent }));
