@@ -117,14 +117,15 @@ const verMas = (fr, id, cual) => fr.evaluate(([i, c]) => { document.querySelecto
   await page.mouse.up(); await T(500);
   let p1 = await paso_(fr, 'c1'); n1 = await cuenta(fr);
   assert(enMedio.destino && enMedio.linea && p1.siguientes.some(s => s.a === 'c3') && n1.c === n0.c, 'arrastrar el «+» no conectó: ' + JSON.stringify({ enMedio, sig: p1.siguientes, n1 }));
-  // Soltado en el vacío: una caja nueva ahí, conectada.
+  // Soltado en el vacío (v1531, como Miro): abre el menú de creación rápida; elegir «Paso» la crea ahí, conectada.
   await tecla(page, 'Escape'); await clicEn(page, fr, 300, 540);
   const vac = await enPantalla(fr, 760, 820);
   b = await enIframe(fr, '#plano [data-caja-hija="c3"]');
-  await page.mouse.move(b.x, b.y); await page.mouse.down(); await page.mouse.move(vac.x, vac.y, { steps: 14 }); await page.mouse.up(); await T(700);
+  await page.mouse.move(b.x, b.y); await page.mouse.down(); await page.mouse.move(vac.x, vac.y, { steps: 14 }); await page.mouse.up(); await T(400);
+  const bm = await enIframe(fr, '#menuRapido [data-rapida="paso"]'); await page.mouse.click(bm.x, bm.y); await T(700);
   const c3 = await paso_(fr, 'c3'), n2 = await cuenta(fr), nueva = c3.siguientes.length ? await paso_(fr, c3.siguientes[0].a) : null;
   assert(n2.c === n0.c + 1 && nueva && Math.abs(nueva.pos.x + 110 - 760) < 30 && Math.abs(nueva.pos.y - 790) < 40, 'soltar en el vacío no creó la caja conectada ahí: ' + JSON.stringify({ n2, nueva: nueva && nueva.pos }));
-  pasa('arrastrar el «+» hasta otra caja la conecta; soltado en el vacío crea una conectada ahí (#108 #111)');
+  pasa('arrastrar el «+» hasta otra caja la conecta; soltado en el vacío y elegido «Paso» en el menú rápido, crea una conectada ahí (#108 #111)');
   await fr.evaluate(() => { document.activeElement && document.activeElement.blur(); }); await tecla(page, 'Escape');
 
   // 3. L dibuja una flecha; Shift la deja horizontal; Ctrl la deja suelta sobre una caja.

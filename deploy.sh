@@ -34,11 +34,9 @@ node _tools/build.js | sed 's/^/    /' || fallar "El build no compilo — no se 
 # app.html: si Code.js cambio una regla, CRM > Hoy desde la base la tiene que tener.
 node _tools/copiar_motor.js ../estancias | sed 's/^/    /'
 node _tools/copiar_motor.js --chequear ../estancias >/dev/null 2>&1 || fallar "No pude copiar el motor de las jugadas de ../estancias — no se publica nada."
-# (2/12/2026, 995) La tab Flujos (flujos.html) sale de la app local ../flujos. Si la app cambió y nadie la volvió a armar,
-# AVISA (no frena: una urgencia no tiene por qué esperar a la pantalla de flujos). Se arma con: node _tools/flujos_armar.js
-if [ -f ../flujos/public/index.html ] && ! node _tools/flujos_armar.js --chequear >/dev/null 2>&1; then
-  echo "${YEL:-}    AVISO: flujos.html quedó atrás de la app local de flujos (../flujos). Corré: node _tools/flujos_armar.js${RST:-}"
-fi
+# (2/12/2026, 995) La tab Flujos (flujos.html) salía de la app local ../flujos con _tools/flujos_armar.js.
+# (7/12/2026, v1531) Desde la tanda D (v1527) flujos.html se edita DIRECTO y la app local quedó atrás: el aviso que
+# decía «corré flujos_armar.js» invitaba a borrar las tandas D y E. Se sacó; el armador ya no escribe sin FLUJOS_ARMAR_FORZAR=1.
 
 # ── 1. Rama y sincronia con origin ───────────────────────────────────────────
 echo "$(date +%H:%M:%S) → [1/8] Sincronia con origin…"

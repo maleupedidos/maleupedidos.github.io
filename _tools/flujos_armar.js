@@ -125,6 +125,13 @@ body.solo #titulo,body.solo #editorIn input,body.solo #editorIn textarea,body.so
 body.solo #editorIn .estados button,body.solo #editorIn .formas button,body.solo #cuerpo input,body.solo #cuerpo textarea{pointer-events:none}
 `;
 
+/* (7/12/2026, v1531) DESDE LA TANDA D (v1527) flujos.html SE EDITA DIRECTO: las tandas D, E y v1531 están solo ahí, y
+   flujos/public/index.html quedó atrás. Armar desde la app local las BORRA (pasó el 7/12 18:24: se recuperó con git).
+   Por eso no escribe nada salvo con FLUJOS_ARMAR_FORZAR=1, y solo después de pasar esos cambios a la app local. */
+if (!process.argv.includes('--chequear') && !process.env.FLUJOS_ARMAR_FORZAR) {
+  console.error('flujos_armar: NO se arma. flujos.html se edita directo desde el 7/12/2026 (tanda D); la app local está atrás y armar borraría las tandas D, E y v1531.');
+  process.exit(1);
+}
 const nuevo = armar(fs.readFileSync(ORIGEN, 'utf8'));
 if (process.argv.includes('--chequear')) {
   const hoy = fs.existsSync(DESTINO) ? fs.readFileSync(DESTINO, 'utf8').replace(/\r\n/g, '\n') : '';
