@@ -111,6 +111,7 @@ const chk = (c, m, x) => { if (c) { ok++; console.log('  ok  ', m); } else { mal
 
   // 5. Mover: el texto; la flecha que sale de él lo sigue.
   const d0 = await D.evaluate(() => document.querySelector('#aflechas g[data-tipo="flecha"]:last-of-type .fl').getAttribute('d'));
+  await pg.keyboard.press('Escape'); await T(200);   // (6/12, tanda 6) la flecha recién hecha queda elegida y su barrita (como Miro) tapa el texto
   await pg.mouse.move(bt.x + 40, bt.y + 12); await pg.mouse.down(); await pg.mouse.move(bt.x + 140, bt.y + 90, { steps: 6 }); await pg.mouse.up(); await T(400);
   A = await an(); const tx2 = A.find(a => a.id === tx.id);
   chk(tx2.pos.x !== tx.pos.x && tx2.pos.y !== tx.pos.y, 'el texto se movió', [tx.pos, tx2.pos]);

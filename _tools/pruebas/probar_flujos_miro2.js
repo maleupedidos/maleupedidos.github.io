@@ -147,7 +147,7 @@ const vista = fr => fr.evaluate(() => ({ z: S.zoom, sl: document.getElementById(
   assert.deepEqual(errs, [], 'sin errores en compu: ' + errs.join(' | '));
   await ctx.close();
 
-  // 7. iPad: mantener apretada la llave y arrastrar la mueve; deslizar sin esperar desplaza.
+  // 7. iPad: mantener apretada la llave y arrastrar la mueve; deslizar sin esperar TAMBIÉN la mueve (6/12, tanda 6: Miro en tablet).
   ({ ctx, page, fr, errs } = await abrir(br, { viewport: { width: 1024, height: 1366 }, hasTouch: true, isMobile: false }));
   const cdp = await ctx.newCDPSession(page);
   const toque = (tipo, x, y) => cdp.send('Input.dispatchTouchEvent', { type: tipo, touchPoints: tipo === 'touchEnd' ? [] : [{ x, y }] });
@@ -160,7 +160,7 @@ const vista = fr => fr.evaluate(() => ({ z: S.zoom, sl: document.getElementById(
   const p1 = await enPantalla(fr, L1.pos.x + 12, L1.pos.y + 50);
   await toque('touchStart', p1.x, p1.y); for (let i = 1; i <= 8; i++) { await toque('touchMove', p1.x, p1.y - 20 * i); await T(16); } await toque('touchEnd'); await T(400);
   const L2 = await anot(fr, 'L');
-  assert(L2.pos.x === L1.pos.x && L2.pos.y === L1.pos.y, 'iPad: deslizar sin esperar no la mueve ' + JSON.stringify([L1.pos, L2.pos]));
+  assert(L2.pos.x === L1.pos.x && L1.pos.y - L2.pos.y >= 100, 'iPad: deslizar sin esperar la mueve (como Miro) ' + JSON.stringify([L1.pos, L2.pos]));
   // Un dedo sobre el vacío, sin esperar: desplaza. Dos dedos que se abren: zoom.
   const pv = await enPantalla(fr, 900, 300), w0 = await vista(fr);
   await toque('touchStart', pv.x, pv.y); for (let i = 1; i <= 10; i++) { await toque('touchMove', pv.x + 12 * i, pv.y + 9 * i); await T(16); } await toque('touchEnd'); await T(300);
@@ -174,7 +174,7 @@ const vista = fr => fr.evaluate(() => ({ z: S.zoom, sl: document.getElementById(
   assert(w2.z / w1.z > 1.8 && w2.z / w1.z < 2.2 && pagina === 1, 'iPad: pellizcar agranda el lienzo (no la página) ' + JSON.stringify([w1.z, w2.z, pagina]));
   await page.screenshot({ path: path.join(os.tmpdir(), 'flujos_miro2_ipad.png') });
   assert.deepEqual(errs, [], 'sin errores en iPad: ' + errs.join(' | '));
-  pasa('iPad: mantener apretada la llave y arrastrar la mueve (+' + (L1.pos.x - L0.pos.x) + ', +' + (L1.pos.y - L0.pos.y) + '); deslizar sin esperar no; un dedo desplaza; pellizcar agranda el lienzo ×' + (w2.z / w1.z).toFixed(2));
+  pasa('iPad: mantener apretada la llave y arrastrar la mueve (+' + (L1.pos.x - L0.pos.x) + ', +' + (L1.pos.y - L0.pos.y) + '); deslizar sin esperar también (como Miro); un dedo en el vacío desplaza; pellizcar agranda el lienzo ×' + (w2.z / w1.z).toFixed(2));
   await br.close();
   console.log('\n' + ok + ' de 7 bien');
   process.exit(ok === 7 ? 0 : 1);

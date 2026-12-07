@@ -180,12 +180,16 @@ const C = {
 const HECHO = {
   'probar_flujos_miro3.js': [7, 107, 109, 110, 111, 113, 114, 2, 152, 148, 154, 37, 198, 1, 74, 43, 99, 97, 100, 211, 209, 208, 92, 89, 19, 196],
   'probar_flujos_miro4.js': [31, 32, 71, 82, 181, 182, 183, 184, 237, 130, 33, 34, 187, 241, 242, 239, 229, 70, 231, 52, 197, 132, 124, 126, 127, 123],
-  'probar_flujos_miro5.js': [46, 47, 56, 48, 59, 180, 72, 177, 45, 156, 157, 87, 57, 90, 139, 50, 60, 195]
+  'probar_flujos_miro5.js': [46, 47, 56, 48, 59, 180, 72, 177, 45, 156, 157, 87, 57, 90, 139, 50, 60, 195],
+  'probar_flujos_miro6.js': [95, 76, 233, 234, 236, 54, 58]
 };
 for (const [prueba, ns] of Object.entries(HECHO)) ns.forEach(n => {
   const k = C[n]; if (!k) throw Error('HECHO: no existe el ítem ' + n);
-  C[n] = Object.assign({}, k, { c: '✅', i: k.i === '—' || k.i === 'N/A' || k.i === '✅' ? k.i : '?', n: 'Hecho (tandas 3-5), probado por ' + prueba + '. Antes: ' + k.n, x: undefined });
+  C[n] = Object.assign({}, k, { c: '✅', i: k.i === '—' || k.i === 'N/A' || k.i === '✅' ? k.i : '?', n: 'Hecho (tandas 3-6), probado por ' + prueba + '. Antes: ' + k.n, x: undefined });
 });
+// Probados con toques reales en el iPad (probar_flujos_miro6.js, sección 5).
+[216, 64].forEach(n => { C[n] = Object.assign({}, C[n], { i: '✅', n: 'Con el dedo: probado por probar_flujos_miro6.js (arrastra sin esperar; «Sumar» elige de a una). Antes: ' + C[n].n }); });
+C[94] = Object.assign({}, C[94], { i: '?', x: undefined, n: 'El círculo está abajo a la izquierda desde v1508 (decidió el Organizador: gana Miro); en el iPad es el mismo CSS, sin prueba con toques' });
 const PRIO = [['sel', 'Seleccionar'], ['mov', 'Mover'], ['red', 'Redimensionar'], ['rot', 'Rotar'], ['gui', 'Guías y alinear'], ['con', 'Conectores y flechas'], ['tex', 'Editar texto'], ['dup', 'Duplicar'], ['cop', 'Copiar y pegar'], ['des', 'Deshacer'], ['zoo', 'Zoom y desplazamiento'], ['ipa', 'Gestos de iPad'], ['bar', 'Barrita de la selección'], ['agr', 'Agrupar'], ['cap', 'Capas'], ['blo', 'Bloquear'], ['fue', 'Fuera de prioridad']];
 const resolver = v => {
   if (!v || v[0] !== '@') return { e: v, nota: '' };
