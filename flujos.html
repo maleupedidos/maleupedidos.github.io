@@ -281,6 +281,10 @@ body.modo-mano.arrastrando #lienzo,body.modo-mano.arrastrando #lienzo *{cursor:g
 .flota:empty{display:none}
 .flota>*{pointer-events:auto}
 .flota-izq:empty{visibility:hidden}
+.minimapa{display:none;position:absolute;right:0;bottom:calc(100% + 8px);width:220px;height:140px;background:rgba(255,255,255,.97);border:1px solid var(--cd);border-radius:10px;box-shadow:var(--shl);overflow:hidden;cursor:pointer;touch-action:none}
+body.con-minimapa .minimapa{display:block}
+.minimapa canvas{display:block;width:100%;height:100%}
+@media (max-width:699px){body.con-minimapa .minimapa{display:none}}
 .flota-izq .leyenda{background:rgba(255,255,255,.94);border:1px solid var(--cd);border-radius:10px;padding:8px 12px;box-shadow:var(--sh);margin:0}
 .flota-der{display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.96);border:1px solid var(--cd);border-radius:12px;padding:6px;box-shadow:var(--shl);flex-wrap:nowrap;justify-content:flex-end}
 /* (5/12, bugs 11, 12, 16, 17) La barra y la leyenda en un renglón; con el lienzo angosto la leyenda queda en puntitos
@@ -290,6 +294,9 @@ body.lienzo-angosto .flota-izq .leyenda .ley{font-size:0;gap:0}
 body.lienzo-angosto .flota-izq .leyenda{padding:8px 10px}
 body.lienzo-angosto .flota-der .flota-lbl{display:none}
 body.lienzo-angosto .flota-der .btn.chico{padding-left:9px;padding-right:9px}
+body.lienzo-angosto .flota-der{gap:4px}
+body.lienzo-angosto .flota-izq .leyenda{flex-wrap:nowrap}
+.flota-izq{flex-shrink:0}
 .cab{container-type:inline-size}
 @container (max-width: 1100px){ .cab-fila{flex-wrap:wrap} .cab-fila .titulo{flex:1 1 100%;max-width:none;width:auto;order:-1} }
 .caja .vacio{color:var(--ink4);font-weight:500;font-style:normal}
@@ -1149,8 +1156,10 @@ function renderDiagrama() {
     '<button class="btn chico" data-zoom="-1" aria-label="Achicar" title="' + ayuda + '">&minus;</button>' +
     '<button class="btn chico zoom-pct" id="zoomPct" title="Vista: ajustar, 100 %, grilla…" aria-haspopup="menu">100%</button>' +
     '<button class="btn chico" data-zoom="1" aria-label="Agrandar" title="' + ayuda + '">+</button>' +
+    '<button class="btn chico' + (minimapaPrendido() ? ' act' : '') + '" data-minimapa title="Minimapa: el flujo entero en chiquito; tocá o arrastrá ahí para ir a esa parte" aria-label="Minimapa" aria-pressed="' + minimapaPrendido() + '"><svg viewBox="0 0 16 16" aria-hidden="true" width="16" height="16"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="7.5" y="7" width="5" height="4.5" rx=".8" fill="currentColor" opacity=".55"/></svg></button>' +
     '<button class="btn chico" data-atajos title="Atajos de teclado (F1)" aria-label="Atajos de teclado">?</button>' +
-    '</div>';
+    '</div>' +
+    '<div class="minimapa" id="minimapa" aria-label="Minimapa del flujo"><canvas></canvas></div>';
   // El texto de data-etq vuelve con las flechas como caracteres, no como entidades.
   $('#flota').querySelectorAll('[data-etq]').forEach(b => { b.dataset.etq = b.dataset.acomodar === 'TD' ? '↓' : '→'; });
   pintarDeshacer();
@@ -1399,6 +1408,7 @@ function aplicarZoom(sinAnclar) {
   l.style.backgroundSize = paso + 'px ' + paso + 'px';
   l.style.backgroundPosition = (es.offsetLeft - 1) + 'px ' + (es.offsetTop - 1) + 'px';
   const pct = $('#zoomPct'); if (pct) pct.textContent = Math.round(S.zoom * 100) + '%';
+  programarMinimapa();
 }
 
 /* Mover una caja: con el mouse, arrastrar; con el dedo, dejarla apretada y después arrastrar
@@ -4921,6 +4931,75 @@ window.addEventListener('mouseup', () => { if (carrilDiv) carrilDivSuelta(); }, 
 window.addEventListener('touchstart', e => { if (e.touches.length === 1) carrilDivEmpieza(e, e.touches[0].clientX, e.touches[0].clientY); }, { capture: true, passive: false });
 window.addEventListener('touchmove', e => { if (carrilDiv) { e.preventDefault(); carrilDivMueve(e.touches[0].clientY); } }, { capture: true, passive: false });
 window.addEventListener('touchend', () => { if (carrilDiv) carrilDivSuelta(); }, true);
+
+/* ── (7/12/2026, tanda B 2) MINIMAPA, como el de Miro y Lucidchart: el botón de la barra lo prende o lo apaga (y se
+   acuerda); el cuadro muestra el flujo entero en chiquito con un recuadro naranja donde estás mirando. Tocar o arrastrar
+   adentro lleva la vista a ese lugar. En el celular no se muestra (no entra). ── */
+function minimapaPrendido() { try { return localStorage.getItem('flujos_minimapa') === '1'; } catch (e) { return false; } }
+function ponerMinimapa(si) {
+  try { localStorage.setItem('flujos_minimapa', si ? '1' : ''); } catch (e) {}
+  document.body.classList.toggle('con-minimapa', si);
+  const b = document.querySelector('#flota [data-minimapa]'); if (b) { b.classList.toggle('act', si); b.setAttribute('aria-pressed', si); }
+  if (si) programarMinimapa();
+}
+document.body.classList.toggle('con-minimapa', minimapaPrendido());
+let mmPend = 0;
+function programarMinimapa() { if (!mmPend && document.body.classList.contains('con-minimapa')) mmPend = requestAnimationFrame(() => { mmPend = 0; pintarMinimapa(); }); }
+// Lo visible del lienzo, en coordenadas del dibujo (las de adentro de #plano, sin zoom).
+function vistaEnPlano() {
+  const pl = $('#plano'), l = $('#lienzo'), c = $('#cuerpo'); if (!pl || !l || !c) return null;
+  const z = S.zoom || 1, P = pl.getBoundingClientRect(), L = l.getBoundingClientRect(), C = c.getBoundingClientRect();
+  const x0 = Math.max(L.left, C.left), y0 = Math.max(L.top, C.top), x1 = Math.min(L.right, C.right), y1 = Math.min(L.bottom, C.bottom);
+  return { x: (x0 - P.left) / z, y: (y0 - P.top) / z, w: (x1 - x0) / z, h: (y1 - y0) / z, P, z, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
+}
+const MM_COL = { ok: ['#dcefd9', '#6fae6b'], rojo: ['#f6d6d1', '#d26b5e'], amarillo: ['#fbefc6', '#d9b44a'], sinerp: ['#ece7e1', '#b9afa3'] };
+function pintarMinimapa() {
+  const mm = $('#minimapa'), pl = $('#plano'); if (!mm || !pl || !S.f || !document.body.classList.contains('con-minimapa')) return;
+  const cv = mm.querySelector('canvas'), W = mm.clientWidth, H = mm.clientHeight; if (!W || !H) return;
+  const dpr = window.devicePixelRatio || 1; if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+  const v = vistaEnPlano(); if (!v) return;
+  const P = v.P, z = v.z, rel = el => { const r = el.getBoundingClientRect(); return { x: (r.left - P.left) / z, y: (r.top - P.top) / z, w: r.width / z, h: r.height / z }; };
+  const zonas = [], cajas = [], otras = [];
+  pl.querySelectorAll('div[data-anot]').forEach(el => { const a = anotDe(el.dataset.anot); if (!a || a.tipo === 'flecha') return; (a.tipo === 'caja' ? zonas : otras).push(rel(el)); });
+  pl.querySelectorAll('[data-caja]').forEach(el => { const p = S.f.pasos.find(q => q.id === el.dataset.caja); cajas.push(Object.assign(rel(el), { e: p && p.estado })); });
+  // El mundo: todo lo dibujado y lo que estás mirando, con un poco de aire.
+  const todos = zonas.concat(cajas, otras, [v]);
+  let x0 = Math.min(...todos.map(r => r.x)), y0 = Math.min(...todos.map(r => r.y)), x1 = Math.max(...todos.map(r => r.x + r.w)), y1 = Math.max(...todos.map(r => r.y + r.h));
+  // Mientras arrastrás adentro, la escala queda quieta (si no, el mapa se corre debajo del mouse).
+  const M = 8, fijo = mmArr && mm._map, s = fijo ? mm._map.s : Math.min((W - 2 * M) / Math.max(1, x1 - x0), (H - 2 * M) / Math.max(1, y1 - y0));
+  const ox = fijo ? mm._map.ox : M + ((W - 2 * M) - (x1 - x0) * s) / 2 - x0 * s, oy = fijo ? mm._map.oy : M + ((H - 2 * M) - (y1 - y0) * s) / 2 - y0 * s;
+  mm._map = { s, ox, oy };
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const rect = (r, f, st) => { const x = ox + r.x * s, y = oy + r.y * s, w = Math.max(2, r.w * s), h = Math.max(2, r.h * s); if (f) { g.fillStyle = f; g.fillRect(x, y, w, h); } if (st) { g.strokeStyle = st; g.lineWidth = 1; g.strokeRect(x + .5, y + .5, w - 1, h - 1); } };
+  zonas.forEach(r => rect(r, 'rgba(92,58,42,.05)', 'rgba(92,58,42,.28)'));
+  otras.forEach(r => rect(r, 'rgba(92,58,42,.18)'));
+  cajas.forEach(r => { const c = MM_COL[r.e] || MM_COL.sinerp; rect(r, c[0], c[1]); });
+  // Lo que se ve: el resto apenas más oscuro y el recuadro naranja.
+  const vx = ox + v.x * s, vy = oy + v.y * s, vw = v.w * s, vh = v.h * s; mm._vista = { vx, vy, vw, vh };
+  g.fillStyle = 'rgba(59,42,34,.07)'; g.beginPath(); g.rect(0, 0, W, H); g.rect(vx, vy, vw, vh); g.fill('evenodd');
+  g.strokeStyle = '#e07b39'; g.lineWidth = 2; g.strokeRect(vx, vy, vw, vh);
+}
+// Tocar o arrastrar en el minimapa: la vista se centra en ese punto (el recuadro te sigue el dedo).
+function minimapaIr(e) {
+  const mm = $('#minimapa'), m = mm && mm._map, v = vistaEnPlano(); if (!m || !v) return;
+  const r = mm.getBoundingClientRect(), wx = (e.clientX - r.left - m.ox) / m.s, wy = (e.clientY - r.top - m.oy) / m.s;
+  const l = $('#lienzo'), c = $('#cuerpo');
+  l.scrollLeft += v.P.left + wx * v.z - v.cx; c.scrollTop += v.P.top + wy * v.z - v.cy;
+  pintarMinimapa();
+}
+let mmArr = false;
+$('#flota').addEventListener('pointerdown', e => {
+  if (!e.target.closest || !e.target.closest('#minimapa')) return;
+  e.preventDefault(); e.stopPropagation(); mmArr = true; try { e.target.setPointerCapture(e.pointerId); } catch (_) {} minimapaIr(e);
+});
+$('#flota').addEventListener('pointermove', e => { if (mmArr) { e.preventDefault(); minimapaIr(e); } });
+['pointerup', 'pointercancel'].forEach(t => $('#flota').addEventListener(t, () => { if (mmArr) { mmArr = false; programarMinimapa(); } }));
+$('#flota').addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-minimapa]'); if (!b) return;
+  e.stopImmediatePropagation(); ponerMinimapa(!minimapaPrendido());
+}, true);
+document.addEventListener('scroll', programarMinimapa, true);
+['pointerup', 'keyup', 'resize'].forEach(t => window.addEventListener(t, programarMinimapa));
 (async () => {
   await cargarLista().catch(() => { $('#items').innerHTML = '<div class="vacio-lista">No hay conexión con el servidor. ¿Está corriendo <b>npm run dev</b> en la carpeta flujos?</div>'; });
   const h = decodeURIComponent(location.hash.slice(1));
