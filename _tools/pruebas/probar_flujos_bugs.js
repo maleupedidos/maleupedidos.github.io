@@ -108,8 +108,9 @@ const paleta = async (fr, sel) => { await fr.locator('[data-paleta]').click(); a
   const rn = await fr.locator('[data-caja="n1"]').boundingBox(), rp = await fr.locator('[data-caja="p2"]').boundingBox();
   await fr.locator('[data-caja="n1"]').click({ position: { x: rn.width / 2, y: rn.height / 2 } }); await T(150);
   await page.mouse.click(rp.x + rp.width + 25, rp.y + rp.height / 2); await T(400);   // boundingBox ya viene en coordenadas de la página
-  const fa = await fr.evaluate(() => S.f.anotaciones.filter(a => a.tipo === 'flecha').at(-1));
-  assert.equal(fa.a.id, 'p2', 'la punta quedó suelta: ' + JSON.stringify(fa.a)); pasa('1 la flecha libre se engancha a la caja aunque el clic caiga a 25 px');
+  // (7/12) caja → caja con la L es una CONEXIÓN del proceso (como un conector de Miro), no una flecha suelta
+  const fa = await fr.evaluate(() => S.f.pasos.find(p => p.id === 'n1').siguientes.map(s => s.a));
+  assert.ok(fa.includes('p2'), 'la punta quedó suelta: ' + JSON.stringify(fa)); pasa('1 la flecha de la L se engancha a la caja aunque el clic caiga a 25 px (queda como conexión)');
   // 2. Dos clics en el mismo punto vacío: no nace una flecha de largo cero
   await fr.evaluate(() => { S.anot = null; S.sel = null; renderEditor(); });
   const nAnt = await fr.evaluate(() => S.f.anotaciones.length);

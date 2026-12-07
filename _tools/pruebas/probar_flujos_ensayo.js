@@ -120,7 +120,8 @@ async function ensayo(br, nombre, opc, tactil) {
   // 2. Alinear y distribuir: las dos notas y el documento, a la izquierda y repartidas en vertical.
   await page.keyboard.press('Escape'); await T(200);
   const tres = f.pasos.filter(p => p.forma === 'nota' || p.forma === 'documento').map(p => 'c:' + p.id);
-  await fr().evaluate(ks => setMulti(ks), tres); await T(300);
+  // (7/12) La barra se esconde si lo elegido quedó todo fuera de la vista: se las trae a la vista, como quien las eligió mirándolas.
+  await fr().evaluate(ks => { setMulti(ks); llevarAVista(ks[1].slice(2)); }, tres); await T(400);
   await toca('#selbar [data-alin-menu]'); await toca('#selbar [data-alin="izq"]');
   await toca('#selbar [data-alin-menu]'); await toca('#selbar [data-alin="dv"]');
   f = await sf();

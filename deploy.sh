@@ -157,6 +157,57 @@ else
   echo "    (ningun .html ni motor modificado)"
 fi
 
+# ── 3c2b. Las pruebas del robot de las PANTALLAS QUE TOCASTE (7/12/2026) ─────
+#  El robot nocturno falló 4 de 5 noches (3 al 7/12) y casi siempre era una
+#  pantalla que había cambiado el día anterior con su prueba vieja. Regla: una
+#  pantalla que cambia corre (y si hace falta, cambia) su prueba ANTES de
+#  publicar. El nocturno queda para lo que se escapó, no para lo que ya se sabía.
+#  Qué corre, por archivo tocado:
+#    ruta.html               → auditoria_flujos (Cobranza, juntada, cuenta, sin señal),
+#                              probar_mi_viernes y probar_un_pedido_un_monto
+#    _src/panel.src.html     → probar_un_pedido_un_monto y probar_viernes_vs_representantes
+#    una de esas pruebas     → esa prueba (si la cambiaste, tiene que pasar)
+#  (robot.js, el de 3c2, ya cubre todas las tabs, Mi Portal y Red.)
+#  Contra el app.html local, con la base de verdad y las entidades PRUEBA (como
+#  el nocturno). Urgencia: SIN_PANTALLAS=1 ./deploy.sh "…" (o SIN_HUMO=1).
+echo "→ [3c2b/8] Las pruebas del robot de las pantallas tocadas…"
+PANT=""
+echo "${CAMBIOS:-}" | grep -qx 'ruta.html' && PANT="$PANT auditoria_flujos probar_mi_viernes probar_un_pedido_un_monto"
+echo "${CAMBIOS:-}" | grep -qx '_src/panel.src.html' && PANT="$PANT probar_un_pedido_un_monto probar_viernes_vs_representantes"
+for t in auditoria_flujos probar_mi_viernes probar_un_pedido_un_monto probar_viernes_vs_representantes; do
+  echo "${CAMBIOS:-}" | grep -qx "_tools/pruebas/$t.js" && PANT="$PANT $t"
+done
+PANT="$(for t in $PANT; do echo "$t"; done | awk 'NF && !v[$0]++' | tr '\n' ' ')"
+if [ -z "${PANT// /}" ]; then
+  echo "    (ninguna pantalla con prueba del robot tocada)"
+elif [ -n "${SIN_PANTALLAS:-}" ] || [ -n "${SIN_HUMO:-}" ]; then
+  echo "${YEL}    SALTEADO a mano: $PANT— corrélas vos antes de la noche.${RST}"
+elif [ ! -f "$HOME/.maleu/robot.json" ] && [ -z "${ROBOT_USUARIO:-}" ]; then
+  echo "${YEL}    sin credenciales del robot en esta compu: no corrieron ($PANT)${RST}"
+else
+  PTO=$((8900 + RANDOM % 80))
+  node _tools/servir.js "$PTO" >/dev/null 2>&1 & SRV=$!
+  for i in $(seq 1 120); do curl -s -o /dev/null "http://localhost:$PTO/app.html" && break; sleep 0.5; done
+  export PW="${PW:-$(node _tools/pw_buscar.js)}"
+  URLP="http://localhost:$PTO/app.html"
+  MALP=""
+  for t in $PANT; do
+    echo "    · $t"
+    set +e
+    case "$t" in
+      auditoria_flujos)  BASE="$URLP" MOTOR=chromium FLUJO=todo node _tools/pruebas/auditoria_flujos.js 2>&1 | grep -E '  MAL  |ok · ' | sed 's/^/      /'; RC=${PIPESTATUS[0]} ;;
+      probar_mi_viernes) BASE="$URLP" MODO=prueba ANCHOS=390 node _tools/pruebas/probar_mi_viernes.js 2>&1 | tail -3 | sed 's/^/      /'; RC=${PIPESTATUS[0]} ;;
+      probar_viernes_vs_representantes) BASE="$URLP" node _tools/pruebas/probar_viernes_vs_representantes.js 2>&1 | tail -3 | sed 's/^/      /'; RC=${PIPESTATUS[0]}; [ "$RC" = "2" ] && RC=0 ;;
+      *)                 BASE="$URLP" ANCHO=390 node "_tools/pruebas/$t.js" 2>&1 | tail -3 | sed 's/^/      /'; RC=${PIPESTATUS[0]} ;;
+    esac
+    set -e
+    [ "$RC" = "0" ] || MALP="$MALP $t"
+  done
+  kill "$SRV" 2>/dev/null || true
+  [ -z "$MALP" ] || fallar "Dio mal la prueba del robot de una pantalla que tocaste:$MALP — no se publica.
+    Si la pantalla cambió a propósito, cambiá la prueba en este mismo commit."
+fi
+
 # ── 3c3. En el iPhone nada se pisa (15/11/2026) ──────────────────────────────
 #  Tadeo: «Lo que hace Backend, desde el celular pone mal los tamaños y se pisa todo». La v1218 dejó «Entregado» encima
 #  de la fecha en la venta abierta y se dio por probado sin mirar el detalle abierto. Sobre las pantallas que toca este
@@ -326,6 +377,30 @@ if [ -n "$HTMLS" ]; then
   done <<< "$HTMLS"
 else
   echo "    (nada que revisar)"
+fi
+
+# ── 4b. Nunca publicar con un robot de GitHub corriendo (7/12/2026) ──────────
+#  SIEMPRE, aunque sea SIN_HUMO/SIN_ROBOT y aunque no se toque el ERP: el 7/12 a
+#  las 03:48 se publicó la v1524 (solo Flujos, con SIN_HUMO) en medio del robot
+#  nocturno; al ERP del robot le saltó «Hay una versión nueva» encima de GUARDAR
+#  y la noche dio 3 MAL que no eran del ERP. Espera hasta 50 min; si sigue
+#  corriendo, NO publica. Urgencia de verdad: SIN_ESPERA_ROBOT=1 ./deploy.sh "…"
+#  (y entonces el MAL de esa noche hay que leerlo sabiendo que se publicó encima).
+echo "→ [4b/8] ¿Hay un robot corriendo en GitHub?"
+if [ -n "${SIN_ESPERA_ROBOT:-}" ]; then
+  echo "${YEL}    SALTEADO a mano (SIN_ESPERA_ROBOT=1): si hay un robot corriendo, esta publicación le puede dar MAL falsos.${RST}"
+elif command -v gh >/dev/null 2>&1; then
+  robot_andando(){ gh run list --repo maleupedidos/maleupedidos.github.io --limit 10 --json workflowName,status 2>/dev/null \
+    | grep -qE '"status":"(in_progress|queued|waiting|pending)","workflowName":"robot (nocturno|chrome)|"workflowName":"robot (nocturno|chrome)[^"]*","status":"(in_progress|queued|waiting|pending)"'; }
+  ESPERA_P=0
+  while robot_andando; do
+    [ "$ESPERA_P" = "0" ] && echo "${YEL}    hay un robot corriendo: espero a que termine para no ensuciarle la corrida${RST}"
+    [ "$ESPERA_P" -ge 50 ] && fallar "Hace 50 min que hay un robot corriendo en GitHub — no se publica encima. Esperá o, si es urgente, SIN_ESPERA_ROBOT=1."
+    sleep 60; ESPERA_P=$((ESPERA_P+1))
+  done
+  echo "    ninguno"
+else
+  echo "${YEL}    sin gh en esta compu: no pude mirar si hay un robot corriendo${RST}"
 fi
 
 # ── 5. Commit + push ─────────────────────────────────────────────────────────
