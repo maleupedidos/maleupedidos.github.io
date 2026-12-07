@@ -95,16 +95,16 @@ const anotsDe = fr => fr.evaluate(() => JSON.parse(JSON.stringify(anots())));
     a = await pool(); assert.strictEqual(a.carriles[0].t, 'Tadeo U');
     pasa('Doble clic en el nombre lo cambia ahí; desde el panel también');
 
-    // 3 · la raya entre dos se arrastra: cambia el alto de los dos, el total queda igual.
+    // 3 · la raya entre dos se arrastra (como Miro, 7/12): crece el de arriba, los de abajo quedan igual y el bloque crece.
     const h0 = await fr.evaluate(id => altosCarriles(anots().find(x => x.id === id)), a.id);
     await fr.evaluate(id => anotSeleccionar(id, true), a.id); await T(150);
     q = await centroDe(page, fr, '#plano .a-carril-div[data-carril-div="0"]');
     const z = await fr.evaluate(() => S.zoom);
     await page.mouse.move(q.x + 200, q.y); await page.mouse.down(); await page.mouse.move(q.x + 200, q.y + 30, { steps: 4 }); await page.mouse.move(q.x + 200, q.y + 60 * z, { steps: 4 }); await page.mouse.up(); await T(300);
     const h1 = await fr.evaluate(id => altosCarriles(anots().find(x => x.id === id)), a.id);
-    assert.ok(Math.abs(h1[0] - h0[0] - 60) < 4 && Math.abs(h1[1] - h0[1] + 60) < 4 && Math.abs(h1[2] - h0[2]) < 1, 'la raya no movió bien: ' + h0 + ' → ' + h1);
+    assert.ok(Math.abs(h1[0] - h0[0] - 60) < 4 && Math.abs(h1[1] - h0[1]) < 1 && Math.abs(h1[2] - h0[2]) < 1, 'la raya no movió bien: ' + h0 + ' → ' + h1);
     a = await pool(); assert.strictEqual(a.pos.y, (await pool()).pos.y);
-    pasa('La raya entre dos carriles se arrastra (60 px) y el total no cambia');
+    pasa('La raya entre dos carriles se arrastra (60 px): crece el de arriba y el bloque, los de abajo quedan igual');
 
     // 4 · + Agregar carril: crece la zona.
     await fr.locator('#editor [data-carril-mas]').click(); await T(300);

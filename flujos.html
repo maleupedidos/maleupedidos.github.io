@@ -352,8 +352,10 @@ body.presentando #plano .caja-mas,body.presentando #plano .c-tir,body.presentand
 .com-datos button:hover{background:#fbf6f2}
 .com-datos button small{display:block;color:var(--ink4,#9a8b80);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
-.minimapa{display:none;position:absolute;right:0;bottom:calc(100% + 8px);width:220px;height:140px;background:rgba(255,255,255,.97);border:1px solid var(--cd);border-radius:10px;box-shadow:var(--shl);overflow:hidden;cursor:pointer;touch-action:none}
+.minimapa{display:none;position:absolute;right:0;bottom:calc(100% + 8px);width:180px;height:114px;opacity:.72;transition:opacity .15s;background:rgba(255,255,255,.97);border:1px solid var(--cd);border-radius:10px;box-shadow:var(--shl);overflow:hidden;cursor:pointer;touch-action:none}
 body.con-minimapa .minimapa{display:block}
+.minimapa:hover,.minimapa:active{opacity:1}
+body:not(.der-cerrada) .minimapa{width:150px;height:95px}
 .minimapa canvas{display:block;width:100%;height:100%}
 @media (max-width:699px){body.con-minimapa .minimapa{display:none}}
 .flota-izq .leyenda{background:rgba(255,255,255,.94);border:1px solid var(--cd);border-radius:10px;padding:8px 12px;box-shadow:var(--sh);margin:0}
@@ -819,6 +821,20 @@ window.addEventListener('keydown', e => {
   if (k === 'Home') return presentarIr(0);
   if (k === 'End') return presentarIr(PRES.orden.length - 1);
 }, true);
+// (7/12) Va ANTES del bloqueo de abajo: ese frena todo toque en el lienzo y el deslizar nunca llegaba.
+let presDedo = null;
+window.addEventListener('touchstart', e => {
+  if (!document.body.classList.contains('presentando') || e.touches.length !== 1) { presDedo = null; return; }
+  if (e.target.closest && e.target.closest('#presCard button')) { presDedo = null; return; }
+  presDedo = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
+}, { capture: true, passive: true });
+window.addEventListener('touchend', e => {
+  const d = presDedo; presDedo = null; if (!d || !document.body.classList.contains('presentando')) return;
+  const t = e.changedTouches[0], dx = t.clientX - d.x, dy = t.clientY - d.y;
+  if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5 || Date.now() - d.t > 800) return;
+  e.preventDefault(); presentarIr(PRES.i + (dx < 0 ? 1 : -1));
+}, { capture: true, passive: false });
+
 ['mousedown', 'pointerdown', 'touchstart', 'dblclick', 'contextmenu', 'click'].forEach(t => window.addEventListener(t, e => {
   if (!document.body.classList.contains('presentando')) return;
   if (e.target.closest && e.target.closest('#presCard')) return;
@@ -1092,7 +1108,7 @@ $('#formNuevo').addEventListener('submit', async e => {
   await api('PUT', '/api/flujos/' + id, f);
   $('#nuevoTitulo').value = ''; $('#nuevoTitulo').classList.add('oculto'); $('#btnNuevo').textContent = 'Nuevo flujo'; $('#btnNuevo').classList.add('anchos'); cerrarPlantillas();
   await cargarLista(); await abrir(id); S.sel = pl === 'blanco' ? pid : null; renderTodo();
-  if (pl !== 'blanco') { S.zoomAuto = 'todo'; S.zoomAplicado = null; aplicarZoom(); }
+  if (pl !== 'blanco') { plegar('der', true); S.zoomAuto = 'todo'; S.zoomAplicado = null; aplicarZoom(); }
 });
 $('#nuevoTitulo').addEventListener('keydown', e => { if (e.key === 'Escape') { e.target.value = ''; e.target.classList.add('oculto'); $('#btnNuevo').textContent = 'Nuevo flujo'; $('#btnNuevo').classList.add('anchos'); cerrarPlantillas(); } });
 
@@ -5202,23 +5218,28 @@ function editarCarril(a, i) {
   inp.addEventListener('blur', fin);
   inp.addEventListener('mousedown', ev => ev.stopPropagation());
 }
-// La raya entre dos carriles se arrastra (cambia el alto de los dos; el total queda igual).
+// La raya entre dos carriles se arrastra (7/12, como Miro): cambia el alto del carril de ARRIBA y el bloque crece o se
+// achica con él; los carriles de abajo y todo lo que tienen adentro (cajas y anotaciones) se corren juntos.
 let carrilDiv = null;
 function carrilDivEmpieza(e, x, y) {
   const d = e.target.closest && e.target.closest('#plano .a-carril-div'); if (!d || !editable()) return false;
   const el = d.closest('[data-anot]'), a = el && anotDe(el.dataset.anot); if (!a || !a.carriles || bloqueada('a:' + a.id)) return false;
   e.preventDefault(); e.stopImmediatePropagation();
   const hs = altosCarriles(a); a.carriles.forEach((l, i) => { l.f = hs[i]; });
-  carrilDiv = { a, i: +d.dataset.carrilDiv, y0: y, h1: hs[+d.dataset.carrilDiv], h2: hs[+d.dataset.carrilDiv + 1], mov: false };
+  const i = +d.dataset.carrilDiv, yDiv = a.pos.y + hs.slice(0, i + 1).reduce((s, h) => s + h, 0), x0 = a.pos.x, x1 = a.pos.x + a.w;
+  const dentro = o => o.pos && o.pos.y >= yDiv - 2 && o.pos.x >= x0 - 2 && o.pos.x <= x1 && o.pos.y <= a.pos.y + a.h;
+  const bajan = S.f.pasos.filter(dentro).map(o => [o, o.pos.y]).concat(anots().filter(o => o !== a && dentro(o)).map(o => [o, o.pos.y]));
+  carrilDiv = { a, i, y0: y, h1: hs[i], hTot: a.h, bajan, mov: false };
   d.classList.add('arrastrando');
   return true;
 }
 function carrilDivMueve(y) {
   const c = carrilDiv; if (!c) return;
   const dy = (y - c.y0) / S.zoom; if (!c.mov && Math.abs(dy) < 2) return; c.mov = true;
-  const h1 = Math.max(60, Math.min(c.h1 + c.h2 - 60, c.h1 + dy));
-  c.a.carriles[c.i].f = Math.round(h1); c.a.carriles[c.i + 1].f = Math.round(c.h1 + c.h2 - h1);
-  const el = $('#plano div[data-anot="' + c.a.id + '"]'); if (el) el.querySelectorAll(':scope > .a-carril').forEach(x => x.remove()), el.insertAdjacentHTML('afterbegin', carrilesHTML(c.a));
+  const h1 = Math.round(Math.max(60, c.h1 + dy)), d = h1 - Math.round(c.h1);
+  c.a.carriles[c.i].f = h1; c.a.h = Math.round(c.hTot) + d;
+  c.bajan.forEach(([o, y0]) => { o.pos = { x: o.pos.x, y: y0 + d }; });
+  if (!c.raf) c.raf = requestAnimationFrame(() => { c.raf = 0; if (carrilDiv === c) dibujar(); });
 }
 function carrilDivSuelta() { const c = carrilDiv; carrilDiv = null; if (!c) return; if (c.mov) { cambio(false); dibujar(); } else anotRepintar(c.a); }
 window.addEventListener('mousedown', e => { if (e.button === 0) carrilDivEmpieza(e, e.clientX, e.clientY); }, true);
@@ -5591,7 +5612,8 @@ function ubicarCom() {
   const pop = $('#comPop'); if (!pop) return;
   const el = $('#plano [data-caja="' + pop.dataset.caja + '"]'); if (!el) return;
   const r = el.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
-  let x = r.right + 14; if (x + w > innerWidth - 8) x = r.left - w - 14; if (x < 8) x = Math.max(8, Math.min(innerWidth - w - 8, r.left));
+  const li = $('#lienzo').getBoundingClientRect(), L = li.width >= w + 16 ? li.left + 8 : 8, R = li.width >= w + 16 ? li.right - 8 : innerWidth - 8;
+  let x = r.right + 14; if (x + w > R) x = r.left - w - 14; if (x < L) x = Math.max(L, Math.min(R - w, r.left));
   const y = Math.max(8, Math.min(innerHeight - h - 8, r.top));
   pop.style.left = x + 'px'; pop.style.top = y + 'px';
 }

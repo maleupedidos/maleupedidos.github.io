@@ -86,8 +86,10 @@ const encimadas = fr => fr.evaluate(() => { const r = [...document.querySelector
     const enSu = await fr.evaluate(() => { const a = anots().find(x => x.carriles), hs = altosCarriles(a); let y = a.pos.y;
       return a.carriles.every((l, i) => { const y0 = y; y += hs[i]; const p = S.f.pasos.find(q => q.quien === l.t), r = cajaPlano(p), cy = r.y + r.h / 2, cx = r.x + r.w / 2; return cy > y0 && cy < y && cx > a.pos.x + 42 && cx < a.pos.x + a.w; }); });
     assert.ok(enSu, 'algún paso no quedó en su carril');
+    const vz = await fr.evaluate(() => ({ der: document.body.classList.contains('der-cerrada'), z: S.zoom }));
+    assert.ok(vz.der && vz.z >= .5, 'la plantilla abre con el panel abierto o muy chica: ' + JSON.stringify(vz));
     await page.screenshot({ path: path.join(os.tmpdir(), 'plantillas_carriles.png') });
-    pasa('«Por responsable»: carriles Tadeo, Lucas, CRM y Tienda con un paso adentro de cada uno');
+    pasa('«Por responsable»: carriles Tadeo, Lucas, CRM y Tienda con un paso adentro de cada uno; abre con el panel plegado y al ' + Math.round(vz.z * 100) + ' %');
 
     // 5 · Mapa.
     f = await crear(page, fr, 'mapa', 'Un mapa');
