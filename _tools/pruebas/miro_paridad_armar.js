@@ -182,11 +182,13 @@ const HECHO = {
   'probar_flujos_miro4.js': [31, 32, 71, 82, 181, 182, 183, 184, 237, 130, 33, 34, 187, 241, 242, 239, 229, 70, 231, 52, 197, 132, 124, 126, 127, 123],
   'probar_flujos_miro5.js': [46, 47, 56, 48, 59, 180, 72, 177, 45, 156, 157, 87, 57, 90, 139, 50, 60, 195],
   'probar_flujos_miro6.js': [95, 76, 233, 234, 236, 54, 58],
-  'probar_flujos_miro7.js': [65, 91, 104, 232, 115]
+  'probar_flujos_miro7.js': [65, 91, 104, 232, 115],
+  'probar_flujos_miro8.js': [118, 128, 134, 135, 136, 53],
+  'probar_flujos_miro9.js': [4, 5, 6, 44, 62, 149, 141]
 };
 for (const [prueba, ns] of Object.entries(HECHO)) ns.forEach(n => {
   const k = C[n]; if (!k) throw Error('HECHO: no existe el ítem ' + n);
-  C[n] = Object.assign({}, k, { c: '✅', i: k.i === '—' || k.i === 'N/A' || k.i === '✅' ? k.i : '?', n: 'Hecho (tandas 3-7), probado por ' + prueba + '. Antes: ' + k.n, x: undefined });
+  C[n] = Object.assign({}, k, { c: '✅', i: k.i === '—' || k.i === 'N/A' || k.i === '✅' ? k.i : '?', n: 'Hecho (tandas 3-10), probado por ' + prueba + '. Antes: ' + k.n, x: undefined });
 });
 // Probados con toques reales en el iPad (probar_flujos_miro6.js, sección 5).
 [216, 64].forEach(n => { C[n] = Object.assign({}, C[n], { i: '✅', n: 'Con el dedo: probado por probar_flujos_miro6.js (arrastra sin esperar; «Sumar» elige de a una). Antes: ' + C[n].n }); });
