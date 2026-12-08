@@ -53,9 +53,47 @@ let ok = 0, mal = 0; const chk = (n, c, d) => { c ? ok++ : mal++; console.log((c
     return JSON.stringify(y?{k:y.k,n:String(y.p.n),c:y.p.c,monto:_rutCVMonto(y),cobro:y.p.cobro,rep:y.v.nombre}:null);})()`));
   if (!x) { console.log('no hay cliente de Red sin cobrar' + (N ? ' #' + N : '')); process.exit(1); }
   console.log('pedido: Red #' + x.n + ' · ' + x.c + ' · ' + x.monto + ' · de ' + x.rep);
+  // (8/12/2026) Lo que marcó el representante, en la tarjeta: lo real y los cuatro casos armados sobre el mismo pedido.
+  /* Ruta corre adentro de su función: `_rutEnMano` en window es una COPIA vieja (escribirla no cambia nada). Lo que marcó el
+     representante se arma donde nace: en la respuesta de red_efectivo_pantalla, y se vuelve a leer con _rutEnManoCargar. */
+  const leyo = await esperar(cli, `(function(){var c=document.querySelector('.cobro-red-cli[data-cv="${x.k}"]');return !!c&&/no marcó nada|dice:/.test(c.textContent);})()`, 30000);
+  const real = await ev(`(function(){var c=document.querySelector('.cobro-red-cli[data-cv="${x.k}"]');return c?c.textContent:'';})()`);
+  chk('la tarjeta dice qué marcó el representante: «' + ((/(\S+ (no marcó nada|dice:)[^.]*)/.exec(real) || [])[1] || '') + '»', leyo, real.slice(0, 300));
+  const casos = JSON.parse(await ev(`(async function(){
+    var y=_rutCVLista().filter(function(z){return z.k===${JSON.stringify(x.k)};})[0], k=String(y.p.n).trim(), es0=y.p.es, out={};
+    var at=function(d){var f=new Date(Date.now()-d*864e5);return ('0'+f.getDate()).slice(-2)+'/'+('0'+(f.getMonth()+1)).slice(-2)+' 10:00';};
+    var inj=null, f0=window.fetch;
+    window.fetch=function(u){ var s=String(u&&u.url||u), pr=f0.apply(this,arguments);
+      if(!inj||!/rpc\\/red_efectivo_pantalla/.test(s))return pr;
+      return pr.then(function(r){ return r.clone().json().then(function(d){
+        Object.keys(d.avisosTr||{}).forEach(function(rp){ var a=d.avisosTr[rp]; a.pedidos=(a.pedidos||[]).filter(function(q){return String(q.n).trim()!==k;}); });
+        d.promesas=(d.promesas||[]).filter(function(q){return String(q.n).trim()!==k;});
+        inj(d); return new Response(JSON.stringify(d),{status:200,headers:{'Content-Type':'application/json'}}); }); }); };
+    var caso=async function(nom,fn){ inj=fn; await _rutEnManoCargar(); out[nom]=_rutCVItemHTML(y); };
+    var tr=function(dias){ return function(d){ d.avisosTr=d.avisosTr||{}; (d.avisosTr['Rufino Ardanaz']=d.avisosTr['Rufino Ardanaz']||{pedidos:[]}).pedidos.push({n:k,monto:1,at:at(dias)}); }; };
+    try{
+      await caso('trTarde',tr(5));
+      await caso('trHoy',tr(0));
+      await caso('pm',function(d){ (d.promesas=d.promesas||[]).push({n:k,representante:'Rufino Ardanaz',monto:1,at:at(1)}); });
+      y.p.es='Entregado'; await caso('nada',function(){});
+    } finally { inj=null; window.fetch=f0; y.p.es=es0; await _rutEnManoCargar(); }
+    var cap='', cb=navigator.clipboard, w0=cb&&cb.writeText, ex0=document.execCommand;
+    if(cb)cb.writeText=function(t){cap=t;return Promise.resolve();};
+    document.execCommand=function(){ var a=document.activeElement; if(a&&a.value)cap=a.value; return true; };
+    try{ cobroAvisarCliCV(${JSON.stringify(x.k)}); await new Promise(function(r){setTimeout(r,300);}); }
+    finally{ if(cb)delete cb.writeText; document.execCommand=ex0; }
+    out.msg=cap; out.alias=(_aliasCliente()[0]||{}).alias||''; out.monto=formatMoney(_rutCVMonto(y));
+    return JSON.stringify(out);})()`));
+  const txt = (h) => String(h).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  chk('avisó «transfirió a Maleu» hace 5 días: en rojo, «Todavía no lo confirmaste: buscalo en Galicia»', /cobro-red-marca tarde/.test(casos.trTarde) && /Rufino dice: .* le transfirió a Maleu \(hace 5 días/.test(txt(casos.trTarde)) && /buscalo en Galicia/.test(casos.trTarde), txt(casos.trTarde).slice(0, 300));
+  chk('avisó hoy: «falta verlo en Galicia», sin rojo', !/tarde/.test(casos.trHoy) && /\(hoy, .*Falta verlo en Galicia/.test(txt(casos.trHoy)), txt(casos.trHoy).slice(0, 300));
+  chk('«Me va a transferir»: «Rufino dice: … le va a transferir a Maleu más adelante (lo anotó ayer)»', /Rufino dice: .* le va a transferir a Maleu más adelante \(lo anotó ayer\)/.test(txt(casos.pm)), txt(casos.pm).slice(0, 300));
+  chk('sin marca: «Rufino no marcó nada (entregado …)»', /no marcó nada/.test(txt(casos.nada)), txt(casos.nada).slice(0, 300));
+  chk('el botón dice a quién: «Ya le transfirió a Maleu»', /Ya le transfirió a Maleu/.test(casos.nada));
+  chk('«Mensaje para …» lleva el alias (' + casos.alias + ') y el monto (' + casos.monto + ')', !!casos.alias && casos.msg.indexOf(casos.alias) >= 0 && casos.msg.indexOf(casos.monto) >= 0, casos.msg);
   // Abrir la tarjeta del representante si está plegada y tocar «Ya transfirió»
   await ev(`(function(){var c=document.querySelector('.cobro-red-cli[data-cv="${x.k}"]');for(var d=c&&c.parentNode;d&&d.tagName;d=d.parentNode){if(d.tagName==='DETAILS'&&!d.open)d.open=true;}return !!c;})()`);
-  const t1 = await toque(`(function(){var c=document.querySelector('.cobro-red-cli[data-cv="${x.k}"]');return c&&Array.from(c.querySelectorAll('button')).find(function(b){return /Ya transfiri/.test(b.textContent);});})()`);
+  const t1 = await toque(`(function(){var c=document.querySelector('.cobro-red-cli[data-cv="${x.k}"]');return c&&Array.from(c.querySelectorAll('button')).find(function(b){return /Ya (le )?transfiri/.test(b.textContent);});})()`);
   chk('el botón «Ya transfirió» está y se toca (sin nada encima)', !!t1 && t1.arriba, t1);
   chk('el botón mide al menos 40 px de alto', !!t1 && t1.h >= 40, t1);
   const ab = await esperar(cli, `!document.getElementById('cobroRutaOverlay').classList.contains('hidden')`, 4000);

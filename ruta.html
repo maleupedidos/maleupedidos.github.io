@@ -1124,6 +1124,10 @@ summary.cob-sub-h b::after{content:'';width:7px;height:7px;border-right:2px soli
 .cobro-red-ok{font-size:11px;color:#2E7D32;font-weight:700}
 .cobro-red-pend{font-size:11px;color:#E65100;font-weight:700}
 .cobro-red-avtr{font-size:12px;color:#1565C0;background:#E3F2FD;border-radius:8px;padding:6px 8px;margin:2px 0 6px;font-weight:700}
+/* (8/12/2026) Lo que marcó el representante, en la tarjeta del cliente: nada · va a transferir · transfirió a Maleu (y si tarda, en rojo). */
+.cobro-red-marca{font-size:12px;border-radius:8px;padding:6px 8px;margin:2px 0 6px;font-weight:700;color:#6D4C41;background:#F5F0EB}
+.cobro-red-marca.prom{color:#8D6E00;background:#FFF8E1}
+.cobro-red-marca.tarde{color:#C62828;background:#FFEBEE}
 .cobro-red-nota{font-size:11px;color:var(--muted);margin:2px 0 4px}
 .cobro-red-cli{padding:2px 0 6px;border-bottom:1px solid #F3EDE2}
 .cobro-red-cli:last-of-type{border-bottom:none}
@@ -9349,7 +9353,10 @@ function _rutEnManoCargar(){
     /* (910) «Le pasé $X a Maleu»: las rendiciones que el representante avisó y Maleu todavía no confirmó. */
     var rd={};
     (d.rendiciones||[]).forEach(function(x){ if(x&&x.estado==='avisada'){var nr=_vendNombreLimpio(x.representante);(rd[nr]||(rd[nr]=[])).push(x);} });
-    _rutEnMano={ts:Date.now(),n:n,porRep:pr,tr:tr,rend:rd,rendOk:Array.isArray(d.rendiciones)};
+    /* (8/12/2026) «Me va a transferir»: lo que el representante anotó que el cliente le va a pagar a Maleu más adelante. */
+    var pm={};
+    (d.promesas||[]).forEach(function(x){ var k=String(x&&x.n==null?'':x.n).trim(); if(k)pm[k]={n:k,rep:_vendNombreLimpio(x.representante),at:String(x.at||'')}; });
+    _rutEnMano={ts:Date.now(),n:n,porRep:pr,tr:tr,rend:rd,rendOk:Array.isArray(d.rendiciones),pm:pm};
     return true;
   }).catch(function(){return false;});
 }
@@ -9436,6 +9443,40 @@ function _rutCVMonto(x){return Math.round(x.p.ep==='Cobrado'?(Number(x.p.trDir)|
    representante (24/10/2026; antes era una tarjeta suelta abajo de todo). */
 /* El cliente de un pedido de Red: su telefono o, sin telefono, su nombre (27/10/2026). */
 function _rutCVCliK(x){var t=String(x.p.tel||'').replace(/\D/g,'').slice(-10);return t.length>=8?'t:'+t:'n:'+String(x.p.c||'').toLowerCase().trim();}
+/* (8/12/2026, encargo «cobros», regla de Lucas: el cliente le transfiere directo a Maleu, el efectivo lo rinde el
+   representante) LO QUE MARCÓ EL REPRESENTANTE, en la tarjeta de Tadeo y Lucas, con desde cuándo. El efectivo y la
+   transferencia a él no llegan acá: esos ya salen de esta lista y van a lo que tiene que rendir. */
+var RUT_AVISO_TR_DIAS=2;   /* avisó «transfirió a Maleu» y en 2 días no se confirmó: en rojo, que se mire Galicia */
+function _rutHaceAt(at){   /* «DD/MM HH:MI» (la base, hora Argentina) → días enteros hasta hoy; null si no se entiende */
+  var m=String(at||'').match(/^(\d{1,2})\/(\d{1,2})/); if(!m)return null;
+  var hoy=new Date(); hoy.setHours(0,0,0,0);
+  var d=new Date(hoy.getFullYear(),+m[2]-1,+m[1]); if(d-hoy>864e5*31)d.setFullYear(d.getFullYear()-1);   /* «28/12» leído en enero */
+  return Math.max(0,Math.round((hoy-d)/864e5));
+}
+function _rutHaceTxt(n){ return n==null?'':n===0?'hoy':n===1?'ayer':'hace '+n+' días'; }
+function _rutCVMarcaDe(p){
+  if(typeof _rutEnMano==='undefined'||!_rutEnMano||!_rutEnMano.ts)return null;
+  var k=String(p.n==null?'':p.n).trim();
+  if(_rutEnMano.tr&&_rutEnMano.tr[k])return {t:'tr',x:_rutEnMano.tr[k]};
+  if(_rutEnMano.pm&&_rutEnMano.pm[k])return {t:'pm',x:_rutEnMano.pm[k]};
+  return {t:'nada'};
+}
+function _rutCVMarcaHTML(p,vN,cliN,dias){
+  var m=_rutCVMarcaDe(p); if(!m)return '';   /* no saber ≠ no marcó nada: sin la lectura de la base, no se dice */
+  var r=_rutEsc(String((m.x&&m.x.rep)||vN||'El representante').split(' ')[0]);
+  if(m.t==='tr'){
+    var h=_rutHaceAt(m.x.at), tarde=h!=null&&h>=RUT_AVISO_TR_DIAS;
+    return '<div class="cobro-red-avtr'+(tarde?' cobro-red-marca tarde':'')+'">'+r+' dice: '+_rutEsc(cliN)+' le transfirió a Maleu'
+      +(m.x.at?' ('+_rutHaceTxt(h)+', '+_rutEsc(m.x.at)+')':'')
+      +(tarde?'. Todavía no lo confirmaste: buscalo en Galicia; si no está, avisale a '+r:'. Falta verlo en Galicia: si entró, tocá «Ya le transfirió a Maleu»')+'</div>';
+  }
+  if(m.t==='pm'){
+    var h2=_rutHaceAt(m.x.at);
+    return '<div class="cobro-red-marca prom">'+r+' dice: '+_rutEsc(cliN)+' le va a transferir a Maleu más adelante'+(m.x.at?' (lo anotó '+_rutHaceTxt(h2)+')':'')+'</div>';
+  }
+  if(p.es!=='Entregado')return '';
+  return '<div class="cobro-red-marca">'+r+' no marcó nada'+(dias>0?' (entregado '+_rutHaceTxt(dias)+')':'')+(dias>=3?': escribile a '+_rutEsc(cliN):'')+'</div>';
+}
 function _rutCVItemHTML(x,conMsg){
     var p=x.p,cob=p.ep==='Cobrado',monto=_rutCVMonto(x);
     var cliN=String(p.c||'el cliente').split(' ')[0];
@@ -9447,11 +9488,10 @@ function _rutCVItemHTML(x,conMsg){
     var c='<div class="cobro-red-cli" data-cv="'+x.k+'">';
     c+='<div class="cobro-red-fila"><span><span class="cob-ir" role="button" tabindex="0" onclick="_openOrdInPanel(\'Red\',\''+_rtcArg(p.n)+'\')">'+_rutEsc(p.c||'(sin nombre)')+' <span class="cobro-red-n">#'+_rutEsc(p.n)+(p.dia?' · '+_rutEsc(p.dia):'')+'</span></span>'+est
       +(p.tel?'<br><span class="cobro-red-n">'+_rutEsc(p.tel)+'</span>':'')
-      +(!cob&&p.es==='Entregado'&&dias>=3?'<br><span class="cobro-red-pend">Hace '+dias+' días y no pagó: escribile a '+_rutEsc(cliN)+'</span>':'')
+      +(!cob&&p.es==='Entregado'&&dias>=3&&!_rutCVMarcaDe(p)?'<br><span class="cobro-red-pend">Hace '+dias+' días y no pagó: escribile a '+_rutEsc(cliN)+'</span>':'')
       +'</span><b>'+formatMoney(monto)+'</b></div>';
     if(cob)c+='<div style="font-size:11px;color:#E65100;font-weight:700;margin:0 0 4px">Ya transfirió: falta decir a qué cuenta entró (todavía no suma en Caja)</div>';
-    var _avTr=!cob&&typeof _rutEnMano!=='undefined'&&_rutEnMano&&_rutEnMano.tr&&_rutEnMano.tr[String(p.n==null?'':p.n).trim()];
-    if(_avTr)c+='<div class="cobro-red-avtr">'+_rutEsc(String(_avTr.rep||vN).split(' ')[0])+' avisó que '+_rutEsc(cliN)+' le transfirió'+(_avTr.at?' ('+_rutEsc(_avTr.at)+')':'')+': fijate si entró y tocá «Ya transfirió»</div>';
+    if(!cob)c+=_rutCVMarcaHTML(p,vN,cliN,dias);
     if(_rutCVguardando[x.k]){
       c+='<div class="cobro-cv-guardando">Guardando'+_rutEsc(_rutCVguardando[x.k])+'… puede tardar unos segundos, no hace falta volver a tocar</div>';
     }else if(_rutCVabierto===x.k){
@@ -9465,7 +9505,7 @@ function _rutCVItemHTML(x,conMsg){
     }else{
       c+='<div class="cobro-card-actions">'
         +(cob||conMsg===false?'':'<button type="button" class="cobro-btn-alias" onclick="cobroAvisarCliCV(\''+x.k+'\')">Mensaje para '+_rutEsc(cliN)+'</button>')
-        +'<button type="button" class="cobro-btn-cobrado" onclick="rutCliVendAbrir(\''+x.k+'\')">'+(cob?'¿A qué cuenta?':'Ya transfirió')+'</button></div>';
+        +'<button type="button" class="cobro-btn-cobrado" onclick="rutCliVendAbrir(\''+x.k+'\')">'+(cob?'¿A qué cuenta?':'Ya le transfirió a Maleu')+'</button></div>';
     }
     return c+'</div>';
 }
