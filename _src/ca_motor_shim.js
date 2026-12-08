@@ -25,7 +25,9 @@ var _CAM_CAB_ = {
   'Config_Maleu': ['Parámetro', 'Valor', 'Activo desde', 'Notas'],
   'Redondeos Proveedores': ['ID', 'Registrado', 'Proveedor', 'Semana', 'Monto', 'Quién', 'Estado', 'Anulado el', 'Anulado por'],
   'Proveedores': ['N° de Productos', 'Producto', 'Proveedor', 'Gustos', 'Abreviatura', 'Info Relevante', 'Canal de Venta', 'Costo', 'Venta Directa', 'Clubes'],
-  'Movimientos Plata': ['Fecha', 'Desde', 'Hacia', 'Monto', 'Quién', 'Nota', 'Op'],
+  /* (8/12/2026, 1096) «Cobros»: los cobros tildados al guardar. Sin la columna, `_lugaresDetalle_` daba por guardados
+     siempre los más viejos aunque se hubieran tildado otros. */
+  'Movimientos Plata': ['Fecha', 'Desde', 'Hacia', 'Monto', 'Quién', 'Nota', 'Op', 'Cobros'],
   'Sobres': ['Fecha', 'Proveedor', 'Monto', 'Estado', 'Fecha Pago', 'Notas', 'Id', 'Usado']   /* Id y Usado: las reservas (211) */
 };
 /* (20/11/2026) El encabezado de una hoja con `_cab` es el MAS LARGO de todas sus filas, no el de la primera: las
