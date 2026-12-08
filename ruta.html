@@ -793,6 +793,10 @@ details.cobro-mas::after{content:none}   /* (20/11/2026) el desplegable «Otras 
 .cobro-ruta-prefix{font-size:18px;flex-shrink:0}
 .cobro-ruta-hint{font-size:11px;color:var(--muted);margin-top:6px;line-height:1.4;background:#FFF8E1;border-left:3px solid #FFB300;padding:6px 8px;border-radius:0 6px 6px 0}
 .cobro-ruta-toggles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px}   /* (13/11/2026) parejas, 2 columnas */
+/* (1101, 8/12/2026) El cliente de un representante se cobra con este mismo cuadro: sin vuelto, propina, a favor, parcial ni
+   fecha (la base cobra hoy, por transferencia; lo de más va aparte en Caja). */
+.cobro-red #cobroFechaSection,.cobro-red .cobro-ruta-toggles,.cobro-red #cobroMasBtn,.cobro-red #cobroMasBox,.cobro-red #cobroSaldoPrevio{display:none!important}
+.cobro-red-nota{background:#FFF8E1;border:1px solid #F9A825;border-radius:10px;padding:8px 11px;margin-bottom:10px;font-size:12px;line-height:1.45;color:#5D4037}
 .cobro-desc{border:1.5px solid var(--border);background:#FFFDF7;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:12px;line-height:1.45;color:var(--brown)}
 .cobro-desc.con{border-color:#81C784;background:#F1F8F1}
 .cobro-desc-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:11px;font-weight:800;letter-spacing:.3px;text-transform:uppercase;color:#8D6E63;margin-bottom:7px}
@@ -9563,6 +9567,10 @@ window.rutCliVendAbrir=function(k){
      pero con el «¿seguro?» de siempre. */
   if(k){
     var x=_rutCVLista(true).filter(function(y){return y.k===k;})[0];
+    /* (1101, 8/12/2026) UNA SOLA FICHA DE COBRO. Tadeo: «¿Por qué los clientes de los representantes tienen distinto método
+       de cobro?». El que todavía no pagó se cobra con el cuadro de siempre (monto, cuenta, diferencia). El que ya está cobrado
+       y solo falta la cuenta sigue con los botones de cuenta de abajo. */
+    if(x&&x.p.ep!=='Cobrado'&&_rutCV&&_rutCV.cobroACaja&&typeof _rutRpcBase==='function'){_rutCVAbrirCuadro(x);return;}
     if(x&&!(_rutCV&&_rutCV.cobroACaja&&(_rutCV.cuentas||[]).length)&&x.p.ep!=='Cobrado'){
       if(!confirm('¿'+(x.p.c||'El cliente')+' le transfirió '+formatMoney(_rutCVMonto(x))+' a Maleu (Red #'+x.p.n+')?'))return;
       rutCliVendGuardar(k,'tr','');return;
@@ -9619,6 +9627,65 @@ window.rutCliVendGuardar=function(k,que,cuenta){
       showToast('Sin conexión: no sé si se guardó. Volvé a entrar a esta pantalla antes de volver a cobrar.');
     });
 };
+
+/* (1101, 8/12/2026) El cliente de un representante, en el cuadro de Cobrar de siempre. Va por transferencia a una cuenta de
+   Maleu (la regla: el cliente le transfiere a Maleu; el efectivo lo cobra el representante y lo rinde). Si entró un poco
+   menos, «Maleu absorbe la diferencia» la deja como descuento y el pedido queda cobrado, sin deuda (red_cobro_cliente_directo). */
+function _rutCVTope(total){return Math.max(2000,Math.round((Number(total)||0)*0.05));}
+function _rutCVAbrirCuadro(x){
+  var p=x.p, monto=_rutCVMonto(x), rep=_nombreCorto(_vendNombreLimpio(x.v.nombre||''));
+  var ent={h:'Red',id:String(p.n),c:p.c||'(sin nombre)',t:p.tel||'','$':monto,sub:0,fp:'Transferencia',ep:'No Cobrado',fe:p.dia};
+  _cobroTocado=false;
+  _cobroRutaState={key:'red|'+x.k,combo:false,fromCobros:true,redCV:{k:x.k,n:String(p.n),rep:rep,cobro:Number(p.cobro)||monto},
+    ent:ent,total:monto,totalOriginal:monto,yaCobrado:0,fp:'Transferencia',aplicarSaldo:0,partial:false,esParcialPrev:false};
+  var ov=document.getElementById('cobroRutaOverlay'); if(ov)ov.classList.add('cobro-red');
+  document.getElementById('cobroRutaTitle').textContent='Cobrar a '+ent.c;
+  document.getElementById('cobroRutaSub').textContent='Pedido '+formatMoney(monto)+' · Red #'+ent.id+(rep?' · cliente de '+rep:'');
+  document.querySelectorAll('#cobroRutaFp .cobro-pill').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-fp')==='Transferencia')});
+  _setMoneyInput('cobroRecEf',0);
+  _setMoneyInput('cobroRecMP',monto);
+  _resetCobroSeccionesColapsables();
+  _mostrarCuadroCobro();
+  var pr=document.getElementById('cobroRutaProds');
+  if(pr){pr.style.display='block';pr.innerHTML='<div class="cobro-red-nota">Le transfirió a Maleu. Poné lo que entró de verdad: si es un poco menos, Maleu absorbe la diferencia y el pedido queda cobrado.</div>';}
+  _renderCobroDescInfo();
+  _recalcCobroRuta();
+}
+function _confirmarCobroRedCV(st,r){
+  var rc=st.redCV, x=_rutCVLista(true).filter(function(y){return y.k===rc.k;})[0];
+  if(!x){cerrarCobroRuta();showToast('Ese pedido ya no está en la lista: actualizá Cobranza');return;}
+  var k=rc.k, p=x.p, tr=Math.round((r.recMP-r.camMP)*100)/100, abs=_descAceptadoMonto(st,r);
+  var cta=_ctaDeCobro(st,'Transferencia');
+  if(_rutCVguardando[k])return;
+  var ctaN=_rutCtaNombre(cta)||cta;
+  _rutCVguardando[k]=' en '+ctaN;
+  cerrarCobroRuta();
+  var _repintar=function(){var el=document.getElementById('cobrosContent');if(el)el.__sig=null;if(rutCurrentTab==='cobros')renderCobrosFromServer();};
+  _repintar();
+  _rutRpcBase('red_cobro_cliente_directo',{p:{pedidoId:rc.n,cuenta:cta,tr:tr,absorbe:abs,montoVisto:rc.cobro,
+    clientOpId:'rcc_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8)}})
+    .then(function(d){
+      delete _rutCVguardando[k];
+      if(d&&d.ok){
+        _rutCVabierto='';
+        p.ep='Cobrado';p.sinCta=undefined;p.cta=cta;
+        _repintar();
+        var nom=String(p.c||'').split(' ')[0];
+        showToast(d.ya?'Ya estaba cobrado':('Cobrado a '+nom+' · '+formatMoney(tr)+' en '+ctaN+(Number(d.absorbe)>0?' (Maleu absorbió '+formatMoney(Number(d.absorbe))+')':'')));
+        if(navigator.vibrate)navigator.vibrate(30);
+        (d.diferida&&typeof _rutDespertarAplicador==='function'?_rutDespertarAplicador().catch(function(){}):Promise.resolve())
+          .then(function(){rutCliVendCargar();fetchCobrosPendientes(true);});
+        return;
+      }
+      _repintar();
+      if(d&&d.montoDistinto){showToast('No se cobró: el pedido ahora es '+formatMoney(d.montoPlanilla));rutCliVendCargar();return;}
+      showToast('No se cobró: '+((d&&(d.err||d.error))||'error'));
+    })
+    .catch(function(e){
+      delete _rutCVguardando[k];_repintar();
+      showToast('No sé si se cobró ('+((e&&e.message)||'sin conexión')+'): volvé a entrar a Cobranza antes de cobrarlo de nuevo.');
+    });
+}
 
 /* ── PIEZAS DE LA TAB COBRANZA (24/11/2026) ── */
 /* Un pedido de Red que pasó su día acordado sin figurar Entregado sale de «A futuro»: ya no es «todavía no se entregó», es
@@ -11560,6 +11627,7 @@ function cerrarCobroRuta(){
   /* El cobro de un «Ya me pagó» que esperaba a que se cierre este (22/11/2026). */
   if(_npCobroEspera.length)setTimeout(function(){ var x=_npCobroEspera.shift(); if(x&&!_cobroRutaState)_npAbrirCobro(x[0],x[1]); else if(x)_npCobroEspera.unshift(x); },600);
   document.getElementById('cobroRutaOverlay').classList.add('hidden');
+  document.getElementById('cobroRutaOverlay').classList.remove('cobro-red');
   _cobroFondoLock(false);
   if(_cobFicha){_cobFicha=null;_cobFichaHasta=Date.now()+5000;document.documentElement.classList.remove('cob-suelto');}
   var _pe=document.getElementById('cobroRutaProds');if(_pe){_pe.style.display='none';_pe.innerHTML='';}
@@ -12266,9 +12334,14 @@ function _recalcCobroRuta(){
   // - "Pago parcial": queda saldo pendiente.
   // - Cambiar el input al monto real que recibiste.
   if(!partial && faltante>0 && !st.aceptaDescuento)errors.push(
-    'Recibiste <b>'+formatMoney(neto)+'</b> pero el pedido es <b>'+formatMoney(requerido)+'</b>. Falta <b>'+formatMoney(faltante)+'</b>. Elegí una opción:<br>• Cambiá el monto arriba si te confundiste<br>• <b>"Aceptar descuento"</b> abajo si le hiciste rebaja<br>• <b>"Pago parcial"</b> arriba si te queda debiendo'
+    'Recibiste <b>'+formatMoney(neto)+'</b> pero el pedido es <b>'+formatMoney(requerido)+'</b>. Falta <b>'+formatMoney(faltante)+'</b>. Elegí una opción:<br>• Cambiá el monto arriba si te confundiste<br>• <b>«Maleu absorbe la diferencia»</b> abajo si no se la vas a pedir'+(st.redCV?'':'<br>• <b>"Pago parcial"</b> arriba si te queda debiendo')
   );
   if(partial && neto>=total)errors.push('Ese monto cubre todo el pedido — usá el cobro normal, no parcial.');
+  /* (1101) El cliente de un representante: solo transferencia a Maleu, y lo que se absorbe tiene tope. */
+  if(st.redCV){
+    if(st.fp!=='Transferencia')errors.push('El efectivo de un cliente de Red lo cobra <b>'+_rtcEsc(st.redCV.rep||'el representante')+'</b> y te lo rinde con «Lo recibí» en su tarjeta. Acá va lo que le transfirió a Maleu.');
+    else if(faltante>_rutCVTope(total))errors.push('Faltan <b>'+formatMoney(faltante)+'</b>: es mucho para que lo absorba Maleu (tope '+formatMoney(_rutCVTope(total))+'). Si el cliente lo debe, no lo cobres todavía.');
+  }
   // El vuelto en efectivo sale de la billetera (si el cliente pagó efectivo) o es cambio
   // cruzado (si pagó MP y le devolvés efectivo). Solo es inválido devolver más de lo que
   // entró en total. (Antes bloqueaba el caso normal: pagó efectivo → vuelto de billetera.)
@@ -12299,16 +12372,20 @@ function _recalcCobroRuta(){
       errors.push('Elegí qué hacer con el sobrante de <b>'+formatMoney(propina)+'</b>.');
     }
   }
+  if(st.redCV && !partial && propina>0){
+    sobrBtnExtra='';
+    errors.push('Entraron <b>'+formatMoney(neto)+'</b> y el pedido es <b>'+formatMoney(requerido)+'</b>: cobralo por el total y lo de más cargalo en Caja como ingreso.');
+  }
   // Toggle "Aceptar descuento" — aparece con cualquier faltante > $0 (sin tolerancia)
   // para que Tadeo decida SIEMPRE explícitamente qué hacer con la diferencia.
   var descBtnExtra='';
   if(!partial && faltante>0){
     if(st.aceptaDescuento&&st.descAuto){
-      descBtnExtra='<div class="cobro-falta-desc">Faltan <b>'+formatMoney(faltante)+'</b>: va como descuento.</div>';
+      descBtnExtra='<div class="cobro-falta-desc">Faltan <b>'+formatMoney(faltante)+'</b>: Maleu absorbe la diferencia.</div>';
     } else if(st.aceptaDescuento){
-      descBtnExtra='<div style="background:#FFF3E0;border:1.5px solid #F9A825;border-radius:8px;padding:9px 11px;margin-top:8px;font-size:12px;line-height:1.5;color:#5D4037"><b>Descuento aceptado: '+formatMoney(faltante)+'</b><br>El pedido se cierra como cobrado por '+formatMoney(neto)+'. El descuento queda registrado como propina negativa y reduce el margen bruto. <button type="button" onclick="_toggleAceptaDescuento()" style="margin-top:6px;padding:6px 10px;background:#fff;color:#5D4037;border:1.5px solid #F9A825;border-radius:6px;font-family:inherit;font-size:11px;font-weight:700;cursor:pointer">Quitar descuento</button></div>';
+      descBtnExtra='<div style="background:#FFF3E0;border:1.5px solid #F9A825;border-radius:8px;padding:9px 11px;margin-top:8px;font-size:12px;line-height:1.5;color:#5D4037"><b>Maleu absorbe '+formatMoney(faltante)+'</b><br>El pedido queda cobrado por '+formatMoney(neto)+', sin deuda: la diferencia va como descuento y la pierde Maleu. <button type="button" onclick="_toggleAceptaDescuento()" style="margin-top:6px;padding:6px 10px;background:#fff;color:#5D4037;border:1.5px solid #F9A825;border-radius:6px;font-family:inherit;font-size:11px;font-weight:700;cursor:pointer">Que no lo absorba</button></div>';
     } else {
-      descBtnExtra='<button type="button" onclick="_toggleAceptaDescuento()" style="display:block;width:100%;margin-top:8px;padding:10px;background:#fff;color:#E65100;border:1.5px dashed #F9A825;border-radius:8px;font-family:inherit;font-size:13px;font-weight:800;cursor:pointer">Aceptar descuento de '+formatMoney(faltante)+'</button>';
+      descBtnExtra='<button type="button" onclick="_toggleAceptaDescuento()" style="display:block;width:100%;margin-top:8px;padding:10px;background:#fff;color:#E65100;border:1.5px dashed #F9A825;border-radius:8px;font-family:inherit;font-size:13px;font-weight:800;cursor:pointer">Maleu absorbe la diferencia ('+formatMoney(faltante)+')</button>';
     }
   }
   if(errors.length>0){
@@ -12330,7 +12407,7 @@ function _recalcCobroRuta(){
     if(partial){
       btn.textContent='Registrar parcial '+formatMoney(neto);
     } else if(st.aceptaDescuento && faltante>0){
-      _setBtnCobro(btn,'Confirmar cobro '+formatMoney(neto)+' (descuento '+formatMoney(faltante)+')');
+      _setBtnCobro(btn,'Confirmar cobro '+formatMoney(neto)+' (Maleu absorbe '+formatMoney(faltante)+')');
     } else {
       // El botón muestra la PLATA QUE ENTRA en este cobro (cash recibido neto),
       // no el facturado del pedido. Con saldo previo aplicado: neto < facturado.
@@ -12610,6 +12687,8 @@ function confirmarCobroRuta(){
     var _pa=st.combo?(st.pedidos||[]):[st.ent];
     if(_rutAyerAplica(_pa)){ rutPreguntarAyer(_pa[0]&&_pa[0].c,function(ay){st.ayerDec=ay;confirmarCobroRuta();}); return; }
   }
+  /* (1101) El cliente de un representante: por transferencia, a la base (red_cobro_cliente_directo). */
+  if(st.redCV)return _confirmarCobroRedCV(st,r);
   // Combo: distribuir el cobro entre los pedidos individuales.
   if(st.combo){
     return _confirmarCobroComboRuta(st,r);

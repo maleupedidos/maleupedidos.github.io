@@ -125,7 +125,7 @@ const tocarCta = (cli, cont, id) => ev(cli, `(function(){var b=document.querySel
     let bt = await boton(cli);
     chk('el boton frena y dice que falta elegir cómo pagó', bt.dis && /Elegí cómo te pagó/.test(bt.txt), bt);
     const err1 = await texto(cli, '#cobroRutaErr') || '';
-    chk('con nada tipeado NO ofrece "Aceptar descuento"', !/Aceptar descuento/.test(err1), err1);
+    chk('con nada tipeado NO ofrece "Maleu absorbe la diferencia"', !/Maleu absorbe|Aceptar descuento/.test(err1), err1);
     chk('ni una propina negativa', !(await visible(cli, 'cobroSumPropRow')) && !/Propina automática/.test(await texto(cli, '.cobro-ruta-summary') || ''), await texto(cli, '.cobro-ruta-summary'));
 
     chk('tocar Brubank Lucas', await tocarCta(cli, 'cobroRutaFp', 'brubank') === true);
