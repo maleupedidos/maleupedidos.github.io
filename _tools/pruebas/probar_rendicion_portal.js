@@ -72,7 +72,7 @@ const PED = [
   const filas = await pg.evaluate(() => [...document.querySelectorAll('#cb-card .cb-fila[data-n^="9900"]')].map((f) => ({
     n: f.dataset.n, bts: [...f.querySelectorAll('.cb-acc button')].map((b) => { const r = b.getBoundingClientRect(); return { t: b.textContent.trim(), h: Math.round(r.height), l: Math.round(r.left), r: Math.round(r.right) }; }) })));
   chk('las 3 filas, con 4 botones cada una', filas.length === 3 && filas.every((f) => f.bts.length === 4), filas);
-  chk('los 4 caminos: efectivo, transfirió a mí, a Maleu, va a transferir', filas.length && filas[0].bts.map((b) => b.t).join('|') === 'Me pagó en efectivo|Me transfirió a mí|Le transfirió a Maleu|Me va a transferir', filas[0] && filas[0].bts.map((b) => b.t));
+  chk('los 4 caminos: efectivo, transfirió a mí, a Maleu, va a transferir', filas.length && filas[0].bts.map((b) => b.t).join('|') === 'Me pagó en efectivo|Me transfirió a mí|Le transfirió a Maleu|Va a transferir a Maleu', filas[0] && filas[0].bts.map((b) => b.t));
   chk('todos de 44 px o más y adentro de los 390', filas.every((f) => f.bts.every((b) => b.h >= 44 && b.l >= 0 && b.r <= 390)), filas.map((f) => f.bts));
   chk('el alias de Maleu para pasarle al cliente', await pg.evaluate(() => /maleu26/i.test((document.querySelector('#cb-card .cb-alias') || {}).textContent || '')));
   /* Centrado (al borde lo tapa la barra fija de abajo) y con hit-testing: el dedo toca lo que está arriba de todo. */
@@ -84,8 +84,8 @@ const PED = [
   /* 2. La promesa */
   await tocar('#cb-card .cb-fila[data-n="990003"] .cb-acc button:nth-child(4)');
   await pg.waitForFunction(() => /va a transferir más adelante/.test((document.querySelector('#cb-card .cb-fila[data-n="990003"]') || {}).textContent || ''), null, { timeout: 15000 }).catch(() => {});
-  chk('«Me va a transferir» → redPromesa del 990003', est.llamadas.some((p) => p.action === 'redPromesa' && p.n === '990003'), est.llamadas);
-  chk('  la fila dice «Te va a transferir más adelante» y ofrece deshacer', await pg.evaluate(() => { const f = document.querySelector('#cb-card .cb-fila[data-n="990003"]'); return !!f && /va a transferir más adelante/.test(f.textContent) && /Ya no: deshacer/.test(f.textContent); }));
+  chk('«Va a transferir a Maleu» → redPromesa del 990003', est.llamadas.some((p) => p.action === 'redPromesa' && p.n === '990003'), est.llamadas);
+  chk('  la fila dice «Le va a transferir a Maleu más adelante» y ofrece deshacer', await pg.evaluate(() => { const f = document.querySelector('#cb-card .cb-fila[data-n="990003"]'); return !!f && /Le va a transferir a Maleu más adelante/.test(f.textContent) && /Ya no: deshacer/.test(f.textContent); }));
   /* 3. Me transfirió a mí */
   await tocar('#cb-card .cb-fila[data-n="990002"] .cb-acc button:nth-child(2)');
   await pg.waitForFunction(() => /Te transfirió a vos/.test((document.querySelector('#cb-card .cb-fila[data-n="990002"]') || {}).textContent || ''), null, { timeout: 15000 }).catch(() => {});
