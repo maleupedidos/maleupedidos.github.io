@@ -590,6 +590,10 @@
     .cb-acc.cb-acc4 { display: grid; grid-template-columns: 1fr 1fr; }
     .cb-acc.cb-acc4 .cb-bt { font-size: .8rem; line-height: 1.15; }
     .cb-prom { color: #8d5a00; font-weight: 700; }
+    /* (1102) El comprobante: el label que abre la galería se ve como un botón; el input queda adentro, invisible. */
+    .cb-file { position: relative; display: flex; align-items: center; justify-content: center; text-align: center; overflow: hidden; }
+    .cb-file-in { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+    .cb-comp-acc { align-items: center; }
     /* (922) Lo que faltó entregar: la tarjeta de Hoy y el bloque de la ficha del pedido. */
     .fl-card { border-left-color: #8d5a00; }
     .cf-fl:not(:empty) { margin: -.1rem 0 .5rem; }
@@ -3288,8 +3292,19 @@ function _redCobFilaHTML(p, conNombre) {
     sub = '<span class="cb-ok">' + (tr ? 'Te transfirió a vos' : 'Te pagó en efectivo') + (mio.monto ? ': tenés ' + ars(Number(mio.monto) || 0) + ' para Maleu' : '') + '</span>';
     acc = vuelo ? '<span class="cb-nota">Guardando…</span>' : '<button type="button" class="cb-des" onclick="redEfectivo(' + k + ',true)">Deshacer</button>';
   } else if (av) {
-    sub = '<span class="cb-ok">Avisaste que transfirió: Maleu lo confirma en el banco</span>';
-    acc = vuelo ? '<span class="cb-nota">Guardando…</span>' : '<button type="button" class="cb-des" onclick="redTrAvisar(' + k + ',true)">Deshacer</button>';
+    sub = '<span class="cb-ok">Avisaste que transfirió' + (av.comp ? ', con el comprobante' : '') + ': Maleu lo confirma en el banco</span>';
+    /* (1102) El comprobante: se ve si ya está, o se suma después (el cliente manda la captura más tarde). */
+    acc = vuelo ? '<span class="cb-nota">' + (_redComp.subiendo[n] ? 'Subiendo el comprobante…' : 'Guardando…') + '</span>'
+      : '<div class="cb-acc cb-comp-acc">' + (av.comp
+          ? '<button type="button" class="cb-bt sec" data-comp="' + redEsc(av.comp) + '" onclick="_redCompVer(this.dataset.comp,' + "'" + redEsc(n) + "'" + ')">Ver comprobante</button>'
+          : _redCompInput(k, 'Sumar comprobante', 'cb-bt sec'))
+        + '<button type="button" class="cb-des" onclick="redTrAvisar(' + k + ',true)">Deshacer</button></div>';
+  } else if (_redComp.abierto === n && _redEf.palanca && _redEf.avisoOk) {
+    /* (1102) «Le transfirió a Maleu»: con o sin la captura que le mandó el cliente. Un toque más como máximo. */
+    sub = '<span class="cb-prom">¿Te mandó el comprobante? Adjuntalo y Maleu lo confirma sin buscarlo en el banco</span>';
+    acc = '<div class="cb-acc">' + _redCompInput(k, 'Adjuntar comprobante', 'cb-bt')
+      + '<button type="button" class="cb-bt sec" onclick="redTrAvisar(' + k + ')">Avisar sin comprobante</button></div>'
+      + '<button type="button" class="cb-des" onclick="redTrComp(null)">Cancelar</button>';
   } else {
     sub = pm ? '<span class="cb-prom">Le va a transferir a Maleu más adelante</span>' : redEsc(['#' + n, _redHaceDias(p.fe)].filter(Boolean).join(' · '));
     const dis = vuelo ? 'disabled ' : '';
@@ -3298,7 +3313,7 @@ function _redCobFilaHTML(p, conNombre) {
     acc = !_redEf.palanca ? '' : '<div class="cb-acc' + (_redEf.rendOk ? ' cb-acc4' : '') + '">'
       + '<button type="button" class="cb-bt" ' + dis + 'onclick="redEfectivo(' + k + ')">Me pagó en efectivo</button>'
       + (_redEf.rendOk ? '<button type="button" class="cb-bt" ' + dis + 'onclick="redTrAMi(' + k + ')">Me transfirió a mí</button>' : '')
-      + (_redEf.avisoOk ? '<button type="button" class="cb-bt sec" ' + dis + 'onclick="redTrAvisar(' + k + ')">' + (_redEf.rendOk ? 'Le transfirió a Maleu' : 'Me dijo que transfirió') + '</button>' : '')
+      + (_redEf.avisoOk ? '<button type="button" class="cb-bt sec" ' + dis + 'onclick="redTrComp(' + k + ')">' + (_redEf.rendOk ? 'Le transfirió a Maleu' : 'Me dijo que transfirió') + '</button>' : '')
       + (_redEf.rendOk ? (pm ? '<button type="button" class="cb-bt sec" ' + dis + 'onclick="redPromesa(' + k + ',true)">Ya no: deshacer</button>'
                              : '<button type="button" class="cb-bt sec" ' + dis + 'onclick="redPromesa(' + k + ')">Va a transferir a Maleu</button>') : '')
       + '</div>';
@@ -3468,12 +3483,15 @@ function redFlEntregado(id) {
   });
 }
 /* «Me dijo que transfirió» (839). No es un cobro: le avisa a Maleu, que lo confirma en el banco. Se deshace igual. */
-function redTrAvisar(n, row, deshacer) {
+function redTrAvisar(n, row, deshacer, comp, aviso) {
   n = String(n || ''); if (!n || _redEf.enVuelo[n]) return;
+  if (_redComp.abierto === n) _redComp.abierto = '';
   _redEf.enVuelo[n] = true;
-  const antes = _redEf.avisos[n];
+  const antes = _redEf.avisos[n], sumar = !!(comp && antes && !antes.local);
   const p = ((lastDashboardData && lastDashboardData.pedidos) || []).find(function (x) { return x && String(x.n) === n; });
-  if (deshacer) delete _redEf.avisos[n]; else _redEf.avisos[n] = { n: n, monto: p ? _cobroCliente(p) : null, local: true };
+  if (deshacer) delete _redEf.avisos[n];
+  else if (sumar) _redEf.avisos[n] = Object.assign({}, antes, { comp: comp });
+  else _redEf.avisos[n] = { n: n, monto: p ? _cobroCliente(p) : null, local: true, comp: comp || '' };
   _redCobRepintar();
   const vuelve = function (msg) {
     delete _redEf.enVuelo[n];
@@ -3481,15 +3499,60 @@ function redTrAvisar(n, row, deshacer) {
     _redCobRepintar();
     redToast(msg);
   };
-  _redEfRpc('red_aviso_tr_directo', { p: { action: deshacer ? 'redTrAvisoDeshacer' : 'redTrAvisar', n: n, row: Number(row) || 0,
-    clientOpId: 'rta_' + n + '_' + Date.now().toString(36) } }).then(function (r) {
+  const body = { action: deshacer ? 'redTrAvisoDeshacer' : 'redTrAvisar', n: n, row: Number(row) || 0, clientOpId: 'rta_' + n + '_' + Date.now().toString(36) };
+  if (comp && !deshacer) body.comprobante = comp;
+  _redEfRpc('red_aviso_tr_directo', { p: body }).then(function (r) {
     if (r && r.directo === false) { _redEf.avisoOk = r.motivo === 'palanca' ? false : _redEf.avisoOk; return vuelve('No se pudo avisar: probá de nuevo en un rato'); }
     if (!r || r.ok === false) return vuelve('No se avisó: ' + ((r && r.err) || 'no se pudo'));
     delete _redEf.enVuelo[n];
     _redCobRepintar();
-    redToast(deshacer ? 'Listo: el #' + n + ' vuelve a «no pagó»' : 'Avisado: Maleu confirma en el banco los ' + ars(Number(r.monto) || 0) + ' del #' + n);
+    redToast(aviso || (deshacer ? 'Listo: el #' + n + ' vuelve a «no pagó»'
+      : sumar ? 'Listo: el comprobante del #' + n + ' le llegó a Maleu'
+      : 'Avisado' + (comp ? ' con el comprobante' : '') + ': Maleu confirma en el banco los ' + ars(Number(r.monto) || 0) + ' del #' + n));
     _redEfLeer(true).then(_redCobRepintar);
   }).catch(function (e) { vuelve('No se avisó: ' + ((e && e.message) || 'sin conexión')); });
+}
+/* ═══ EL COMPROBANTE (1102, 8/12/2026, regla de Lucas) ═══════════════════════════════════════════════════════════════
+   Si el cliente le mandó la captura de la transferencia, el representante nos la pasa: «Le transfirió a Maleu» abre dos
+   opciones, «Adjuntar comprobante» (galería) o «Avisar sin comprobante». Si la foto no sube, se avisa igual sin ella y
+   queda «Sumar comprobante». Las piezas (subir, firmar, el visor) son del panel: `_compSubir`, `verComprobante`. */
+const _redComp = { abierto: '', subiendo: {} };
+function redTrComp(n) {
+  _redComp.abierto = n == null ? '' : String(n);
+  _redCobRepintar();
+}
+/* El botón que abre la galería: un <label> con el input adentro (el toque sobre el label es el gesto que iOS pide). */
+function _redCompInput(k, txt, cls) {
+  return '<label class="' + cls + ' cb-file" role="button">' + txt
+    + '<input type="file" accept="image/*" class="cb-file-in" onchange="redTrConComp(' + k + ',this)"></label>';
+}
+function redTrConComp(n, row, inp) {
+  n = String(n || ''); const f = inp && inp.files && inp.files[0];
+  if (!n || !f || _redEf.enVuelo[n]) return;
+  if (typeof _compSubir !== 'function') { redToast('Actualizá la app para adjuntar el comprobante'); return; }
+  const prev = _redEf.avisos[n], ya = !!(prev && !prev.local);
+  /* Mientras sube, la fila ya dice «Subiendo el comprobante…» (la rama del aviso); al volver se repone lo de antes y
+     redTrAvisar hace lo suyo, con su propia vuelta atrás si la base no lo guarda. */
+  _redComp.abierto = ''; _redComp.subiendo[n] = true; _redEf.enVuelo[n] = true;
+  if (!prev) _redEf.avisos[n] = { n: n, local: true, comp: '' };
+  _redCobRepintar();
+  const listo = function () {
+    delete _redComp.subiendo[n]; delete _redEf.enVuelo[n];
+    if (prev) _redEf.avisos[n] = prev; else delete _redEf.avisos[n];
+  };
+  _compSubir('Red|' + n, f).then(function (path) {
+    listo();
+    redTrAvisar(n, row, false, path, null);
+  }, function (e) {
+    listo();
+    if (ya) { _redCobRepintar(); redToast('No se subió el comprobante: ' + ((e && e.message) || 'probá de nuevo')); return; }
+    /* El aviso importa más que la foto: se avisa igual, y queda «Sumar comprobante» para reintentar. */
+    redTrAvisar(n, row, false, '', 'Avisado sin el comprobante (no se subió: ' + ((e && e.message) || 'error') + '). Podés sumarlo después');
+  });
+}
+function _redCompVer(path, n) {
+  if (typeof verComprobante === 'function') verComprobante(path, 'Comprobante del #' + n);
+  else redToast('Actualizá la app para ver el comprobante');
 }
 /* ═══ EL REPRESENTANTE RINDE DESDE EL PORTAL (910, 27/11/2026, encargo F del Organizador, caso Lou) ═══════════════
    Lou juntó 5 pedidos, le transfirió $283.000 a Maleu y mandó la captura al grupo de WhatsApp. Ahora: «Le pasé plata a

@@ -46297,6 +46297,75 @@ function eqDatoGuardar(el){
     el.value=antes;
   });
 }
+/* ═══ EL COMPROBANTE DE LA TRANSFERENCIA (1102, 8/12/2026, regla de Lucas) ═══════════════════════════════════════════
+   El representante adjunta la captura que le mandó el cliente («Le transfirió a Maleu», Mi Portal) y Tadeo/Lucas la ven
+   en Cobranza. Bucket PRIVADO `comprobantes`, una carpeta por pedido (`Red_2652/…`): la ven solo un admin y el
+   representante de ese pedido (política `_comprobante_puedo`). Lo comparten Mi Portal (red.html) y Cobranza (ruta.html). */
+function _compCarpeta(clave){ return String(clave||'').replace(/[^A-Za-z0-9-]/g,'_'); }
+function _compRuta(path){ return String(path||'').split('/').map(encodeURIComponent).join('/'); }
+/* Achica la foto sin recortarla (es un comprobante: tiene que leerse entero). Lado largo 1600 px, JPEG ≤ ~900 KB. */
+function _compPreparar(file){
+  var abrir=typeof createImageBitmap==='function'
+    ?createImageBitmap(file,{imageOrientation:'from-image'}).catch(function(){return createImageBitmap(file);})
+    :new Promise(function(ok,mal){ var im=new Image(); im.onload=function(){ok(im);}; im.onerror=function(){mal(new Error('no es una foto'));}; im.src=URL.createObjectURL(file); });
+  return abrir.then(function(im){
+    var iw=im.width||1, ih=im.height||1, k=Math.min(1,1600/Math.max(iw,ih)), W=Math.round(iw*k), H=Math.round(ih*k);
+    var c=document.createElement('canvas'); c.width=W; c.height=H;
+    var g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,W,H); g.imageSmoothingQuality='high'; g.drawImage(im,0,0,W,H);
+    var qs=[0.85,0.78,0.7,0.6];
+    function prueba(i){ return new Promise(function(ok){ c.toBlob(ok,'image/jpeg',qs[i]); }).then(function(b){
+      if(!b)throw new Error('no pude preparar la foto');
+      return (b.size<=900*1024||i===qs.length-1)?b:prueba(i+1); }); }
+    return prueba(0);
+  });
+}
+/* Sube el comprobante del pedido `clave` y devuelve su ruta en el bucket. */
+function _compSubir(clave,file){
+  if(!file)return Promise.reject(new Error('sin foto'));
+  if(!/^image\//.test(file.type||'')&&!/\.(jpe?g|png|heic|heif|webp)$/i.test(file.name||''))return Promise.reject(new Error('eso no es una foto'));
+  var path=_compCarpeta(clave)+'/'+Date.now()+'.jpg';
+  return _compPreparar(file).then(function(blob){
+    return Promise.resolve(typeof _sbPermiso==='function'?_sbPermiso(true):null).then(function(sb){
+      if(!sb||!sb.token)throw new Error('sin sesión en la base');
+      return fetch(sb.url+'/storage/v1/object/comprobantes/'+_compRuta(path),{method:'POST',headers:{apikey:sb.key,Authorization:'Bearer '+sb.token,'Content-Type':'image/jpeg','x-upsert':'false'},body:blob});
+    });
+  }).then(function(r){ if(!r.ok)throw new Error('la base no lo guardó ('+r.status+')'); return path; });
+}
+/* Firma la URL (1 h). Sin permiso, Storage contesta que no existe: se dice «no lo podés ver», no se muestra nada. */
+function _compFirmar(path){
+  return Promise.resolve(typeof _sbPermiso==='function'?_sbPermiso(true):null).then(function(sb){
+    if(!sb||!sb.token)throw new Error('sin sesión en la base');
+    return fetch(sb.url+'/storage/v1/object/sign/comprobantes/'+_compRuta(path),{method:'POST',headers:{apikey:sb.key,Authorization:'Bearer '+sb.token,'Content-Type':'application/json'},body:JSON.stringify({expiresIn:3600})})
+      .then(function(r){ return r.json().catch(function(){return null;}).then(function(j){
+        var s=r.ok&&j&&(j.signedURL||j.signedUrl);
+        if(!s)throw new Error('no lo podés ver o ya no está');
+        return sb.url+'/storage/v1'+(s.charAt(0)==='/'?'':'/')+s;
+      }); });
+  });
+}
+function verComprobante(path,titulo){
+  if(!path)return;
+  var v=document.getElementById('compVisor');
+  if(!v){
+    v=document.createElement('div'); v.id='compVisor';
+    v.style.cssText='position:fixed;inset:0;z-index:100000;background:rgba(20,14,10,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:calc(env(safe-area-inset-top) + 12px) 12px calc(env(safe-area-inset-bottom) + 12px)';
+    v.onclick=function(e){ if(e.target===v||e.target.id==='compVisorCerrar')v.style.display='none'; };
+    document.body.appendChild(v);
+  }
+  v.innerHTML='<div style="width:100%;max-width:720px;display:flex;justify-content:space-between;align-items:center;color:#fff;font:700 15px Montserrat,system-ui,sans-serif;margin-bottom:8px"><span id="compVisorTit"></span>'
+    +'<button type="button" id="compVisorCerrar" style="min-height:44px;padding:0 16px;border-radius:10px;border:0;background:#fff;color:#2b211d;font:800 14px Montserrat,system-ui,sans-serif">Cerrar</button></div>'
+    +'<div id="compVisorCuerpo" style="flex:1 1 auto;min-height:0;width:100%;max-width:720px;display:flex;align-items:center;justify-content:center;color:#fff;font:600 14px Montserrat,system-ui,sans-serif">Abriendo el comprobante…</div>';
+  document.getElementById('compVisorTit').textContent=titulo||'Comprobante';
+  v.style.display='flex';
+  _compFirmar(path).then(function(u){
+    var b=document.getElementById('compVisorCuerpo'); if(!b)return;
+    b.innerHTML='<img alt="Comprobante" style="max-width:100%;max-height:100%;object-fit:contain;border-radius:8px;background:#fff">';
+    b.firstChild.src=u;
+  }).catch(function(e){
+    var b=document.getElementById('compVisorCuerpo'); if(b)b.textContent='No se pudo abrir: '+((e&&e.message)||'error');
+  });
+}
+
 function eqFotoSubir(inp){
   var p=_eqDe(EQ.abierto), f=inp&&inp.files&&inp.files[0]; if(!p||!f)return;
   if(!/^image\//.test(f.type||'')&&!/\.(jpe?g|png|heic|heif|webp)$/i.test(f.name||'')){ toast('Eso no es una foto'); return; }

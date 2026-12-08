@@ -140,7 +140,12 @@ module.exports = async function portalRep(o) {
 
     await paso('2b «Me dijo que transfirió» y Cobranza', async () => {
       if (!(await esperar(enFila('.cb-fila', '.cb-bt.sec'), 8000))) throw new Error('no está el botón (¿falta la 839?)');
-      const tA = await tocar(enFila('.cb-fila', '.cb-bt.sec'), '«Me dijo que transfirió»');
+      await tocar(enFila('.cb-fila', '.cb-bt.sec'), '«Me dijo que transfirió»');
+      /* (1102, 8/12/2026) El primer toque ya no avisa: abre «Adjuntar comprobante» / «Avisar sin comprobante». El robot
+         avisa sin comprobante (la subida se prueba en _tools/pruebas/probar_comprobante.js). */
+      const SIN = `(function(){ var f=document.querySelector('#pg-miportal .cb-fila[data-n="${N}"]'); return f&&[].filter.call(f.querySelectorAll('button'),function(b){return b.textContent.trim()==='Avisar sin comprobante';})[0]; })()`;
+      if (!(await esperar(SIN, 4000))) throw new Error('el toque no abrió «Avisar sin comprobante»');
+      const tA = await tocar(SIN, '«Avisar sin comprobante»');
       MARCADO.tr = true;
       const ms = await cobranza(`(function(){ var c=document.getElementById('cobrosContent'); return !!c&&[].some.call(c.querySelectorAll('.cobro-red-avtr'),function(x){ var k=x.closest('.cobro-red-card'); return !!k&&(k.innerText||'').indexOf('PRUEBA')>=0; }); })()`, 6000, tA);
       met.portal_aviso_tr_en_cobranza_ms = ms;
