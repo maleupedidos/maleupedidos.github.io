@@ -17264,61 +17264,60 @@ function _lugReserva(id){var L=_lugAct();if(!L)return null;var rs=L.reservas||[]
    (`camino:nuevo`, la base le pone el id) y se cierra con el pago en Abastecimiento o con «Volvió». */
 function _lugGuardados(){var L=_lugAct();return (L&&Array.isArray(L.guardados))?L.guardados:[];}
 function _lugGuardado(k){var gs=_lugGuardados();for(var i=0;i<gs.length;i++)if(gs[i].clave===k)return gs[i];return null;}
-/* ── PROPINAS PARA PAGAR (8/12/2026, 1095) ──
-   Tadeo: «la tab Caja debería contemplar toda la plata recaudada». La propina en efectivo que el cliente le deja a un
-   repartidor que la cobra con su quincena (Tatu, los suplentes) está adentro de lo sin guardar de quien tiene la plata,
-   pero no es de Maleu. Cada uno tiene su lugar de guardado `g:propinas_<persona>` («Propinas de Tatu»): «Guardé lo
-   cobrado» manda ahí su parte y el resto a la caja fuerte, y sale de ahí cuando se le paga. Quién cobra propina lo dice
-   la base (la fila existe); acá solo se reconoce por la clave. */
+/* ── LAS PROPINAS ADENTRO DE LO SIN GUARDAR (8/12/2026) ──
+   Tadeo (8/12, 15:03): «en el cierre de caja del día, en la caja fuerte van los 20.000 pesos, o sea todo lo que se
+   recauda... recién en sueldo quincenal se le paga a los empleados». «Guardé lo cobrado» manda TODO a la caja fuerte,
+   propina incluida: la propina es una deuda con el repartidor y se le paga con su quincena (`_propinas_saldo`, 937).
+   La v1536 (1095) la separaba a un lugar «Propinas de Tatu»; se deshizo el mismo día (1097). Acá queda solo el AVISO
+   «De eso, $3.000 son propinas de Tatu (#2693)». Quién cobra propinas con la quincena y su apodo lo dice la misma lista
+   de la quincena (`propinas_saldo_pantalla`: los que no son socios), pedida una vez. */
 function _lugPropClave(p){return 'propinas_'+String(p||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'');}
+/* Los lugares «Propinas de X» ya no existen (1097): si la copia de la caja todavía trae alguno, no se muestra. */
 function _lugEsProp(k){return /^propinas_/.test(String(k||''));}
-/** «Tatu»: el nombre del lugar sin «Propinas de». */
-function _lugPropQuien(k){var g=_lugGuardado(k);return g?String(g.nombre||'').replace(/^Propinas de\s+/i,''):'';}
+var _lugPropReg=null,_lugPropRegPid=0;
+/** {clave de la persona: apodo} de los que cobran propinas con la quincena; null mientras llega (la pide cada 10 min si falla). */
+function _lugPropRegistro(){
+  if(_lugPropReg||Date.now()-_lugPropRegPid<600000||typeof _baseRpc!=='function')return _lugPropReg;
+  _lugPropRegPid=Date.now();
+  Promise.resolve(_baseRpc('propinas_saldo_pantalla',{p:{}})).then(function(d){
+    var m={};((d&&d.personas)||[]).forEach(function(x){ if(x&&x.persona)m[_lugPropClave(x.persona)]=String(x.nombre||x.persona).trim().split(/\s+/)[0]; });
+    _lugPropReg=m; try{if(typeof rCaja==='function')rCaja();}catch(e){}
+  }).catch(function(){});
+  return null;
+}
+/** «Tatu»: el apodo de quien cobra propinas con la quincena ('' si no es uno de ellos). */
+function _lugPropQuien(k){var r=_lugPropRegistro();return (r&&r[k])||'';}
 function _lugNorm(s){return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/\s+/g,' ').trim();}
 function _lugPedido(h,n){
   var ps=(D&&D.pedidos)||[];h=String(h||'');n=String(n||'').trim();
   for(var i=0;i<ps.length;i++){var p=ps[i];if(p&&p.h===h&&String(p.n)===n)return p;}
   return null;
 }
-/** Las propinas que siguen adentro de lo sin guardar de `p`. `marcados` (opcional) = solo esos cobros (clave _lugFk).
- *  {tot, por:[{clave, quien, m, peds:['#2693']}]}. Una propina sigue mientras su cobro tenga algo sin guardar: lo que
- *  se guardó antes de esto se llevó primero lo del pedido. Su propio pedido no le deja propina (794). */
-/* Las propinas que ya se separaron, por número de pedido. La base no guarda qué cobros se marcaron al mover (la columna
-   Cobros no llega a la copia), así que el detalle descuenta del cobro más viejo y podría seguir mostrando la propina
-   adentro: la nota del traspaso («Propina de #2693 …») es la que dice que ya salió. `_lugPropHechas` cubre lo de esta
-   sesión hasta que vuelve la caja. */
-var _lugPropHechas={};
-function _lugPropSeparadas(){
-  var o={};Object.keys(_lugPropHechas).forEach(function(k){o[k]=1;});
-  ((D&&D.traspasos)||[]).forEach(function(t){
-    if(!/^g:propinas_/.test(String(t.hacia||'')))return;
-    (String(t.not||t.nota||'').match(/#\d+/g)||[]).forEach(function(n){o[n]=1;});
-  });
-  return o;
-}
-function _lugPropinas(p,marcados){
-  var d=_lugDet(p),out={tot:0,por:[]},idx={},ya=_lugPropSeparadas();
+/** Las propinas que siguen adentro de lo sin guardar de `p`: {tot, por:[{clave, quien, m, peds:['#2693']}]}. Una propina
+ *  sigue mientras su cobro tenga algo sin guardar (desde la 1096 el detalle sabe qué cobros se guardaron). Su propio
+ *  pedido no le deja propina (794). */
+function _lugPropinas(p){
+  var d=_lugDet(p),out={tot:0,por:[]},idx={};
   if(!d||!d.filas)return out;
   d.filas.forEach(function(f){
     if(f.t!=='cobro'||!(Number(f.queda)>0.5))return;
-    if(marcados&&!marcados[_lugFk(f)])return;
-    var n=String(f.id||'').trim();if(!n||/parcial/i.test(n)||ya['#'+n])return;
+    var n=String(f.id||'').trim();if(!n||/parcial/i.test(n))return;
     var ped=_lugPedido(f.h,n);if(!ped)return;
     var pr=Math.max(0,Number(ped.pef)||0);if(!(pr>0.5))return;
-    var rep=String(ped.rep||'').trim(),k=_lugPropClave(rep);
-    if(!rep||!_lugGuardado(k))return;
+    var rep=String(ped.rep||'').trim(),k=_lugPropClave(rep),quien=_lugPropQuien(k);
+    if(!rep||!quien)return;
     if(_lugNorm(ped.c).indexOf(_lugNorm(rep))===0)return;
     var m=Math.round(Math.min(pr,Number(f.queda)||0));if(m<1)return;
-    if(!idx[k]){idx[k]={clave:k,quien:_lugPropQuien(k)||_lugCorto(rep),m:0,peds:[],ks:[]};out.por.push(idx[k]);}
-    idx[k].m+=m;idx[k].peds.push('#'+n);if(f.k)idx[k].ks.push(String(f.k).replace(/,/g,' '));out.tot+=m;
+    if(!idx[k]){idx[k]={clave:k,quien:quien,m:0,peds:[]};out.por.push(idx[k]);}
+    idx[k].m+=m;idx[k].peds.push('#'+n);out.tot+=m;
   });
   return out;
 }
-/** «de eso, $3.000 son propinas de Tatu (#2693)»: debajo de lo sin guardar. */
+/** «De eso, $3.000 son propinas de Tatu (#2693)»: debajo de lo sin guardar. Solo informa: se guarda todo junto. */
 function _lugPropTxt(p){
   var pr=_lugPropinas(p);if(!(pr.tot>0.5))return '';
   return '<div class="cj-prop">De eso, '+pr.por.map(function(x){return '$'+f$(x.m)+' '+(x.m===1?'es propina':'son propinas')+' de '+_lugH(x.quien)+' <small>('+x.peds.join(', ')+')</small>';}).join(' y ')
-    +'. Al guardar, van a '+pr.por.map(function(x){return '«Propinas de '+_lugH(x.quien)+'»';}).join(' y ')+', no a la caja fuerte: se le pagan con su quincena.</div>';
+    +'. Van a la caja fuerte con el resto: se '+(pr.por.length>1?'les pagan':'le pagan')+' con la quincena.</div>';
 }
 /** Los pedidos que se entregaron y siguen sin cobrar (Casa, Pilar, Clubes; últimos 10 días), por quién los entregó.
  *  Si al contar sobra plata, lo más probable es uno de estos: un cobro en efectivo que no se marcó. */
@@ -17867,14 +17866,6 @@ function _lugChk(){
       +(_lugMv.sobraQue==='propina'?('Los $'+f$(_so)+' de más son propina de '+(_lugMv.sobraQuien?_lugCorto(_lugMv.sobraQuien):'…')+': entran a '+_lugNombre(h)+' y se le pagan con su quincena. No es ingreso de Maleu.')
        :_lugMv.sobraQue==='sobrante'?('Los $'+f$(_so)+' de más entran a '+_lugNombre(h)+' como sobrante (Ajuste de caja).'):'');
   }
-  /* (1095) Las propinas de lo que se guarda se separan solas: se dice cuánto va a cada lado. */
-  var _ps=(!falta&&d&&h)?_lugPropSplit(m):[];
-  if(_ps.length){
-    var _pt=_ps.reduce(function(s,x){return s+x.m;},0);
-    hint.textContent=(m-_pt>=1?'$'+f$(Math.round(m-_pt))+' → '+_lugNombre(h)+' y ':'')+'$'+f$(_pt)+' → '
-      +_ps.map(function(x){return 'Propinas de '+x.quien+' ('+x.peds.join(', ')+')';}).join(' y ')
-      +'. La propina es de quien repartió: no va a la caja, se le paga con su quincena.';
-  }
   if(!falta&&h==='camino:nuevo')hint.textContent='Sale de '+_lugNombre(d)+' y queda En camino con '+_lugCorto(_lugMv.lleva)+' hasta que se carga el pago a '+_lugH($('lugMvProv').value.trim())+' en Abastecimiento, o «Volvió».';
   btn.textContent=falta||((_lugMv.recibi?'Recibí $':(h==='camino:nuevo')?'Sacar $':(d.indexOf('camino:')===0)?'Volvió $':((h==='cf'||h.indexOf('g:')===0)&&d.indexOf('cob:')===0)?'Guardé $':'Mover $')+f$(m));
 }
@@ -17899,17 +17890,6 @@ function _lugPropinaPersonas(){
     vis[n.toLowerCase()]=1;o.push(n);
   });
   return o.sort(function(a,b){return a.localeCompare(b);});
-}
-/** (1095) Lo que de este movimiento va a «Propinas de X»: solo al guardar lo sin guardar de alguien en la caja fuerte o
- *  en otro lugar que no es de propinas, y solo las propinas de los cobros marcados si se marcó alguno. La suma no pasa
- *  del monto. [{clave, quien, m, peds}] */
-function _lugPropSplit(m){
-  var d=String(_lugMv.desde||''),h=String(_lugMv.hacia||'');
-  if(_lugMv.modo==='vendedor'||d.indexOf('cob:')!==0||!(h==='cf'||(h.indexOf('g:')===0&&!_lugEsProp(h.slice(2)))))return [];
-  var mk=Object.keys(_lugMv.cobros||{}).length?_lugMv.cobros:null;
-  var pr=_lugPropinas(d.slice(4),mk),rest=Math.max(0,Math.round(Number(m)||0)),o=[];
-  pr.por.forEach(function(x){var v=Math.min(x.m,rest);if(v>=1){o.push({clave:x.clave,quien:x.quien,m:v,peds:x.peds});rest-=v;}});
-  return o;
 }
 function _lugPintarSobra(){
   var box=$('lugMvSobra');if(!box)return;
@@ -17988,32 +17968,8 @@ function guardarMoverLug(){
   payload.clientOpId=_movClientOp(btn,payload);
   btn.disabled=true;var txt=btn.textContent;btn.textContent='Guardando...';
   /* (318) Por `_ordenPost`: con MOVER_DIRECTO la acepta la base (sin los 15 s de la caja entera); si no, Apps Script. */
-  var _envio=function(){return _ordenPost(payload).then(function(r){return r.json();});},_principal=true;
-  /* (8/12/2026, 1095) Las propinas de lo que se guarda van primero a «Propinas de X», cada una con su id fijo (un
-     reintento no las duplica) y marcando su cobro para que el detalle de lo sin guardar sepa cuál salió. */
-  var _prs=(payload.action==='moverPlata'&&!so)?_lugPropSplit(m):[];
-  if(_prs.length){
-    var _prT=_prs.reduce(function(s,x){return s+x.m;},0),_resto=Math.round(m-_prT),_base=payload.clientOpId;
-    _principal=_resto>=1;
-    if(_principal)payload.monto=_resto;
-    _envio=function(){
-      var cad=Promise.resolve(null);
-      _prs.forEach(function(x,i){
-        cad=cad.then(function(){
-          var pp={action:'moverPlata',desde:payload.desde,hacia:'g:'+x.clave,monto:x.m,nota:'Propina de '+x.peds.join(', ')+' (se separó al guardar)',proveedor:'',clientOpId:_base+'_prop'+i};
-          if(x.ks&&x.ks.length)pp.cobros=x.ks.join(',');
-          return _ordenPost(pp).then(function(r){return r.json();}).then(function(r){
-            if(!(r&&r.ok))throw new Error((r&&(r.err||r.error))||'la propina no se separó');
-            try{_lugAnotar(pp.desde,pp.hacia,pp.monto,pp.nota);}catch(eA){}
-            x.peds.forEach(function(n){_lugPropHechas[n]=1;});
-            return r;
-          });
-        });
-      });
-      return cad.then(function(last){ return _principal?_ordenPost(payload).then(function(r){return r.json();}):last; });
-    };
-    okTxt=(_principal?okTxt.replace(/\$[\d.]+$/,'$'+f$(_resto))+' · y ':'')+'$'+f$(_prT)+' a '+_prs.map(function(x){return 'Propinas de '+x.quien;}).join(' y ');
-  }
+  /* (8/12/2026) Todo lo que se guarda va entero al destino, propinas incluidas: se le pagan con su quincena (1097). */
+  var _envio=function(){return _ordenPost(payload).then(function(r){return r.json();});};
   _envio()
     .then(function(r){
       /* Recibí de un vendedor puede volver `diferida` (4d-2): la caja se recarga
@@ -18021,7 +17977,7 @@ function guardarMoverLug(){
       if(r&&r.ok){
         /* (2/11/2026) Mover plata se ve al instante; la rendicion de un representante no (sin movimiento con que
            emparejarla, reponerla la sumaria dos veces): esa espera la lectura. */
-        if(payload.action==='moverPlata'){ try{ if(_principal)_lugAnotar(payload.desde,payload.hacia,payload.monto,payload.nota); render(); }catch(eL){} }
+        if(payload.action==='moverPlata'){ try{ _lugAnotar(payload.desde,payload.hacia,payload.monto,payload.nota); render(); }catch(eL){} }
         _lugSel={};
         if(so&&payload.action==='moverPlata'){
           /* (955) Lo que sobró: el ingreso y, si es propina, su quincena. Si falla, el movimiento ya está: se dice qué falta. */
@@ -34378,7 +34334,10 @@ function rCaja(){
     _P.forEach(function(p){
       if(p===_yo)return;
       var _suCob=Number(_cob[p])||0;
-      h+='<div class="cj-otro-c"><div class="cj-otro"><span>'+_lugCorto(p)+'</span><span>'+_pl$(Number(_bil[p])||0)+' · '+_pl$(_suCob)+'</span></div>'
+      /* (8/12/2026) «Santos $0 · $0» no dice nada: sin billetera ni nada sin guardar, no sale. Y los dos números con su
+         nombre: «Lucas $12.490 · $24.000» no decía cuál era la plata cobrada que falta guardar. */
+      if(Math.abs(Number(_bil[p])||0)<0.5&&Math.abs(_suCob)<0.5&&!_lugDetAb[p])return;
+      h+='<div class="cj-otro-c"><div class="cj-otro"><span>'+_lugCorto(p)+'</span><span>billetera '+_pl$(Number(_bil[p])||0)+' · sin guardar <b>'+_pl$(_suCob)+'</b></span></div>'
         +(_suCob>0?_lugPropTxt(p):'')
         +_lugRecordatorio(p)
         +_lugVerBtn(p)
@@ -46321,19 +46280,6 @@ function _eqOps(){
   if(typeof _soyRobot==='function'&&_soyRobot()||(typeof SESSION!=='undefined'&&SESSION&&SESSION.rol==='robot'))o.push({id:'prueba',n:'Cuenta prueba',s:null,cta:'prueba',lug:''});
   return o;
 }
-/* (8/12/2026, 1095) Sus propinas en efectivo esperan en «Propinas de X». Al pagarle, primero pasan al lugar del pago (o
-   a la caja fuerte si se le transfiere: ya se las pagó Maleu) y después sale el pago como siempre. Solo la parte de
-   propinas del pago, y nunca más de lo que hay en el lugar. */
-function _eqPropLugar(p){
-  if(!p||typeof _lugGuardado!=='function'||typeof _lugPropClave!=='function')return null;
-  var k=_lugPropClave(p.persona),gg=_lugGuardado(k),s=gg?Math.round(Number(gg.saldo)||0):0;
-  return s>0?{clave:k,s:s,n:gg.nombre}:null;
-}
-function _eqPropMov(p,m){
-  var pl=_eqPropLugar(p);if(!pl||p.grupo==='red'||!(m>0))return 0;
-  var tp=_eqPlanSep(p,m).reduce(function(s,x){return s+(Number(x.prop)||0);},0);
-  return Math.max(0,Math.min(pl.s,Math.round(tp)));
-}
 function _eqPagoEstado(p){
   var g=EQ.pago, red=p.grupo==='red', m=red?(Number(p.hoy)||0):_eqNum(g.monto);
   var op=_eqOps().filter(function(x){return x.id===g.op;})[0]||null, f=red?_eqHoyIso():(g.fecha||_eqFechaDia(g.dia));
@@ -46350,7 +46296,7 @@ function _eqPagoEstado(p){
   else if(op.sinLugar)falta='Abrí Caja para elegir de dónde sale el efectivo';
   else if(!f)falta='La fecha va dd/mm/aaaa';
   else if(f>_eqHoyIso())falta='La fecha es de un día que no llegó';
-  else if(op.ef&&op.s!=null&&m>op.s+_eqPropMov(p,m)+0.5)falta='No alcanza: hay '+_eqP(op.s+_eqPropMov(p,m));
+  else if(op.ef&&op.s!=null&&m>op.s+0.5)falta='No alcanza: hay '+_eqP(op.s);
   return {m:m,op:op,f:f,falta:falta};
 }
 function _eqNum(v){var t=String(v==null?'':v).replace(/[$\s]/g,'');if(!t)return 0;if(t.indexOf(',')>=0)t=t.replace(/\./g,'').replace(',','.');else if(/^\d{1,3}(\.\d{3})+$/.test(t))t=t.replace(/\./g,'');var n=Number(t);return isFinite(n)?Math.round(n*100)/100:0;}
@@ -46388,9 +46334,7 @@ function _eqPagoHtml(p){
     if(plan.length)h+='<div class="eqp-nota">'+plan.map(function(x){return _eqH(x.corto)+': '+_eqP(x.m)+(x.prop>0.004?' (sueldo '+_eqP(x.sue)+' + propinas '+_eqP(x.prop)+')':'');}).join(' · ')+'</div>';
     var tp=plan.reduce(function(s,x){return s+x.prop;},0);
     if(tp>0.004)h+='<div class="eqp-nota">Las propinas ('+_eqP(tp)+') se cargan aparte, como «Propinas pagadas»: son plata de los clientes para '+_eqH(_eqNom1(p))+' y no entran al resultado. El sueldo va a Logística.</div>';
-    var _pmH=_eqPropMov(p,st.m),_plH=_eqPropLugar(p);
-    if(_pmH>0&&_plH)h+='<div class="eqp-nota">Primero pasan '+_eqP(_pmH)+' de «'+_eqH(_plH.n)+'» '+((st.op&&st.op.ef)?'a '+_eqH(st.op.n):'a la caja fuerte (le transferís: esa plata queda para Maleu)')+': es el efectivo de sus propinas.</div>';
-    else if(pr&&pr.err)h+='<div class="eqp-nota">No pude leer sus propinas ('+_eqH(pr.err)+'): todo se carga como sueldo.</div>';
+    if(pr&&pr.err)h+='<div class="eqp-nota">No pude leer sus propinas ('+_eqH(pr.err)+'): todo se carga como sueldo.</div>';
   }
   h+='<div class="eqp-acc" style="margin-top:14px"><button type="button" class="eqf-pagar" id="eqpBtn" onclick="eqPagarConfirmar()"'+(st.falta||g.enviando?' disabled':'')+'>'+(g.enviando?'Guardando…':(st.falta||_eqPagoLbl(st)))+'</button></div></div>';
   return h;
@@ -46507,9 +46451,6 @@ function eqPagarConfirmar(){
     if(_mx.length)pasos=pasos.concat(_eqPasosGasto({persona:p.persona,pagar:_mx,quincenas:p.quincenas},_eqMixSuma(p),st,base+'-eq'));
   }else{
     pasos=_eqPasosGasto(p,st.m,st,base);
-    var _pm=_eqPropMov(p,st.m),_pl=_eqPropLugar(p);
-    if(_pm>0&&_pl&&pasos.length)pasos.unshift({action:'moverPlata',desde:'g:'+_pl.clave,hacia:(st.op.ef&&st.op.lug)?st.op.lug:'cf',monto:_pm,
-      nota:'Sus propinas, para pagarle a '+_eqNom1(p),proveedor:'',clientOpId:base+'-prop'});
   }
   var hechos=[], err='';
   var uno=function(i){
