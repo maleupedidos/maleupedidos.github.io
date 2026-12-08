@@ -20289,7 +20289,7 @@ function _leerVersion(app){
    "El HTML no sabe que version es" dejo de ser cierto: el build le escribe
    adentro el CACHE_NAME de sw-panel.js, el mismo que deploy.sh obliga a subir en
    cada cambio. Si lo publicado dice otra cosa, esta pagina es vieja. Punto. */
-var _APP_CN_PAGINA='maleu-panel-v1543';
+var _APP_CN_PAGINA='maleu-panel-v1544';
 
 /* Devuelve [{k,v}] si lo publicado no es lo que esta pagina corre. */
 function _chequearVersiones(){
@@ -56172,12 +56172,13 @@ var _VH=null,_vhP=null,_vhErr='',_vhErrT=0;
    Se ven con su rótulo y no entran en ninguna comparación contra otro año. */
 var _VH_PARCIAL={'2024-02':{d:'2024-02-23',h:'2024-02-29',t:'desde el 23/2'},'2025-02':{d:'2025-02-21',h:'2025-02-28',t:'solo del 21 al 28/2'}};
 /* ¿El Excel tiene registro de algún día entre `a` y `b`? (para las semanas: una semana sin registro no es un cero) */
-function _vhCubre(a,b){
+function _vhCubre(a,b,conBarrio){
   if(!_VH)return false;
   var iso=function(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
   var A=iso(a), B=iso(b), ms={}; ms[A.slice(0,7)]=1; ms[B.slice(0,7)]=1;
   return Object.keys(ms).some(function(ym){
     if(!_VH.meses[ym])return false;
+    if(conBarrio&&_VH.sinBar&&_VH.sinBar[ym])return false;   /* (8/12) con un barrio elegido, un mes sin barrios no tiene registro */
     var p=_VH_PARCIAL[ym], d0=p?p.d:ym+'-01', d1=p?p.h:ym+'-31';
     return d0<=B&&A<=d1;
   });
@@ -56192,7 +56193,11 @@ function _vhCargar(){
       return {_hist:1,_iso:iso,fecha:iso.slice(8,10)+'/'+iso.slice(5,7)+'/'+iso.slice(0,4),canal:dv?'Venta Directa':ch,zona:dv?ch:'',
         barrio:r[2]||'',$:Number(r[3])||0,costo:Number(r[4])||0,k:r[5]||''};
     });
-    _VH={ventas:vs,meses:meses}; _vhP=null; _vhErr=''; return _VH;
+    /* (8/12/2026, auditoría) Los meses en que el Excel no anotó NINGÚN barrio (jun-dic 2025): con un barrio elegido van
+       «sin registro», no en $0. Antes salían como una caída a cero en el gráfico. */
+    var conBar={}; vs.forEach(function(v){ if(v.barrio)conBar[v._iso.slice(0,7)]=1; });
+    var sinBar={}; Object.keys(meses).forEach(function(ym){ if(!conBar[ym])sinBar[ym]=1; });
+    _VH={ventas:vs,meses:meses,sinBar:sinBar}; _vhP=null; _vhErr=''; return _VH;
   },function(e){ _vhP=null; _vhErr=(e&&e.message)||'error'; _vhErrT=Date.now(); throw e; });
   return _vhP;
 }
@@ -56318,7 +56323,7 @@ function _tendAnios(serie,o){
   if(o.enCurso&&pH)pie+=' El punto hueco es '+TEND_MS_FULL[mH].toLowerCase()+', que va en curso: arriba y en la tabla se compara <b>al mismo día</b>.';
   if(!o.usaHist)pie+=(!_VH?(_vhErr?' No pude traer el histórico.':' Trayendo el histórico (feb-2024 a dic-2025)…')
     :(o.metric==='prod'||o.metric==='casas'?' Esta métrica se mide desde que existe el ERP (ene-2026).':' El histórico no tiene representante.'));
-  if(o.usaHist&&o.bar!=='__all')pie+=' En 2025 el Excel no anotó el barrio: con un barrio elegido, 2025 sale de menos.';
+  if(o.usaHist&&o.bar!=='__all')pie+=' De junio a diciembre de 2025 el Excel no anotó el barrio: con un barrio elegido, esos meses van <b>sin registro</b> (no en cero).';
 
   chartBox.innerHTML=leg+'<div class="vt-wrap">'+svg+'<div class="vt-tip" id="vtTip"></div></div><div class="vt-pie">'+pie+'</div>';
   _tendEnganchar(chartBox);
@@ -56662,12 +56667,13 @@ function rTendencia(){
         if(it.anio===_li.getFullYear()&&it.mIdx===_li.getMonth()&&_li.getDate()>1)it.parcial='desde el '+_li.getDate()+'/'+(_li.getMonth()+1);
         var _pm=_VH_PARCIAL[it.anio+'-'+String(it.mIdx+1).padStart(2,'0')]; if(_pm&&!it.cero)it.parcial=_pm.t;
         if(!it.cero)return;
-        if(it.anio*12+it.mIdx<_li.getFullYear()*12+_li.getMonth()&&!_VH.meses[it.anio+'-'+String(it.mIdx+1).padStart(2,'0')])it.sinDato=1;
+        var _ymS=it.anio+'-'+String(it.mIdx+1).padStart(2,'0');
+        if(it.anio*12+it.mIdx<_li.getFullYear()*12+_li.getMonth()&&(!_VH.meses[_ymS]||(bar!=='__all'&&_VH.sinBar&&_VH.sinBar[_ymS])))it.sinDato=1;
       }else{
         if(!it.cero)return;
         var lun=new Date(it.minD.getFullYear(),it.minD.getMonth(),it.minD.getDate()); lun.setDate(lun.getDate()-((lun.getDay()+6)%7));
         var dom=new Date(lun.getFullYear(),lun.getMonth(),lun.getDate()+6);
-        if(lun<_li&&!_vhCubre(lun,dom<_li?dom:new Date(_li.getFullYear(),_li.getMonth(),_li.getDate()-1)))it.sinDato=1;
+        if(lun<_li&&!_vhCubre(lun,dom<_li?dom:new Date(_li.getFullYear(),_li.getMonth(),_li.getDate()-1),bar!=='__all'))it.sinDato=1;
       }
     });
   }
@@ -56774,7 +56780,8 @@ function rTendencia(){
   }
   function botLbl(p){
     if(isWeek){var r=_lunDom(p);return 'al '+_fmtDM(r.dom);}
-    if(isMonth)return "'"+String(p.anio).slice(-2);
+    /* (8/12/2026, auditoría) El año solo en enero y en el primer punto: «'26» debajo de cada mes era ruido (a 390, doce veces). */
+    if(isMonth)return (p.mIdx===0||p===serie[0])?"'"+String(p.anio).slice(-2):'';
     return _fmtDM(p.d);
   }
   function kpiLbl(p){
@@ -57155,7 +57162,7 @@ function rTendencia(){
     pie+=' <span class="vt-pie-hist">━</span> En gris, <b>lo de antes del ERP</b> (feb-2024 a dic-2025, del Excel): es para mirar para atrás,'
       +' no entra en el mes en curso, el plan, el EERR ni la caja.'
       +(_sinL.length?' Donde la línea se corta <b>no hay registro de ventas</b>'+(isMonth?' ('+_sinL.map(kpiLbl).join(', ')+')':'')+': no es un cero.':'')
-      +(bar!=='__all'?' En 2025 el Excel no anotó el barrio: con un barrio elegido, 2025 sale de menos.':'');
+      +(bar!=='__all'?' De junio a diciembre de 2025 el Excel no anotó el barrio: con un barrio elegido, esos meses van <b>sin registro</b> (no en cero).':'');
   }else if(usaHist&&!_hayHist&&_hN)pie+=' Hay ventas desde <b>feb-2024</b> (antes del ERP): elegí Ventana «Todos» o Período «Año contra año».';
   else if(!_VH&&metric!=='prod'&&metric!=='casas'&&!rep)pie+=_vhErr?' No pude traer el histórico (feb-2024 a dic-2025).':' Trayendo el histórico (feb-2024 a dic-2025)…';
   else if(_VH&&(metric==='prod'||metric==='casas'))pie+=' '+(metric==='prod'?'Las unidades':'Las casas nuevas')+' se miden desde que existe el ERP (ene-2026): no incluye el histórico.';
@@ -57266,6 +57273,17 @@ function rTendencia(){
   /* (8/12/2026, 1098) El mismo mes del año anterior (dic-26 contra dic-25): el que va en curso, al mismo día. */
   var _yoyDe=function(p,i){
     if(!isMonth||!p.anio||p.sinDato)return null;
+    /* (8/12/2026, auditoría) Con «Promedio 3 meses» se compara contra el promedio de 3 meses del año anterior, no contra un
+       mes suelto (dic-26 promedio contra dic-25 solo daba otra cosa). Si a esa ventana le falta un mes o tiene uno parcial,
+       no se compara. El ticket, agregado (facturado de los 3 / entregas de los 3), como el punto. */
+    if(p3){
+      var tr=[0,1,2].map(function(k){ var m=p.mIdx-k, a=p.anio-1; if(m<0){ m+=12; a--; } return grp[a+'-M'+String(m).padStart(2,'0')]; });
+      if(tr.some(function(q){ return !q||q.parcial; }))return null;
+      var va3=metric==='ticket'?(function(){ var f=0,q=0; tr.forEach(function(x){ f+=x.fact||0; q+=x.n||0; }); return q>0?f/q:null; })()
+        :tr.reduce(function(s,x){ return s+val(x); },0)/3;
+      if(va3==null||!(va3>0)||values[i]==null)return null;
+      return {pc:(values[i]-va3)/va3*100,lb:'el mismo promedio de '+(p.anio-1),va:va3,curso:false};
+    }
     var pa=grp[(p.anio-1)+'-M'+String(p.mIdx).padStart(2,'0')];
     var curso=(i===serie.length-1&&enCursoT), va=pa?(curso?valP(pa):val(pa)):null, vv=curso?valP(p):values[i];
     var lb=TEND_MS_SHORT[p.mIdx]+" '"+String(p.anio-1).slice(-2);
@@ -57279,8 +57297,9 @@ function rTendencia(){
     if(_yoys[i])h+='<div class="vt-cmp-d">'+(_yoys[i].pc>=0?'+':'')+_dec(_yoys[i].pc,0)+'% contra '+_yoys[i].lb+' ('+valFmt(_yoys[i].va)+(_yoys[i].curso?', al mismo día':'')+')</div>';
     if(i>0&&values[i-1]!=null){
       var a0=values[i-1], a1=values[i];
-      var ch=a0?((a1-a0)/Math.abs(a0)*100):null;
-      h+='<div class="vt-cmp-d">'+(ch===null?(a1?'el anterior: '+valFmt(a0):'igual que el anterior'):((ch>=0?'+':'')+_dec(ch,0)+'% contra '+valFmt(a0)+' del anterior'))
+      var _par=p.parcial||serie[i-1].parcial;   /* (8/12/2026) contra un parcial no hay %: se dice el monto y que es parcial */
+      var ch=(a0&&!_par)?((a1-a0)/Math.abs(a0)*100):null;
+      h+='<div class="vt-cmp-d">'+(ch===null?((a1||_par)?'el anterior'+(serie[i-1].parcial?' ('+serie[i-1].parcial+')':'')+': '+valFmt(a0):'igual que el anterior'):((ch>=0?'+':'')+_dec(ch,0)+'% contra '+valFmt(a0)+' del anterior'))
         +((i===serie.length-1&&enCursoT)?' · va en curso':'')+'</div>';
     }
     if(r3s[i]!=null)h+='<div class="vt-cmp-d">Promedio de 3 meses: '+valFmt(r3s[i])+'</div>';
@@ -57358,6 +57377,8 @@ function rTendencia(){
     if(p.sinDato)return '<div class="row vt-sin"><div>'+tabLbl(p)+'</div><div class="num">—</div><div class="num">sin registro</div><div class="num">—</div></div>';
     var vv=values[realIdx];
     var prev=realIdx>0?values[realIdx-1]:null;
+    /* (8/12/2026, auditoría) Contra un mes parcial no se compara: feb-26 decía «+680%» contra ene-26, que arranca el 24/1. */
+    if(p.parcial||(realIdx>0&&serie[realIdx-1].parcial))prev=null;
     var delta='—', dCls='delta-flat';
     /* El que va en curso se compara contra lo que el anterior llevaba al mismo dia. */
     var _corta=(enCursoT&&realIdx===serie.length-1&&realIdx>0);

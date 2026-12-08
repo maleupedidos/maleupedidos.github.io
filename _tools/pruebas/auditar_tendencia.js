@@ -105,9 +105,31 @@ const EXPR = `(async function(){
   if(/M[íi]nimo · ene '26/i.test(out.kpisMes))out.difs.push('el mínimo por mes es ene-26, que es parcial');
   var og=document.getElementById('vtOrigen'); for(var q=0;q<20&&og&&og.hidden;q++)await pausa(300);
   if(og&&!og.hidden){ out.origen=[og.scrollWidth,og.clientWidth]; if(og.scrollWidth>og.clientWidth+1)out.difs.push('Casas nuevas por origen se sale de su caja ('+og.scrollWidth+' > '+og.clientWidth+')'); }
+  /* 4c. Comparaciones justas: contra un parcial no hay %; con un barrio, jun-dic 2025 van sin registro */
+  var fila=function(txt){ return [].filter.call(document.querySelectorAll('#vtTable .row'),function(r){ return r.firstElementChild&&r.firstElementChild.textContent.indexOf(txt)===0; })[0]; };
+  poner({vtSubcanal:'__all',vtBarrio:'__all',vtDow:'month',vtLect:'mes',vtWindow:'0',vtMetric:'fact'});
+  var fb=fila('Febrero 2026'); out.feb26=fb?fb.lastElementChild.textContent:null;
+  if(!fb||!/^—/.test(fb.lastElementChild.textContent.trim()))out.difs.push('feb-26 se compara contra ene-26 parcial: '+out.feb26);
+  var bOpc=opc('vtBarrio').filter(function(v){ return v!=='__all'; });
+  if(bOpc.length){
+    poner({vtBarrio:bOpc[0]}); out.barrioProbado=bOpc[0];
+    var ms25=['Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'].map(function(m){ var r=fila(m+' 2025'); return m+':'+(r?(r.classList.contains('vt-sin')?'sin':'$'+r.children[2].textContent):'no está'); });
+    out.barrio2025=ms25.join(' ');
+    if(ms25.some(function(x){ return !/:sin$/.test(x); }))out.difs.push('con barrio, 2025 no va sin registro: '+out.barrio2025);
+    poner({vtDow:'week',vtWindow:'0'});
+    if(/NaN|undefined/.test(document.getElementById('vtTable').textContent))out.difs.push('NaN con barrio por semana');
+  }
+  /* 4d. Promedio 3 meses: el «vs '25» compara promedio contra promedio */
+  poner({vtSubcanal:'__all',vtBarrio:'__all',vtDow:'month',vtLect:'p3',vtWindow:'0',vtMetric:'fact'});
+  var c3=(window._tendComp||[]).join(' ');
+  out.p3comp=(c3.match(/[+-]?\d+% contra el mismo promedio de 2025[^<]*/)||[''])[0];
+  if(/contra (Ago|Sep|Oct|Nov|Dic) '25/.test(c3))out.difs.push('con promedio 3 meses compara contra un mes suelto de 2025');
   /* 5. Desborde */
   poner({vtSubcanal:'__all',vtBarrio:'__all',vtDow:'month',vtLect:'mes',vtMetric:'fact',vtWindow:'12'});
   out.desborde=[document.documentElement.scrollWidth,document.documentElement.clientWidth,(document.getElementById('vTend')||{}).scrollWidth,(document.getElementById('vTend')||{}).clientWidth];
+  /* 6. Lo que tarda en llegar: las dos lecturas que Tendencia necesita */
+  out.red=performance.getEntriesByType('resource').filter(function(e){ return /rpc\\/(ventas_pantalla|historico_ventas_pantalla)/.test(e.name); })
+    .map(function(e){ return e.name.replace(/.*rpc\\//,'')+' '+Math.round(e.duration)+' ms '+Math.round((e.encodedBodySize||e.transferSize||0)/1024)+' KB'; });
   out.err=window.__err.slice(0,8);
   return JSON.stringify(out);
 })()`;
