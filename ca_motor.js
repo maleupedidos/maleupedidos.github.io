@@ -2508,7 +2508,7 @@ function _doGetAdmin(opt) {
       var metodoE = String(dataEgr[re][5] || '').trim();
       totalGastos += montoE;
       if (_afterSaldo(fechaE)) {
-        if (metodoE === 'Efectivo') { gastosEf += montoE; _lugIn.gas.push({ lugar: String(dataEgr[re][8] || '').trim(), m: montoE, ts: _tsDe(fechaE), con: String(dataEgr[re][4] || '').trim(), fila: re + 1 }); }
+        if (metodoE === 'Efectivo') { gastosEf += montoE; _lugIn.gas.push({ lugar: String(dataEgr[re][8] || '').trim(), m: montoE, ts: _tsDe(fechaE), con: String(dataEgr[re][4] || '').trim(), fila: re + 1, cat: String(dataEgr[re][3] || '').trim(), nota: String(dataEgr[re][7] || '').trim() }); }
         else gastosMP += montoE;
         _sumarCuenta_(gastosPorCuenta, _cuentaDeMetodo_(metodoE), montoE);
       }
@@ -3532,7 +3532,15 @@ function _lugaresDetalle_(e) {
   });
   (e.gas || []).forEach(function (g) {
     var k = cobDe(g.lugar);
-    if (k !== null && num(g.m)) de(k).filas.push({ t: 'gas', ts: num(g.ts), m: -num(g.m), c: String(g.con || '') });
+    if (k === null || !num(g.m)) return;
+    var fg = { t: 'gas', ts: num(g.ts), m: -num(g.m), c: String(g.con || '') };
+    /* (8/12/2026, #2693) La propina en efectivo que el repartidor se quedó al cobrar sale de lo sin guardar como
+       «Propinas pagadas» con el n° de pedido en la nota: descuenta ESE cobro, no el más viejo. */
+    if (/^propinas pagadas$/i.test(String(g.cat || ''))) {
+      var pn = String(g.nota || '').match(/#[0-9]+/g);
+      if (pn) fg.pn = pn.map(function (x) { return x.slice(1); });
+    }
+    de(k).filas.push(fg);
   });
   (e.movs || []).forEach(function (mv) {
     var m = num(mv.m);
@@ -3567,9 +3575,12 @@ function _lugaresDetalle_(e) {
       (s.cobros || []).forEach(function (kk) {
         F.forEach(function (f) { if (falta > 0 && f.queda > 0 && f.k === kk) falta = gastar(f, falta); });
       });
+      (s.pn || []).forEach(function (n) {
+        F.forEach(function (f) { if (falta > 0 && f.queda > 0 && f.t === 'cobro' && String(f.id) === n) falta = gastar(f, falta); });
+      });
       F.forEach(function (f) { if (falta > 0 && f.queda > 0 && f.ts <= s.ts) falta = gastar(f, falta); });
       F.forEach(function (f) { if (falta > 0 && f.queda > 0) falta = gastar(f, falta); });
-      delete s.cobros;
+      delete s.cobros; delete s.pn;
     });
     d.suma = r2(suma);
     d.desde = 0;
