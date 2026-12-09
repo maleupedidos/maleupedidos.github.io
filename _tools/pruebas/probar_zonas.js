@@ -45,7 +45,11 @@ function ok(n, c, det) { console.log((c ? 'OK   ' : 'MAL  ') + n + (det !== unde
     ok('Estancias: la semana de hoy', est.f.Lunes === '18 a 19 hs' && est.f.Domingo === '11 a 13 hs' && est.f.Viernes === '19 a 21 hs' && /Takeaway/.test(est.f.Martes || '') && est.env === '0', est);
     const pil = d.zs.find(z => z.k === 'pilar') || { f: {} };
     ok('Pilar: miércoles y viernes 18 a 21, sábado durante el día, envío 5000', pil.f.Miércoles === '18 a 21 hs' && pil.f.Viernes === '18 a 21 hs' && pil.f.Sábado === 'durante el día' && pil.env === '5000', pil);
-    ok('las cinco tarjetas de Pilar', d.ts.length === 5 && d.ts.some(t => t.n === 'Santa Bárbara' && t.dias.join() === 'Viernes,Sábado' && t.nb === 34)
+    /* (1121) Las ocho de hoy: las cinco de siempre más las tres que armaba la hoja Vendedores, con la chapita que se veía. */
+    const rep = n => (d.ts.find(t => t.n === n) || {}).rep;
+    ok('las ocho tarjetas, con la chapita que mostraba la tienda', d.ts.length === 8 && rep('Tortugas y alrededores') === 'Lourdes' && rep('Ayres y alrededores') === 'Lourdes'
+      && rep('Santa Bárbara') === 'Maleu' && rep('Manzanares') === 'Rufo' && rep('Pilara') === 'Fulgencio' && rep('Club Argentino') === 'Ramiro' && rep('Tortugas Country Club') === 'Lourdes', d.ts.map(t => t.n + ':' + t.rep));
+    ok('los días de las tarjetas', d.ts.some(t => t.n === 'Santa Bárbara' && t.dias.join() === 'Viernes,Sábado' && t.nb === 34)
       && d.ts.filter(t => t.n !== 'Otra zona de Pilar' && t.n !== 'Santa Bárbara').every(t => t.dias.join() === 'Viernes'), d.ts);
     ok('la tarjeta de Otra zona no pide chapita ni días', d.ts.some(t => t.n === 'Otra zona de Pilar' && t.rep === undefined));
     ok('las entregas especiales están', d.ex);
@@ -56,11 +60,35 @@ function ok(n, c, det) { console.log((c ? 'OK   ' : 'MAL  ') + n + (det !== unde
     const b1 = await evaluar(c, `window.__bloqueados.filter(function(x){return /zonas_guardar_directo/.test(x);})[0]`);
     ok('Guardar una zona manda sus franjas', /"action":"zona"/.test(b1) && /"clave":"estancias"/.test(b1) && /18 a 20 hs/.test(b1), b1);
     await evaluar(c, `ZON_D=null;ajRender();zonCargar();1`);
-    await esperar(c, `document.querySelectorAll('#ajBody .zon-t').length===5`, 30000);
+    await esperar(c, `document.querySelectorAll('#ajBody .zon-t').length===8`, 30000);
     await evaluar(c, `window.__bloqueados=[];var t=[...document.querySelectorAll('.zon-t')].filter(function(x){return /Manzanares/.test(x.querySelector('b').textContent);})[0];t.querySelector('input[data-dia="Sábado"]').click();t.querySelector('.zon-pie .aj-btn').click();1`);
     await esperar(c, `window.__bloqueados.some(function(x){return /zonas_guardar_directo/.test(x);})`, 15000);
     const b2 = await evaluar(c, `window.__zonP[window.__zonP.length-1]`);
     ok('Guardar una tarjeta manda días y barrios', /"action":"tarjeta"/.test(b2) && /Manzanares/.test(b2) && /"dias":\["Viernes","Sábado"\]/.test(b2), b2);
+    /* (1121) UN DÍA SIN ENTREGA: elegirlo apaga la franja y los barrios, y no pide franja para agregarlo. */
+    await evaluar(c, `ZON_D=null;ajRender();zonCargar();1`);
+    await esperar(c, `!!document.getElementById('zonExTipo')`, 30000);
+    const sinF = await evaluar(c, `(function(){var t=document.getElementById('zonExTipo');t.value='bloqueado';t.dispatchEvent(new Event('change'));
+      document.getElementById('zonExFecha').value='2026-12-25';document.getElementById('zonExZona').value='estancias';
+      return {fr:document.getElementById('zonExFranja').disabled,ba:document.getElementById('zonExBarrios').disabled};})()`);
+    ok('«Sin entrega» apaga la franja y los barrios', sinF.fr && sinF.ba, sinF);
+    await evaluar(c, `[...document.querySelectorAll('.zon-ex-alta .aj-btn')].pop().click();1`);
+    await esperar(c, `window.__zonP.some(function(x){return /extraAlta/.test(x);})`, 15000);
+    const b3 = await evaluar(c, `window.__zonP.filter(function(x){return /extraAlta/.test(x);}).pop()`);
+    ok('Agregar un día sin entrega manda tipo bloqueado, sin pedir franja', /"tipo":"bloqueado"/.test(b3) && /2026-12-25/.test(b3) && /"clave":"estancias"/.test(b3), b3);
+    /* (1121) LOS BARRIOS EX-HOME: al lado de las entregas especiales, y se guardan solos (sin tocar las franjas de Pilar). */
+    await evaluar(c, `ZON_D=null;ajRender();zonCargar();1`);
+    await esperar(c, `!!document.getElementById('zonExHome')`, 30000);
+    const exv = await evaluar(c, `document.getElementById('zonExHome').value`);
+    ok('los barrios ex-Home vienen de la base', exv === 'Los Alcanfores', exv);
+    await evaluar(c, `document.getElementById('zonExHome').value='Los Alcanfores, El Ocho';document.querySelector('.zon-exh .aj-btn').click();1`);
+    await esperar(c, `window.__zonP.some(function(x){return /ex_home/.test(x);})`, 15000);
+    const b4 = await evaluar(c, `window.__zonP.filter(function(x){return /ex_home/.test(x);}).pop()`);
+    ok('Guardar los ex-Home manda solo la lista, sin franjas', /"clave":"pilar"/.test(b4) && /"ex_home":\["Los Alcanfores","El Ocho"\]/.test(b4) && !/franjas/.test(b4), b4);
+    /* Un día sin entrega cargado se lista como tal (se dibuja uno de mentira, sin base). */
+    const lis = await evaluar(c, `(function(){ZON_D.extras=[{id:1,zona:'estancias',fecha:'2026-12-25',dia:'Viernes',tipo:'bloqueado',franja:null,barrios:[],nota:'Navidad'}];ajRender();
+      var f=document.querySelector('.zon-ex-f');return f?f.textContent:'';})()`);
+    ok('un día sin entrega se lista como «Sin entrega»', /Sin entrega/.test(lis) && /Navidad/.test(lis) && !/null/.test(lis), lis);
     /* EL CHIP DE FRANJA DEL ERP: de la base, igual que el de antes. */
     await esperar(c, `!!(window._ZON_ERP&&_ZON_ERP.zonas&&_ZON_ERP.zonas.estancias)`, 20000);
     const sem = await evaluar(c, `['2026-12-14','2026-12-15','2026-12-16','2026-12-20'].map(function(f){return _frSemana('Home','Estancias del Rio',f);}).concat([_frSemana('Pilar','Pilara','2026-12-16'),_frSemana('Home','Estancias del Pilar','')||'-'])`);
