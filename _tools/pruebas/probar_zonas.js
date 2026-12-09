@@ -38,7 +38,7 @@ function ok(n, c, det) { console.log((c ? 'OK   ' : 'MAL  ') + n + (det !== unde
     await esperar(c, `document.querySelectorAll('#ajBody .zon-z').length>0||/No pude/.test((document.getElementById('ajBody')||{}).textContent||'')`, 60000);
     const d = await evaluar(c, `(function(){var b=document.getElementById('ajBody');
       var zs=[...b.querySelectorAll('.zon-z')].map(function(z){var f={};z.querySelectorAll('input[data-dia]').forEach(function(i){if(i.value)f[i.dataset.dia]=i.value;});return {k:z.dataset.z,f:f,env:z.querySelector('[data-f="envio"]').value,vis:z.querySelector('[data-f="visible"]').checked};});
-      var ts=[...b.querySelectorAll('.zon-t')].map(function(t){return {n:t.querySelector('b').textContent,rep:(t.querySelector('[data-f="representante"]')||{}).value,dias:[...t.querySelectorAll('input[data-dia]:checked')].map(function(x){return x.dataset.dia;}),nb:t.querySelector('[data-f="sub_barrios"]').value.split(',').length};});
+      var ts=[...b.querySelectorAll('.zon-t')].map(function(t){return {n:t.querySelector('b').textContent,rep:(t.querySelector('[data-f="representante"]')||{}).value,vend:(t.querySelector('[data-f="vendedor"]')||{}).value,dias:[...t.querySelectorAll('input[data-dia]:checked')].map(function(x){return x.dataset.dia;}),nb:t.querySelector('[data-f="sub_barrios"]').value.split(',').length};});
       return {err:/No pude/.test(b.textContent)?b.textContent.slice(0,200):'',zs:zs,ts:ts,ex:!!b.querySelector('.zon-ex')};})()`);
     ok('la pantalla trae las zonas de la base', !d.err && d.zs.length === 3, d.err || d.zs.map(z => z.k));
     const est = d.zs.find(z => z.k === 'estancias') || { f: {} };
@@ -53,6 +53,11 @@ function ok(n, c, det) { console.log((c ? 'OK   ' : 'MAL  ') + n + (det !== unde
       && d.ts.filter(t => t.n !== 'Otra zona de Pilar' && t.n !== 'Santa Bárbara').every(t => t.dias.join() === 'Viernes'), d.ts);
     ok('la tarjeta de Otra zona no pide chapita ni días', d.ts.some(t => t.n === 'Otra zona de Pilar' && t.rep === undefined));
     ok('las entregas especiales están', d.ex);
+    /* (1122) A QUIÉN LE LLEGA: lo de hoy, tal cual (Santa Bárbara y Otra zona, Maleu). */
+    const ven = n => (d.ts.find(t => t.n === n) || {}).vend;
+    ok('«Le llega a» trae el representante de cada tarjeta', ven('Tortugas y alrededores') === 'Lourdes Thomas' && ven('Ayres y alrededores') === 'Lourdes Thomas'
+      && ven('Tortugas Country Club') === 'Lourdes Thomas' && ven('Manzanares') === 'Rufino Ardanaz' && ven('Club Argentino') === 'Ramiro Sánchez Saizar'
+      && ven('Pilara') === 'Fulgencio Ruiz' && ven('Santa Bárbara') === '' && ven('Otra zona de Pilar') === undefined, d.ts.map(t => t.n + ':' + t.vend));
     if (dir) { const s = await c.enviar('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true }); fs.writeFileSync(path.join(dir, 'zonas_1440.png'), Buffer.from(s.data, 'base64')); }
     /* GUARDAR: el cuerpo que se iba a mandar (la guarda lo corta). */
     await evaluar(c, `window.__bloqueados=[];var z=document.querySelector('.zon-z[data-z="estancias"]');z.querySelector('input[data-dia="Lunes"]').value='18 a 20 hs';z.querySelector('.zon-pie .aj-btn').click();1`);
@@ -65,6 +70,37 @@ function ok(n, c, det) { console.log((c ? 'OK   ' : 'MAL  ') + n + (det !== unde
     await esperar(c, `window.__bloqueados.some(function(x){return /zonas_guardar_directo/.test(x);})`, 15000);
     const b2 = await evaluar(c, `window.__zonP[window.__zonP.length-1]`);
     ok('Guardar una tarjeta manda días y barrios', /"action":"tarjeta"/.test(b2) && /Manzanares/.test(b2) && /"dias":\["Viernes","Sábado"\]/.test(b2), b2);
+    /* (1122) CAMBIAR A QUIÉN LE LLEGA: la chapita sigue al representante si era la suya; un apodo («Rufo») no se pisa. */
+    await evaluar(c, `ZON_D=null;ajRender();zonCargar();1`);
+    await esperar(c, `document.querySelectorAll('#ajBody .zon-t').length===8`, 30000);
+    const ca = await evaluar(c, `(function(){var T=function(n){return [...document.querySelectorAll('.zon-t')].filter(function(x){return x.querySelector('b').textContent===n;})[0];};
+      var a=T('Club Argentino'),sa=a.querySelector('[data-f="vendedor"]');sa.value='';sa.dispatchEvent(new Event('change'));
+      var m=T('Manzanares'),sm=m.querySelector('[data-f="vendedor"]');sm.value='Lourdes Thomas';sm.dispatchEvent(new Event('change'));
+      return {a:a.querySelector('[data-f="representante"]').value,m:m.querySelector('[data-f="representante"]').value};})()`);
+    ok('la chapita sigue al representante (Ramiro → Maleu) y un apodo no se pisa (Rufo)', ca.a === 'Maleu' && ca.m === 'Rufo', ca);
+    await evaluar(c, `window.__bloqueados=[];[...document.querySelectorAll('.zon-t')].filter(function(x){return x.querySelector('b').textContent==='Club Argentino';})[0].querySelector('.zon-pie .aj-btn').click();1`);
+    await esperar(c, `window.__bloqueados.some(function(x){return /zonas_guardar_directo/.test(x);})`, 15000);
+    const b5 = await evaluar(c, `window.__zonP[window.__zonP.length-1]`);
+    ok('Guardar la tarjeta manda a quién le llega (vacío = Maleu)', /"action":"tarjeta"/.test(b5) && /"vendedor":""/.test(b5) && /"representante":"Maleu"/.test(b5), b5);
+    /* (1122) UNA ZONA NUEVA. */
+    await evaluar(c, `ZON_D=null;ajRender();zonCargar();1`);
+    await esperar(c, `!!document.getElementById('zonNvNombre')`, 30000);
+    await evaluar(c, `window.__bloqueados=[];document.getElementById('zonNvNombre').value='PRUEBA Zona';var r=document.getElementById('zonNvRep');r.value='Rufino Ardanaz';
+      document.getElementById('zonNvBarrios').value='PRUEBA Uno, PRUEBA Dos';document.querySelector('.zon-alta .zon-pie .aj-btn').click();1`);
+    await esperar(c, `window.__bloqueados.some(function(x){return /zonas_guardar_directo/.test(x);})`, 15000);
+    const b6 = await evaluar(c, `window.__zonP[window.__zonP.length-1]`);
+    ok('«Crear zona» manda el alta con su representante, viernes y sus barrios', /"action":"tarjetaAlta"/.test(b6) && /"nombre":"PRUEBA Zona"/.test(b6)
+      && /"vendedor":"Rufino Ardanaz"/.test(b6) && /"dias":\["Viernes"\]/.test(b6) && /PRUEBA Dos/.test(b6), b6);
+    /* (1122) REPRESENTANTES: los barrios se ven, salen de las zonas y no se editan ahí. */
+    await evaluar(c, `ajGo('vendedores');1`);
+    await esperar(c, `document.querySelectorAll('#ajBody .aju-r').length>0`, 60000);
+    await evaluar(c, `ajVAbrir('lou');1`);
+    await esperar(c, `!!document.querySelector('#ajVF .aju-bz')`, 30000);
+    const fv = await evaluar(c, `(function(){var f=document.getElementById('ajVF');return {bz:f.querySelector('.aju-bz').textContent,ta:!!f.querySelector('textarea[data-k="barrios"]'),
+      oculto:!!f.querySelector('input[type=hidden][data-k="barrios"]'),boton:/Zonas y entregas/.test(f.textContent)};})()`);
+    ok('Representantes: los barrios de Lourdes salen de sus zonas, sin poder editarlos ahí', /^Tortugas y alrededores/.test(fv.bz) && /Ayres del Pilar/.test(fv.bz) && !fv.ta && fv.oculto && fv.boton, fv);
+    await evaluar(c, `ajVCerrar&&ajVCerrar();ajGo('zonas');1`);
+    await esperar(c, `document.querySelectorAll('#ajBody .zon-z').length>0`, 30000);
     /* (1121) UN DÍA SIN ENTREGA: elegirlo apaga la franja y los barrios, y no pide franja para agregarlo. */
     await evaluar(c, `ZON_D=null;ajRender();zonCargar();1`);
     await esperar(c, `!!document.getElementById('zonExTipo')`, 30000);
