@@ -90,9 +90,9 @@ const num = (t) => Number(String(t || '').replace(/[^\d]/g, '')) || 0;
     await pg.evaluate(() => { window.__prompt = '25000'; });
     await tocar('' + CS + ' button.com-pagar[data-n="Fede Prueba"]');
     await pg.waitForSelector('#comDescOv .cd-op', { timeout: 5000 });
-    // (2/12/2026) Fede reparte (sin fijo): el campo arranca VACÍO, como en la v1431.
+    // (8/12/2026, Tadeo 23:00: «tiene que venir precargado con lo que le toca») Sin fijo también arranca con su parte.
     const pvF = await pg.evaluate(() => window.__pv.slice(-1)[0] || null);
-    chk('Fede, sin monto fijo: «¿Cuánto le pagó?» arranca vacío', !!pvF && /Cuánto le pagó Fede/.test(pvF.t) && pvF.v === '', pvF);
+    chk('Fede, sin monto fijo: «¿Cuánto le pagó?» arranca con lo que le toca (28202)', !!pvF && /Cuánto le pagó Fede/.test(pvF.t) && pvF.v === '28202' && /Le toca \$28\.202/.test(pvF.t), pvF);
     const hoja = await pg.evaluate(() => { const o = document.getElementById('comDescOv'), r = o.querySelector('.cd-hoja').getBoundingClientRect();
       return { t: o.textContent.replace(/\s+/g, ' ').trim(), ops: [].map.call(o.querySelectorAll('.cd-op'), (b) => ({ t: b.textContent.replace(/\s+/g, ' ').trim(), on: b.getAttribute('aria-pressed') === 'true' || b.classList.contains('on'), h: b.getBoundingClientRect().height })),
         dentro: r.left >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5 }; });
@@ -161,7 +161,7 @@ const num = (t) => Number(String(t || '').replace(/[^\d]/g, '')) || 0;
     await pg.evaluate((k) => jcAbrir(k[0], k[1]), k);
     await pg.waitForFunction(() => document.querySelectorAll('#jcOv button.jc-pago').length >= 3, null, { timeout: 20000 }).catch(() => {});
     await pg.evaluate(() => { window.__posts = []; window.__prompts = []; window.__prompt = null; const f = window.prompt; window.prompt = function (t, v) { window.__prompts.push({ t: String(t), v: String(v) }); return window.__promptRta; }; });
-    // (v1431, Tadeo 18:30: «toqué rápido y puse que pagué») El campo arranca vacío: aceptar sin escribir no anota nada.
+    // Si borra el campo y acepta vacío, no se anota nada (desde el 8/12 el campo arranca con lo que le toca).
     await pg.evaluate(() => { window.__promptRta = ''; });
     await tocar('#jcOv button.jc-pago[data-n="Bea Prueba"]');
     await pg.waitForTimeout(1200);
