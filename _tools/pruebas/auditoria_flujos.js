@@ -27,7 +27,7 @@ const BASE = process.env.BASE || 'http://localhost:8155/app.html', OUT = process
 const MOTOR = process.env.MOTOR || 'webkit', COMPU = MOTOR === 'chromium' && !process.env.CEL;   /* CEL=1 con chromium: el celular a 393 (si WebKit no anda en la máquina) */
 const T = (ms) => new Promise((r) => setTimeout(r, ms));
 let SIN_RED = false;   /* (25/11/2026) el tramo sin señal: lo que falla ahí por no tener red no es un error de la app */
-let ok = 0, mal = 0; const hall = [];
+let ok = 0, mal = 0; const hall = [], AVISOS = [];   /* AVISOS: lo raro que no es falla (se dice al final, no pone rojo) */
 const chk = (t, c, d) => { if (c) { ok++; console.log('  ok   ' + t); } else { mal++; hall.push(t); console.log('  MAL  ' + t + (d !== undefined ? '\n         ' + JSON.stringify(d).slice(0, 700) : '')); } return !!c; };
 
 const INIT = `try{localStorage.setItem('maleu_ensayo','1');localStorage.removeItem('maleu_np_borrador');localStorage.removeItem('maleu_np_cola');}catch(e){}
@@ -46,7 +46,12 @@ const INIT = `try{localStorage.setItem('maleu_ensayo','1');localStorage.removeIt
   document.addEventListener('click',function(){ window.__enToque=true; setTimeout(function(){ window.__enToque=false; },0); },true);
   try{ Object.defineProperty(Navigator.prototype,'canShare',{configurable:true,value:function(d){ return !window.__sinShare&&!!(d&&d.files&&d.files.length); }});
     Object.defineProperty(Navigator.prototype,'share',{configurable:true,value:function(d){ window.__shares.push({d:d,toque:window.__enToque}); return Promise.resolve(); }}); }catch(e){}
-  try{ Object.defineProperty(Navigator.prototype,'clipboard',{configurable:true,get:function(){ return {writeText:function(t){ window.__copiado.push(String(t)); return Promise.resolve(); }}; }}); }catch(e){}`;
+  try{ Object.defineProperty(Navigator.prototype,'clipboard',{configurable:true,get:function(){ return {writeText:function(t){ window.__copiado.push(String(t)); return Promise.resolve(); }}; }}); }catch(e){}
+  /* (9/12/2026) UNA versión por corrida. La noche del 7/12 se publicaron v1524 y v1525 (Flujos) en medio de la corrida: el
+     cartel «Hay una versión nueva» quedó fijo abajo y tapó GUARDAR y «Mandar la cuenta» (MAL en WebKit y en Chromium con
+     el ERP bien). El robot prueba la versión con la que arrancó: el aviso se anota (y se dice al final) pero no se pinta
+     ni recarga. Se reasigna en DOMContentLoaded: la declaración del ERP la pisaría si se pusiera antes. */
+  window.__verNueva=null; document.addEventListener('DOMContentLoaded',function(){ window._aplicarVersionNueva=function(c){ if(c&&c.length&&!window.__verNueva)window.__verNueva=String(c[0].v||'?'); }; });`;
 
 let pg, br, errs = [];
 /* Las credenciales: los secrets de GitHub (ROBOT_USUARIO, ROBOT_PIN, ROBOT_PIN_REP) o ~/.maleu/robot.json. Nunca se imprimen. */
@@ -134,9 +139,33 @@ let E = null;
 async function irNuevo() {
   await pg.evaluate(() => { try { cerrarCobroRuta(); } catch (e) {} go('ruta'); });
   await pg.waitForFunction(() => typeof switchTab === 'function' && typeof npSetPago === 'function', null, { timeout: 60000 });
-  await tocar('.tab[data-tab="nuevo"]', '', '', { callado: true }) || await pg.evaluate(() => switchTab('nuevo'));
+  const tq = await tocar('.tab[data-tab="nuevo"]', '', '', { callado: true }) || await pg.evaluate(() => switchTab('nuevo'));
   await T(2500); await pg.evaluate(() => { try { npReset(); } catch (e) {} });
+  /* PROBAR_OCULTO=1: la prueba de la prueba. Esconde + PEDIDO la primera vez, para ver que el diagnóstico y el reintento andan. */
+  if (process.env.PROBAR_OCULTO && !irNuevo.probado) { irNuevo.probado = 1; await pg.evaluate(() => { const v = document.getElementById('nuevoView'); if (v) v.classList.add('hidden'); }); }
+  /* (9/12/2026) Se espera a que el formulario esté A LA VISTA antes de tipear. La noche del 9/12, en el tramo sin señal
+     (que arranca con + Pedido apenas entra, con Ruta en frío), #npNombre quedó escondido 30 s y fill reventó sin decir por
+     qué. Si no aparece en 15 s: se anota el estado de la pantalla (para saber si es del ERP), una foto, y se entra de nuevo
+     una vez. Si la segunda tampoco, es MAL con el diagnóstico. */
+  if (await esperar(formNuevoVisible, null, 15000)) return;
+  const dx = await diagNuevo(); await foto('nuevo_oculto');
+  console.log('       (aviso) + PEDIDO no quedó a la vista ' + (tq && tq.x ? 'después del toque en la pestaña' : 'con switchTab') + ': ' + JSON.stringify(dx));
+  await pg.evaluate(() => { try { cerrarCobroRuta(); } catch (e) {} go('ruta'); switchTab('nuevo'); });
+  await T(1500); await pg.evaluate(() => { try { npReset(); } catch (e) {} });
+  const ok2 = await esperar(formNuevoVisible, null, 15000);
+  if (ok2) AVISOS.push('+ PEDIDO tardó en quedar a la vista y entró al segundo intento: ' + JSON.stringify(dx).slice(0, 300));
+  else chk('+ PEDIDO queda a la vista para cargar', false, await diagNuevo());
 }
+/* El formulario se ve: el input tiene caja y ningún ancestro está escondido (lo mismo que mira fill de Playwright). */
+const formNuevoVisible = () => { const e = document.getElementById('npNombre'); if (!e || !e.getClientRects().length) return null; const s = getComputedStyle(e); return s.visibility !== 'hidden' && s.display !== 'none' || null; };
+/* Qué hay en pantalla cuando + PEDIDO no aparece: la tab del panel, la sub-tab de Ruta, qué vistas están prendidas y qué capa está arriba. */
+const diagNuevo = () => pg.evaluate(() => {
+  const vis = (id) => { const e = document.getElementById(id); return e ? (e.getClientRects().length ? 've' : (e.classList.contains('hidden') ? 'hidden' : 'sin caja')) : 'no existe'; };
+  const t = document.querySelector('#pg-ruta .tab.active, .tab.active'); const r = document.getElementById('npNombre');
+  const arriba = r ? (() => { const b = r.getBoundingClientRect(); const h = document.elementFromPoint(b.left + 5, b.top + 5); return h ? (h.id || h.tagName + '.' + String(h.className || '').split(' ')[0]) : ''; })() : '';
+  return { cur: typeof cur !== 'undefined' ? cur : '?', tab: t ? t.getAttribute('data-tab') : '', vistas: ['p-ruta', 'loadingView', 'emptyView', 'errorView', 'viernesView', 'armadoView', 'rutaView', 'cobrosView', 'nuevoView', 'cobroRutaOverlay'].map((i) => i + ':' + vis(i)).join(' '),
+    arriba, version: window.__verNueva || '', login: vis('loginScreen'), online: navigator.onLine };
+});
 /* El carrito de + Pedido con SOLO el producto PRUEBA, o un error: nunca un producto real (regla del 24/11/2026). */
 function robotSoloPrueba([pid, q]) {
   pid = Number(pid);
@@ -1101,13 +1130,26 @@ async function libroEnSuLugar() {
    (`_ordenConfirmada` → `__ordenVistas[tab]`) sale acá. INSTANTE_MS cambia el tope. */
 const INSTANTE_MS = Number(process.env.INSTANTE_MS) || 2000;
 const TIEMPOS = [];
+/* (9/12/2026) El reloj corre ADENTRO de la página: del primer pointerdown/click hasta que el DOM cumple la condición
+   (mirada cada 50 ms). Hasta hoy se medía desde Node e incluía lo que tarda la PRUEBA —el scroll y las pausas de tocar(),
+   y el sondeo cada 300 ms con su ida y vuelta—: la noche del 9/12 dio 2157 ms contra el tope de 2000 con la pantalla
+   bien. Si la página no pudo medir (no hubo click), se cae a la medición de afuera, como antes. */
 async function medirInstante(nombre, tocarFn, cond, arg) {
+  await pg.evaluate(([src, arg]) => {
+    const f = new Function('return (' + src + ')')(); const m = window.__inst = { t0: 0, t1: 0 };
+    const ini = () => { if (!m.t0) m.t0 = performance.now(); };
+    document.addEventListener('pointerdown', ini, true); document.addEventListener('click', ini, true);
+    const fin = performance.now() + 20000;
+    (function mirar() { if (m.t0 && !m.t1) { let v = null; try { v = f(arg); } catch (e) {} if (v) { m.t1 = performance.now(); document.removeEventListener('pointerdown', ini, true); document.removeEventListener('click', ini, true); return; } }
+      if (performance.now() < fin) setTimeout(mirar, 50); })();
+  }, [cond.toString(), arg]);
   const t0 = Date.now();
   const tq = await tocarFn();
   if (!tq) { chk(nombre + ': el toque', false); return null; }
   const v = await esperar(cond, arg, 15000);
-  const ms = Date.now() - t0;
-  TIEMPOS.push(nombre + ' ' + (v ? ms + ' ms' : 'más de 15 s'));
+  const adentro = await esperar(() => { const m = window.__inst; return m && m.t0 && m.t1 ? Math.max(1, Math.round(m.t1 - m.t0)) : null; }, null, 2000);
+  const ms = adentro != null ? adentro : Date.now() - t0;
+  TIEMPOS.push(nombre + ' ' + (v ? ms + ' ms' + (adentro != null ? ' (medido en la página; desde afuera ' + (Date.now() - t0) + ')' : ' (desde afuera)') : 'más de 15 s'));
   chk(nombre + ': la pantalla lo muestra en ' + (v ? ms + ' ms' : 'más de 15 s') + ' (tope ' + INSTANTE_MS + ' ms)', !!v && ms <= INSTANTE_MS, { ms });
   return v;
 }
@@ -1194,8 +1236,10 @@ async function flujoInstante() {
   /* (4/12/2026, #1027) La red de abajo: si algo llegó hasta acá, el candado lo frenó y es un hallazgo igual. */
   const bloq = await pg.evaluate(() => window.__bloqueos || null).catch(() => null);
   chk('el robot no intentó escribir nada que no sea PRUEBA (candado de la red instalado)', Array.isArray(bloq) && bloq.length === 0, bloq);
+  const vn = await pg.evaluate(() => window.__verNueva || '').catch(() => '');
+  if (vn) AVISOS.push('se publicó ' + vn + ' durante la corrida: el robot siguió con la versión con la que arrancó (el cartel no se pintó)');
   if (!process.env.SIN_LIMPIAR) console.log('limpiar: ' + JSON.stringify(await rpc('robot_limpiar', { p_corrida: 'audit-' + Date.now() })).slice(0, 300));
   if (!process.env.SIN_LIMPIAR && /red/.test(process.env.FLUJO === 'todo' ? 'red' : (process.env.FLUJO || ''))) chk('el stock PRUEBA vuelve a su lugar (robot_limpiar con 10 min quietos)', await libroEnSuLugar());
-  console.log('\n' + ok + ' ok · ' + mal + ' mal' + (hall.length ? '\n  · ' + hall.join('\n  · ') : ''));
+  console.log('\n' + ok + ' ok · ' + mal + ' mal' + (hall.length ? '\n  · ' + hall.join('\n  · ') : '') + (AVISOS.length ? '\n  avisos (no fallan):\n  · ' + AVISOS.join('\n  · ') : ''));
   await br.close(); process.exit(mal ? 1 : 0);
 })().catch((e) => { console.log('REVENTÓ', e && e.stack || e); process.exit(1); });
