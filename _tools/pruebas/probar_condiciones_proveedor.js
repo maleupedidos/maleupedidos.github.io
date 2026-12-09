@@ -93,5 +93,25 @@ mctx._CONSIG = [];
 d = recibido(); mctx._consigAplicar_(d);
 ok('T4 sin la marca de consignación, se debe todo lo recibido', d['Estilo Oliva'].total === 338530 + 142200);
 
+/* ── (1130) El sugerido es al ideal (k03): ideal − (lo libre de los dos depósitos) − lo pedido para el depósito ───── */
+const sctx = { catalogo: { proveedores: ['Sevuchitas', 'Claudia Benedetti'], productos: { 'Sevuchitas': [{ a: 'PPM', caja: 0 }], 'Claudia Benedetti': [{ a: 'F', caja: 24 }] } },
+  _abaCla: { 'sevuchitas': { n: 'Sevuchitas' }, 'claudia benedetti': { n: 'Claudia Benedetti', unidadMinima: 24 } }, NP_COBERTURA: 1.5,
+  busqueda: { ocs: [] }, Number, String, Math, Date, isFinite, Object };
+vm.createContext(sctx);
+vm.runInContext([
+  'function _abaClaDe(n) { return _abaCla[String(n || "").trim().toLowerCase()] || null; }',
+  'function _esOcDep(oc) { return oc.ch === "Depósito"; }',
+  'var _npProvDeA = null;',
+  sacar(BUS, '_npCajaDe'), sacar(BUS, '_npIdeal'), sacar(BUS, 'npSugerido'), sacar(BUS, 'npEnCamino'), sacar(BUS, 'npFaltaSolo'), sacar(BUS, '_npTope'),
+].join('\n'), sctx);
+// PPM: ideal 24, libres 9 entre los dos depósitos, 5 ya pedidas al depósito y 3 por pasamanos a un cliente → 24 − 9 − 5 = 10.
+sctx.busqueda.ocs = [{ abbr: 'PPM', q: 5, est: 'Pendiente', ch: 'Depósito' }, { abbr: 'PPM', q: 3, est: 'Pendiente', ch: 'Home' }];
+const ppm = { a: 'PPM', caja: 0, dem: 20, s: 9, cls: 'A', tope: 6, idl: { ustariz: 24 } };
+ok('T5 con ideal: ideal − libre − pedido al depósito (el pasamanos no descuenta)', sctx.npSugerido(ppm) === 10, sctx.npSugerido(ppm));
+ok('T5 con ideal no lo corta el tope de la semana', sctx.npSugerido(ppm) > ppm.tope);
+ok('T5 sin ideal vuelve a la demanda × 1,5 (con su tope)', sctx.npSugerido(Object.assign({}, ppm, { idl: {} })) === 6, sctx.npSugerido(Object.assign({}, ppm, { idl: {} })));
+ok('T5 con el ideal cubierto no pide', sctx.npSugerido(Object.assign({}, ppm, { s: 30 })) === 0);
+ok('T5 con ideal y caja: cajas enteras', sctx.npSugerido({ a: 'F', caja: 24, dem: 5, s: 2, idl: { ustariz: 10 } }) === 24);
+
 console.log((mal ? 'FALLAN ' + mal : 'TODO OK') + ': ' + total + ' casos');
 process.exit(mal ? 1 : 0);

@@ -20,7 +20,11 @@ const pausa = ms => new Promise(r => setTimeout(r, ms));
   try {
     await cli.enviar('Page.enable'); await cli.enviar('Runtime.enable');
     await cli.enviar('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: W <= 800 });
-    await cli.enviar('Page.addScriptToEvaluateOnNewDocument', { source: prep('prueba') + sbses(process.env.SBSES, USU)
+    /* La ficha LEE el ideal con producto_ideal_directo, que el prep corta como escritura: solo la LECTURA (sin «ideal» en
+       el cuerpo) va a la base, con el fetch de verdad. Guardar un ideal sigue cortado. */
+    const leeIdeal = ';(function(){var g=window.fetch;window.fetch=function(u,x){var s=String((u&&u.url)||u||""),b=String((x&&x.body)||"");'
+      + 'if(/\\/rpc\\/producto_ideal_directo/.test(s)&&!/"ideal"/.test(b))return window.__fetchNativo(u,x);return g.apply(this,arguments);};})();';
+    await cli.enviar('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__fetchNativo=window.fetch;' + prep('prueba') + sbses(process.env.SBSES, USU, ['producto_ideal_directo']) + leeIdeal
       + ';window.confirm=function(){return false;};window.alert=function(){};window.prompt=function(){return null;};' });
     await cli.enviar('Page.navigate', { url: BASE + '/app.html' });
     for (let i = 0; i < 150; i++) { try { if (await ev(`typeof go==='function'&&typeof SESSION!=='undefined'&&!!SESSION`)) break; } catch (e) {} await pausa(200); }
@@ -72,6 +76,29 @@ const pausa = ms => new Promise(r => setTimeout(r, ms));
     ok('Pagos muestra un aviso por cada deuda pasada de plazo', nVis === viejas.length, { nVis, viejas: viejas.length });
     await ev(`(function(){var e=document.querySelector('.deuda-vieja');if(e)e.scrollIntoView({block:'center'});})()`); await pausa(400);
     await foto('pagos');
+
+    // (1130) Le Unike: cambiada a mano el 3/12 → 8 semanas sin avisos, y el porqué a la vista.
+    await ev(`abaSwitchTab('proveedores'); abaClaAbrir('Le Unike'); 1`); await pausa(500);
+    const infoLu = await ev(`document.getElementById('claInfo').textContent`);
+    ok('Le Unike dice su porqué y hasta cuándo no avisa', /estacional/.test(infoLu) && /No te aviso nada de este proveedor hasta el \d\d\/\d\d/.test(infoLu), infoLu);
+    await ev(`abaClaCerrar(); 1`);
+
+    // (1130) El sugerido de Sevuchitas es al ideal (sin guardar nada: solo se pinta).
+    await ev(`abaSwitchTab('nuevo'); 1`); await pausa(800);
+    await ev(`(function(){var v=document.getElementById('npVendedor');if(![].some.call(v.options,function(o){return o.value==='Tadeo — Stock';})){var o=document.createElement('option');o.value=o.textContent='Tadeo — Stock';v.appendChild(o);}v.value='Tadeo — Stock';var p=document.getElementById('npProv');if(![].some.call(p.options,function(o){return o.value==='Sevuchitas';})){var q=document.createElement('option');q.value=q.textContent='Sevuchitas';p.appendChild(q);}p.value='Sevuchitas';_npPintarProductos('Sevuchitas');return 1;})()`);
+    await pausa(1500);
+    const sug = await ev(`(function(){var b=document.querySelector('#npProductsList .np-sug-bar, .np-sug-bar');var t=[].map.call(document.querySelectorAll('.np-prod-sug[title]'),function(e){return e.title;});var sin=t.filter(function(x){return !/ideal \\d/.test(x);});return {bar:b?b.innerText:'',titulos:t.length,conIdeal:t.length-sin.length,sin:sin};})()`);
+    console.log('    sugerido Sevuchitas:', JSON.stringify(sug));
+    ok('el sugerido de Sevuchitas dice que es al ideal', (/Para llegar al ideal/.test(sug.bar) || sug.titulos === 0) && sug.conIdeal === sug.titulos, sug);
+    await foto('sugerido');
+
+    // (1130) La ficha de PPM: el ideal se calcula solo, con su cuenta, sin campo para editarlo.
+    await ev(`crmOpenProducto('PPM'); 1`);
+    let fic = '';
+    for (let i = 0; i < 20 && !/Se calcula solo|No pude/.test(fic); i++) { await pausa(500); fic = await ev(`(document.getElementById('pfIdeal')||{}).innerText||''`); }
+    ok('la ficha de PPM dice que el ideal se calcula solo y no se edita', /Se calcula solo/.test(fic) && /Home vendió/.test(fic) && !(await ev(`!!document.getElementById('pfIdealIn')`)), fic.slice(0, 200));
+    await ev(`(function(){var e=document.getElementById('pfIdeal');if(e)e.scrollIntoView({block:'center'});})()`); await pausa(400);
+    await foto('ficha');
     const err = await ev('window.__err||[]');
     ok('sin errores de JS', !err.length, err.slice(0, 5));
   } catch (e) { console.log('ERROR', e.message); mal++; }
