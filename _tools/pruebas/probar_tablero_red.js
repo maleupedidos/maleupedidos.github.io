@@ -4,7 +4,8 @@
    Lecturas reales, toda escritura cortada (sesion_prep + sbses_guarda). Comprueba:
    - el menú: sin Hoy / Clientes / Plata para el admin, y vuelven con «Ver como»;
    - una tarjeta por representante activo, con ventas, plata, pedidos y clientes;
-   - los pedidos de $0 (Red|2666 de Rama) no están en «Pedidos abiertos» y sí en «Mercadería en sus manos»;
+   - los pedidos de $0 (Red|2666 de Rama) no están en «Pedidos abiertos», y desde la 1125 tampoco en «Mercadería en sus manos»:
+     Rama se la dio a Lilian (Red|2674, kardex neto 0), así que en mano cuenta solo lo que ningún pedido usó;
    - lo que espera la bandeja sale en «Por confirmar» y no en abiertos;
    - «Registrar cobro» abre LA ficha de cobro (cobroRutaOverlay) encima, y se cierra sin cobrar;
    - la plata abre la ficha de Empresa › Equipo encima;
@@ -49,11 +50,14 @@ function ok(n, c, det) { console.log((c ? 'OK   ' : 'MAL  ') + n + (det !== unde
     ok('ningún representante de prueba', !nombres.some(x => /prueba/i.test(x)));
     const rama = reps.find(r => /Ramiro/.test(r.n)) || {};
     ok('Rama: #2666 NO está en pedidos abiertos', !(rama.abiertos || []).some(t => /2666/.test(t)), rama.abiertos);
-    ok('Rama: #2666 está en «Mercadería en sus manos» con lo que se llevó', (rama.mano || []).some(t => /2666/.test(t) && /Sorrentinos/.test(t)), rama.mano);
+    ok('Rama: #2666 ya NO está en «Mercadería en sus manos» (1125: la usó la #2674 de Lilian)', !(rama.mano || []).some(t => /2666/.test(t)), rama.mano);
     ok('Rama: las ventas del mes salen (7 en diciembre al 9/12)', /Este mes\s*7/.test(rama.ventas || ''), rama.ventas);
     const ful = reps.find(r => /Fulgencio/.test(r.n)) || {};
-    ok('Fulgencio: Soledad en «Por confirmar», no en abiertos como venta', (ful.abiertos || []).filter(t => /Soledad/.test(t)).length === 1
-      && (ful.abiertos || []).some(t => /Soledad/.test(t) && /Confirmar/.test(t)), ful.abiertos);
+    /* Con los datos del día: cada pedido de la bandeja («Confirmar») sale UNA sola vez, no también como venta abierta.
+       (Hasta el 9/12 a la tarde miraba a Soledad #2739; con la 1120 se confirmó sola y la prueba quedó vieja.) */
+    const pcs = reps.flatMap(r => (r.abiertos || []).filter(t => /Confirmar/.test(t)).map(t => ({ r, n: (t.match(/#(\d+)/) || [])[1] })));
+    ok('lo de la bandeja sale una sola vez, en «Por confirmar» (' + pcs.length + ' hoy)',
+      pcs.every(x => x.n && (x.r.abiertos || []).filter(t => new RegExp('#' + x.n + '(?![0-9])').test(t)).length === 1), pcs.map(x => x.n));
     ok('cada tarjeta trae la plata (le debo, me debe, neto)', reps.every(r => /Le debo hoy/.test(r.plata) && /Me debe/.test(r.plata) && /Neto/.test(r.plata)), reps.map(r => r.plata));
     ok('cada tarjeta trae sus clientes', reps.every(r => /activos.*enfriándose.*dormidos/.test(r.cli || '')));
     ok('ningún pedido abierto con tres botones de cobro: uno solo «Registrar cobro»', await evaluar(c,

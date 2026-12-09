@@ -118,6 +118,18 @@ html.listo #boot{opacity:0;pointer-events:none;transition:opacity .25s}
 .stficha-f{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid #eee;font-size:.88rem}
 .stficha-f span{color:#777;flex:0 0 auto}
 .stficha-f b{text-align:right;font-weight:700}
+/* (1127) El costo de la última OC, sugerido: Compras › Recibir y la ficha del producto en Stock. */
+/* Con el id del contenedor: adentro de Compras (#pg-abast) el reset de la sub-app tiene id y le ganaba a las clases. */
+:is(#stProdCdo,#abaCdo) .cdo{border:1px solid #f0d9a8;background:#fffaf0;border-radius:10px;padding:10px 12px;margin:10px 0;box-sizing:border-box}
+:is(#stProdCdo,#abaCdo) .cdo-t{font-weight:800;font-size:.9rem;margin:0 0 4px}
+:is(#stProdCdo,#abaCdo) .cdo-f{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #f3e6c8}
+:is(#stProdCdo,#abaCdo) .cdo-t+.cdo-f{border-top:0}
+:is(#stProdCdo,#abaCdo) .cdo-x{flex:1 1 auto;min-width:0;font-size:.88rem;line-height:1.35}
+:is(#stProdCdo,#abaCdo) .cdo-x small{display:block;color:#8a7a5a;font-size:.78rem;margin-top:2px}
+:is(#stProdCdo,#abaCdo) .cdo-b,:is(#stProdCdo,#abaCdo) .cdo-todos{border:0;border-radius:8px;background:#1f6f43;color:#fff;font:inherit;font-weight:700;font-size:.85rem;min-height:44px;padding:0 14px;cursor:pointer;flex:0 0 auto}
+:is(#stProdCdo,#abaCdo) .cdo-b[disabled],:is(#stProdCdo,#abaCdo) .cdo-todos[disabled]{opacity:.55;cursor:default}
+:is(#stProdCdo,#abaCdo) .cdo-todos{display:block;width:100%;margin-top:8px}
+@media (min-width:900px){#abaCdo{max-width:920px}}
 .stficha-log{font-size:.8rem;color:#5D4037;background:#FFF8E1;border-radius:8px;padding:7px 9px}
 .stficha-err{font-size:.8rem;color:#B45309}
 .stficha-in{width:100%;box-sizing:border-box;min-height:48px;font:inherit;font-size:1.25rem;font-weight:800;padding:8px 12px;border:1.5px solid #ccc;border-radius:10px}
@@ -40352,10 +40364,88 @@ function stProdFicha(abbr){
   var esCarne=s.u==='kg';
   ov.innerHTML='<div class="stmerma-box" role="dialog" aria-label="'+stEsc(s.n)+'"><div class="stmerma-t">'+stEsc(s.n)+' <small style="color:#888;font-weight:600">'+stEsc(s.a)+'</small></div>'
     +(deps.length?deps.map(function(k){ return '<div class="stficha-f"><span>En '+stEsc(_merDepNom(k))+'</span><b>'+stFmt(Number(s.pd[k])||0,s.u)+(s.u==='kg'?' kg':' u')+'</b></div>'; }).join(''):'<div class="mer-nota">Sin stock cargado.</div>')
+    +(esCarne?'':'<div id="stProdCdo" data-a="'+stEsc(s.a)+'">'+_cdoHtml(s.a)+'</div>')   /* (1127) el costo de la última OC */
     +(esCarne?'<div class="stmerma-av">La merma de la carne va en la pieza: Productos &rsaquo; Carne &rsaquo; la pieza.</div>'
              :'<button type="button" class="stmerma-b merma" onclick="document.getElementById(\'stProdOv\').hidden=true;stMermaAbrir({abbr:\''+_stJs(s.a)+'\''+(ST_DEP?',dep:\''+_stJs(ST_DEP)+'\'':'')+'})">Merma<small>no se puede vender: se come o se tira</small></button>')
     +'<button type="button" class="stmerma-x" onclick="document.getElementById(\'stProdOv\').hidden=true">Cerrar</button></div>';
   ov.hidden=false;
+  if(!esCarne)cdoPedir(s.a);
+}
+
+/* EL COSTO DE LA ÚLTIMA OC, SUGERIDO (1127, 9/12/2026, encargo del Organizador). Cuando una OC se recibe o se guarda con
+   un precio distinto del costo del producto en Stock (`inventory_product.unit_cost`, el de los pedidos nuevos y el
+   catálogo), el ERP lo dice y NO lo cambia solo: «Tarta Pollo: Claudia Polito te cobró $8.000; en Stock figura $7.000.
+   ¿Actualizo el costo?», con un toque. La base arma la lista (`costo_oc_diferencias_pantalla`: la última línea de OC
+   con costo, de octubre en adelante, sin carne ni discontinuados) y aplica con `costo_desde_oc_directo`, que corre los
+   pedidos sin entregar y deja el rastro en el historial de Compras › Costos. Solo admin (la base también lo exige).
+   Se ve en dos lugares, con la misma pieza: Compras › Recibir (`#abaCdo`, todos) y la ficha del producto en Stock
+   (`#stProdCdo`, ese producto). La lista de un producto se pide aparte, así la ficha de PRUEBA también lo muestra. */
+var _cdo={l:null,t:0,p:null,uno:{},yendo:false,err:'',coid:''};
+function _cdoPuede(){ return typeof SESSION!=='undefined'&&!!SESSION&&String(SESSION.rol||'').toLowerCase()==='admin'; }
+function _cdoPlata(n){ return '$'+Math.round(Number(n)||0).toLocaleString('es-AR'); }
+function _cdoEsc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function _cdoClave(a){ return encodeURIComponent(String(a)).replace(/'/g,'%27'); }
+function cdoPedir(a,forzar){
+  if(!_cdoPuede()||typeof _baseRpc!=='function')return;
+  if(a){
+    var u=_cdo.uno[a]; if(!forzar&&u&&Date.now()-u.t<60000)return;
+    _baseRpc('costo_oc_diferencias_pantalla',{p:{a:a}}).then(function(d){ _cdo.uno[a]={l:(d&&d.items)||[],t:Date.now()}; _cdoRepintar(); },function(){});
+    return;
+  }
+  if(_cdo.p||(!forzar&&_cdo.l&&Date.now()-_cdo.t<60000))return;
+  _cdo.p=_baseRpc('costo_oc_diferencias_pantalla',{p:{}}).then(function(d){ _cdo.p=null; _cdo.l=(d&&d.items)||[]; _cdo.t=Date.now(); _cdoRepintar(); },
+    function(){ _cdo.p=null; });
+}
+function _cdoItems(a){
+  if(!a)return _cdo.l||[];
+  var u=_cdo.uno[a]; return u?u.l:(_cdo.l||[]).filter(function(x){ return x.a===a; });
+}
+function _cdoTxt(x){
+  var pend=x.estado==='Pedido', f=String(x.fecha||'').split('-'), prov=x.prov||'El proveedor';
+  var lista=(x.lista!=null&&Number(x.lista)!==Number(x.ocCosto))?' · la lista de '+_cdoEsc(prov)+' dice '+_cdoPlata(x.lista)+': esa se cambia en Compras › Costos':'';
+  return '<b>'+_cdoEsc(x.n)+'</b>: '+_cdoEsc(prov)+(pend?' te cobra ':' te cobró ')+'<b>'+_cdoPlata(x.ocCosto)+'</b>; en Stock figura '+_cdoPlata(x.costo)+'. ¿Actualizo el costo?'
+    +'<small>'+_cdoEsc(x.oc)+(pend?' (sin recibir)':'')+(f.length===3?' · '+f[2]+'/'+f[1]:'')+lista+'</small>';
+}
+function _cdoHtml(a){
+  if(!_cdoPuede())return '';
+  var l=_cdoItems(a); if(!l||!l.length)return _cdo.err&&!a?'<div class="cdo"><div class="cdo-x">'+_cdoEsc(_cdo.err)+'</div></div>':'';
+  var h='<div class="cdo" role="region" aria-label="Costos para revisar"><div class="cdo-t">'+(a?'La última compra vino a otro costo':'Costos para revisar ('+l.length+')')+'</div>';
+  l.forEach(function(x){
+    h+='<div class="cdo-f"><div class="cdo-x">'+_cdoTxt(x)+'</div><button type="button" class="cdo-b"'+(_cdo.yendo?' disabled':'')
+      +' onclick="cdoActualizar(\''+_cdoClave(x.a)+'\')">'+(_cdo.yendo===x.a?'Guardando…':'Actualizar')+'</button></div>';
+  });
+  if(!a&&l.length>1)h+='<button type="button" class="cdo-todos"'+(_cdo.yendo?' disabled':'')+' onclick="cdoActualizar(\'*\')">'+(_cdo.yendo==='*'?'Guardando…':'Actualizar los '+l.length)+'</button>';
+  if(_cdo.err)h+='<div class="cdo-x" role="alert" style="color:#b3261e;margin-top:6px">'+_cdoEsc(_cdo.err)+'</div>';
+  return h+'</div>';
+}
+function _cdoRepintar(){
+  ['stProdCdo','abaCdo'].forEach(function(id){
+    var b=document.getElementById(id); if(!b)return;
+    try{ b.innerHTML=_cdoHtml(b.getAttribute('data-a')||null); }catch(e){ console.error('cdo',e); }
+  });
+}
+function cdoActualizar(k){
+  if(_cdo.yendo||!_cdoPuede())return;
+  var a=k==='*'?null:decodeURIComponent(k), src=_cdoItems(a);
+  if(a)src=src.filter(function(x){ return x.a===a; });
+  if(!src.length)return;
+  if(!_cdo.coid)_cdo.coid='cdo_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7);
+  _cdo.yendo=a||'*'; _cdo.err=''; _cdoRepintar();
+  _baseRpc('costo_desde_oc_directo',{p:{clientOpId:_cdo.coid,items:src.map(function(x){ return {a:x.a,despues:Number(x.ocCosto),oc:x.oc}; })}}).then(function(d){
+    _cdo.yendo=false; _cdo.coid='';
+    var hechos={}, cam=(d&&d.cambios)||[];
+    src.forEach(function(x){ hechos[x.a]=Number(x.ocCosto); });
+    cam.forEach(function(c){ if(c&&c.a)hechos[c.a]=Number(c.despues); });
+    _cdo.l=(_cdo.l||[]).filter(function(x){ return !(x.a in hechos); });
+    Object.keys(hechos).forEach(function(x){ _cdo.uno[x]={l:[],t:Date.now()}; });
+    /* La tabla de Stock (costo e inventario valorizado) ya con el costo nuevo; la foto que llega después confirma. */
+    try{ ((typeof D==='object'&&D&&D.stock)||[]).forEach(function(s){ if(s&&(s.a in hechos)){ s.co=hechos[s.a]; if(s.f!=null)s.iv=Math.max(0,Number(s.f)||0)*s.co; } }); delete _pintadas.stock; }catch(e){}
+    var n=cam.length;
+    toast(n===1?'Costo actualizado: '+cam[0].a+' a '+_cdoPlata(cam[0].despues):n>1?n+' costos actualizados':'Ya estaba al día',4000);
+    _cdoRepintar(); cdoPedir(null,true);
+  },function(e){
+    _cdo.yendo=false; _cdo.err='No se guardó: '+String((e&&e.message)||e)+'. Tocá de nuevo: no se aplica dos veces.'; _cdoRepintar();
+  });
 }
 function _stNomHTML(s,extra){
   if(!_mermaPuede())return '<div class="si-n st-fija" title="'+stEsc(s.n)+'">'+stEsc(s.n)+(extra||'')+_stEdadHTML(s.a)+'</div>';
