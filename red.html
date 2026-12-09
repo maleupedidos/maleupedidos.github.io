@@ -249,6 +249,15 @@
     .pago-opts { display: flex; gap: .6rem; }
     .pago-opt { flex: 1; padding: .7rem; border: 2px solid #ddd; border-radius: 8px; text-align: center; cursor: pointer; font-size: .85rem; font-weight: 600; transition: all .15s; }
     .pago-opt.sel { border-color: #e65100; background: #fff3e0; color: #e65100; }
+    /* (1128) ¿Cómo nos conoció?: dos por fila en el celular, tres en la compu */
+    .red-con[hidden] { display: none; }
+    .red-con-ops { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+    @media (min-width: 700px) { .red-con-ops { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    .red-con-op { padding: .6rem .5rem; border: 2px solid #ddd; border-radius: 8px; text-align: center; cursor: pointer; font: inherit; font-size: .85rem; font-weight: 600; background: #fff; color: inherit; min-height: 44px; }
+    .red-con-op.sel { border-color: #e65100; background: #fff3e0; color: #e65100; }
+    .red-con.invalid .red-con-op { border-color: #c62828; }
+    #f-conocio-quien { margin-top: .5rem; }
+    #f-conocio-quien[hidden] { display: none; }
     .red-ap-cola { margin: .6rem 0; display: flex; flex-direction: column; gap: .4rem; }
     .red-ap-cola[hidden] { display: none; }
     .red-ap-item { background: #fff3e0; border: 1px solid #ffcc80; border-radius: 10px; padding: .6rem .75rem; font-size: .85rem; color: #4e342e; display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
@@ -1556,6 +1565,21 @@
         <label>Dirección o referencia de la casa</label>
         <input type="text" id="f-direccion" maxlength="160" placeholder="Si el barrio no usa lotes: calle y número, o cómo es la casa" />
         <div class="err">Completá el lote o la dirección</div>
+      </div>
+      <!-- (1128, 9/12/2026) ¿CÓMO NOS CONOCIÓ? La misma pregunta que la tienda y + PEDIDO, solo a una casa nueva: la base
+           decide (casa_es_nueva, con el teléfono y, si hay, barrio + lote). Si aparece, es obligatoria. -->
+      <div class="field red-con" id="fld-conocio" hidden>
+        <label>¿Cómo nos conoció? <small style="font-weight:400;color:#888">(casa nueva)</small></label>
+        <div class="red-con-ops" id="redConOps">
+          <button type="button" class="red-con-op" data-v="vendedor" onclick="redConElegir(this)">Por mí</button>
+          <button type="button" class="red-con-op" data-v="recomendacion" onclick="redConElegir(this)">Se lo recomendaron</button>
+          <button type="button" class="red-con-op" data-v="instagram" onclick="redConElegir(this)">Instagram</button>
+          <button type="button" class="red-con-op" data-v="anuncio" onclick="redConElegir(this)">Un anuncio</button>
+          <button type="button" class="red-con-op" data-v="folleto" onclick="redConElegir(this)">Folleto o imán</button>
+          <button type="button" class="red-con-op" data-v="otro" onclick="redConElegir(this)">Otro</button>
+        </div>
+        <input type="text" id="f-conocio-quien" maxlength="60" autocomplete="off" placeholder="¿Quién? (opcional)" hidden />
+        <div class="err">Es una casa nueva: elegí cómo nos conoció</div>
       </div>
       <div class="row-2">
         <div class="field" id="fld-dia">
@@ -6789,8 +6813,60 @@ function validateNuevo() {
     $id('fld-telefono').classList.add('invalid'); ok = false;
   }
   if (!pago) { redToast('Elegí un método de pago'); ok = false; }
+  if (redCon.preguntar && !redCon.v) {   /* (1128) */
+    $id('fld-conocio').classList.add('invalid'); ok = false;
+    try { $id('fld-conocio').scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+  } else { $id('fld-conocio').classList.remove('invalid'); }
   return ok;
 }
+
+/* ── ¿CÓMO NOS CONOCIÓ? (1128, 9/12/2026) ─────────────────────────────────────
+   Manzanares 2027 se mide por barrio y por origen, y la mitad de esos pedidos entra por acá: hasta hoy el portal no
+   preguntaba (9 casas nuevas desde el 26/11, 0 con el dato). La regla es la de la tienda y + PEDIDO: pregunta solo si
+   la base (`casa_es_nueva`) dice que ni el teléfono ni la casa (barrio + lote, si hay lote) compraron antes. Sin
+   respuesta de la base, no se pregunta. «Por mí» es el representante que carga: va como «vendedor» con su nombre. */
+var redCon = { clave: '', preguntar: false, pidiendo: '', v: '' };
+function redConPintar() {
+  var w = $id('fld-conocio'); if (!w) return;
+  w.hidden = !redCon.preguntar;
+  if (!redCon.preguntar) w.classList.remove('invalid');
+}
+function redConChequear() {
+  var tel = String(($id('f-telefono') || {}).value || '').replace(/\D/g, '');
+  var sub = String(($id('f-barrio') || {}).value || '').trim(), lote = String(($id('f-lote') || {}).value || '').trim();
+  if (tel.length < 10) return;
+  var clave = tel + '|' + sub + '|' + lote;
+  if (clave === redCon.clave || clave === redCon.pidiendo || typeof _baseRpc !== 'function') return;
+  redCon.pidiendo = clave;
+  _baseRpc('casa_es_nueva', { p: { tel: tel, sub: sub, lote: lote } }).then(function (d) {
+    if (redCon.pidiendo !== clave) return;
+    redCon.clave = clave; redCon.preguntar = !!(d && d.preguntar === true); redConPintar();
+  }).catch(function () {}).then(function () { if (redCon.pidiendo === clave) redCon.pidiendo = ''; });
+}
+function redConElegir(btn) {
+  var v = (btn && btn.getAttribute('data-v')) || '';
+  document.querySelectorAll('#redConOps .red-con-op').forEach(function (b) { b.classList.toggle('sel', b === btn); });
+  redCon.v = v;
+  var q = $id('f-conocio-quien'); if (q) q.hidden = v !== 'recomendacion';
+  $id('fld-conocio').classList.remove('invalid');
+}
+function redConValor() {
+  if (!redCon.preguntar || !redCon.v) return null;
+  var d = redCon.v === 'recomendacion' ? (($id('f-conocio-quien') || {}).value || '') : redCon.v === 'vendedor' ? ((session && session.nombre) || '') : '';
+  return { v: redCon.v, d: String(d).trim().slice(0, 80) };
+}
+function redConReset() {
+  redCon = { clave: '', preguntar: false, pidiendo: '', v: '' };
+  document.querySelectorAll('#redConOps .red-con-op').forEach(function (b) { b.classList.remove('sel'); });
+  var q = $id('f-conocio-quien'); if (q) { q.value = ''; q.hidden = true; }
+  redConPintar();
+}
+['focusout', 'change'].forEach(function (ev) {
+  document.addEventListener(ev, function (e) {
+    var id = e.target && e.target.id;
+    if (id === 'f-telefono' || id === 'f-barrio' || id === 'f-lote') redConChequear();
+  }, true);
+});
 
 /* UNA ENTREGA POR CLIENTE Y POR DIA (27/10/2026). Tadeo: «si un cliente ya tiene un pedido vivo
    para ese mismo dia, el pedido nuevo tiene que sumarse a ese, no crear otro». Milagros Salazar
@@ -6918,6 +6994,7 @@ function enviar(_reintento) {
     trajo: 'Vendedor',
     telCliente: telefono
   };
+  const _rc = redConValor(); if (_rc) { postData.comoNosConocio = _rc.v; if (_rc.d) postData.comoNosConocioDetalle = _rc.d; }   /* (1128) */
 
   /* CARGADO AL INSTANTE, REGISTRADO ATRAS (30/10/2026). Con carne el alta no puede ir
      directo a la base (`pedido_alta_directo` contesta `directo:false`, motivo «piezas»)
@@ -7051,6 +7128,7 @@ function redApRecargar(coid) {
   PRODUCTOS.forEach(function (p) { var el = $id('qty-' + p.id); if (el) el.textContent = String(cart[p.id] || 0); });
   $id('f-cliente').value = f.c || ''; $id('f-telefono').value = f.t || ''; $id('f-barrio').value = f.b || '';
   $id('f-lote').value = f.l || ''; $id('f-direccion').value = f.dir || ''; if (f.dia) $id('f-dia').value = f.dia;
+  redConReset(); redConChequear();   /* (1128) los datos vuelven por código: se vuelve a preguntar si hace falta */
   pago = f.pago || '';
   document.querySelectorAll('.pago-opt').forEach(function (o) { o.classList.toggle('sel', o.dataset.val === pago); });
   cobrarEnvio = f.envio !== false; var ce = $id('f-cobrar-envio'); if (ce) ce.checked = cobrarEnvio;
@@ -7089,6 +7167,7 @@ function _redApLimpiar() {
       $id('f-lote').value = '';
       $id('f-direccion').value = '';
       $id('f-dia').value = redProxViernesISO();
+      redConReset();   /* (1128) */
       redApCoid = '';
       redPzCart = {}; redCarneRender();
       redComboCart.length = 0; redComboArmando = null; renderCombos();   /* (655) */
