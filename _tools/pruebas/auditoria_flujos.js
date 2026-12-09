@@ -65,7 +65,11 @@ async function abrir() {
   /* GUARDA_INIT va DESPUÉS de INIT: su fetch envuelve al de INIT, así una escritura bloqueada no llega ni a la red. */
   await ctx.addInitScript(INIT + ';' + GUARDA_INIT);
   pg = await ctx.newPage();
-  pg.on('pageerror', (e) => errs.push('JS: ' + String(e.message).slice(0, 200)));
+  /* (9/12/2026) El error de JS también lleva la marca «sin red» si pasó en el tramo sin señal: WebKit rechaza las lecturas
+     que fallan sin red como «<url> due to access control checks» (pageerror, no consola), y el robot 48301406903 dio rojo
+     con 7 de esas (pedidos_light, mi_viernes, ruta_entregas…) en la pasada de iPhone. Fuera del tramo sin señal, el mismo
+     mensaje sigue siendo un MAL: un error real de permisos en WebKit no pasa callado. */
+  pg.on('pageerror', (e) => errs.push((SIN_RED ? 'sin red · ' : '') + 'JS: ' + String(e.message).slice(0, 200)));
   pg.on('console', (m) => { if (m.type() === 'error') errs.push((SIN_RED ? 'sin red · ' : '') + 'consola: ' + m.text().slice(0, 200)); });
   pg.on('response', (r) => { if (r.status() >= 400 && /supabase\.co\/rest/.test(r.url())) errs.push('base ' + r.status() + ': ' + r.url().replace(/^.*\/rest\/v1\//, '').split('?')[0]); });
   const cred = credRobot();
@@ -1231,7 +1235,7 @@ async function flujoInstante() {
   } catch (e) { mal++; console.log('  MAL  reventó: ' + (e && e.stack || e)); await foto('revento'); }
   /* (25/11/2026) Desde la 840 el robot tiene el en vivo: en el tramo SIN SEÑAL el WebSocket de realtime no conecta y cada
      recurso que el navegador intenta da ERR_FAILED. Es lo que tiene que pasar sin red, no un error de la app. */
-  const ej = errs.filter((e) => !/favicon|ERR_ABORTED|WebKit encountered an internal error|ERR_INTERNET_DISCONNECTED/.test(e) && !/^sin red · .*(realtime\/v1\/websocket|Failed to load resource: net::ERR_FAILED)/.test(e));
+  const ej = errs.filter((e) => !/favicon|ERR_ABORTED|WebKit encountered an internal error|ERR_INTERNET_DISCONNECTED/.test(e) && !/^sin red · .*(realtime\/v1\/websocket|Failed to load resource: net::ERR_FAILED|due to access control checks|Load failed|Failed to fetch)/.test(e));
   chk('sin errores de JS ni de la base', ej.length === 0, [...new Set(ej)].slice(0, 12));
   /* (4/12/2026, #1027) La red de abajo: si algo llegó hasta acá, el candado lo frenó y es un hallazgo igual. */
   const bloq = await pg.evaluate(() => window.__bloqueos || null).catch(() => null);
