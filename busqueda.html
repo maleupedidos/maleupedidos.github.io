@@ -89,6 +89,16 @@ body.embed .sem-tabs{top:48px}
 .prov-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px}
 .prov-name{font-size:20px;font-weight:800;letter-spacing:.01em}
 .prov-cost{font-size:18px;font-weight:800;color:#F07D47;white-space:nowrap}
+/* (1138) La tarjeta del pedido de carne (PEDIR) y lo pedido contra lo pesado (RECIBIR › Carne). */
+.cp-card{border-color:#F0C9B0}.cp-s{font-size:14px;color:#5a4a3a;margin:0 0 8px;line-height:1.35}
+.cp-chip{display:inline-block;font-size:12px;font-weight:800;padding:3px 9px;border-radius:999px;width:max-content}
+.cp-chip-falta{background:#FFF1D6;color:#8A5A00}.cp-chip-ok{background:#E3F4E6;color:#1E6B2E}.cp-chip-ret{background:#E6EEFB;color:#234A8A}
+.cp-lis{margin:4px 0 4px 18px;padding:0;font-size:15px;line-height:1.5}.cp-bs{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.cc-b-sec{border-color:transparent;color:#8a7a6a;font-weight:600}
+.cp-rec{background:#fff;border:2px solid #F0C9B0;border-radius:14px;padding:12px 14px;margin:12px 0}.cp-rec-t{font-weight:800;font-size:15px;margin-bottom:6px}
+.cp-tab{width:100%;border-collapse:collapse;font-size:14px}.cp-tab th{text-align:left;font-size:12px;color:#8a7a6a;font-weight:700;padding:4px 4px}
+.cp-tab td{padding:6px 4px;border-top:1px solid #F1EAD6}.cp-tab tfoot td{font-weight:800}.cp-tab small{color:#8a7a6a}
+.cp-nw{white-space:nowrap}.cp-tab small{white-space:nowrap}.cp-0{color:#b0a090}.cp-mas{color:#1E6B2E;font-weight:700}.cp-menos{color:#B23A1E;font-weight:700}
 
 /* (13/11/2026) COMPRAS › RECIBIR: la hoja de Lucas. Números grandes, una fila por producto, 390 px. */
 .aba-falt{margin-left:16px !important;margin-right:16px !important}   /* (13/11) el mismo margen que las tarjetas */
@@ -3534,6 +3544,8 @@ function renderProveedores() {
   /* (19/11/2026) La reposición ya va adentro de la tarjeta de cada proveedor. Si el catálogo todavía no llegó, se avisa. */
   if (_rep === null) html = '<div class="aba-vacio-l">Calculando qué reponer…</div>' + html;
   if (!html) html = '<div class="aba-vacio-l">No hay nada para pedir</div>';
+  /* (1138) Arriba de todo, la carne: se pide aparte (WhatsApp) y nunca es una OC. */
+  try { if (semSel !== 'prox') html = _abaCpHtml() + html; } catch (eCp) {}
   document.getElementById('provList').innerHTML = html;
   _abaRecAbrirAplicar();
 }
@@ -7058,7 +7070,9 @@ function _npPintarProductos(prov) {
   var todosKg = items.length > 0 && items.every(function (it) { return it.u === 'kg'; });
   document.getElementById('npConfirm').classList.toggle('hide', todosKg);
   /* ...y lo que SI se carga de la carne es la factura: va arriba de los cortes (15/9/2026). */
-  _abaCcMostrar(todosKg);
+  /* (1138, 10/12/2026) Un proveedor de la lista de carne que además vende por unidad (Carmín: chorizo y morcilla) tiene
+     las dos cosas: la OC de lo que va por unidad y, arriba, el pedido de carne. Antes solo la OC: el pedido no se veía. */
+  _abaCcMostrar(todosKg || _abaCcEsCarne(prov));
 
   var grupos = {}, ordenGrupos = [];
   items.forEach(function(it){
@@ -8700,6 +8714,174 @@ function abaCcAnular(id) {
     .catch(function () { abaHideLoader(true); abaShowToast('Sin conexión: no se anuló'); });
 }
 
+/* ══ EL PEDIDO DE CARNE, DONDE LUCAS LO VE (10/12/2026, 1138) ═══════════════════════════════════════════════════════
+   Tadeo 9:11: «que Lucas lo pueda registrar a ese pedido estimado desde el ERP y además que se lo mande por WhatsApp».
+   El pedido ya existía desde el 21/9: es la compra de carne «Pedida» (no es deuda, no mueve piezas, nunca es una OC). Vivía
+   escondido en + NUEVO. Ahora arriba de PEDIR hay UNA tarjeta «Carne»: sin pedido, «Cargar el pedido» (abre el formulario
+   de siempre, con el proveedor y el día de retiro puestos); con pedido, qué se pidió, aprox. cuánto, «Mandar por WhatsApp»
+   (la hoja de compartir del celular o, en la compu, copiar: NUNCA un link wa.me) y «Retiré, sin pesar» (cajas retiradas
+   que se pesan otro día). En RECIBIR › Carne, lo pedido contra lo pesado, corte por corte. Lo marcado vive en la base
+   (`carne_pedido_marca`): Tadeo y Lucas ven lo mismo. */
+var _abaCpYendo = null;
+function _abaCpAsegurar(luego) {
+  if (!abaCc.data) _abaCcLeerLocal();
+  var viejo = !abaCc.data || abaCc.estado !== 'ok' || Date.now() - (abaCc.ts || 0) > 60000;
+  if (!viejo || !abaIsOnline || _abaCpYendo) return;
+  _abaCpYendo = Promise.resolve(abaCcCargar()).then(function () { _abaCpYendo = null; if (luego) luego(); }, function () { _abaCpYendo = null; });
+}
+function _abaCpHoyNum() { return _abaCcFechaNum(_abaCcHoy()); }
+function _abaCpNum2F(n) { var s = String(n); return s.slice(6, 8) + '/' + s.slice(4, 6) + '/' + s.slice(0, 4); }
+/* El proveedor de carne de todas las semanas: el de la última compra o pedido que no se anuló. */
+function _abaCpProv() {
+  var d = abaCc.data; if (!d) return '';
+  var c = (d.compras || []).filter(function (x) { return x.estado !== 'Anulada' && x.prov; })[0];
+  return (c && c.prov) || (d.provs || [])[0] || '';
+}
+/* El próximo día de retiro (hoy incluido): `retiroDow` de la base (1 lunes … 7 domingo). */
+function _abaCpRetiro(prov) {
+  var dw = abaCc.data && abaCc.data.retiroDow ? abaCc.data.retiroDow[prov] : null;
+  var h = _abaCcHoy(), m = h.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (dw == null || !m) return h;
+  var f = new Date(+m[3], +m[2] - 1, +m[1]);
+  /* Si hoy ya hubo compra de ese proveedor, el próximo retiro es otro día. */
+  /* Y pasado el mediodía, el retiro de hoy ya se hizo (o no se hace): el próximo. */
+  var hora = 0; try { hora = Number(new Intl.DateTimeFormat('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', hour12: false }).format(new Date())) || 0; } catch (e) {}
+  if (hora >= 12 || (abaCc.data.compras || []).some(function (c) { return c.prov === prov && c.estado !== 'Anulada' && c.fecha === h; })) f.setDate(f.getDate() + 1);
+  for (var k = 0; k < 7; k++) { if ((f.getDay() || 7) === Number(dw)) break; f.setDate(f.getDate() + 1); }
+  return _abaCcP2(f.getDate()) + '/' + _abaCcP2(f.getMonth() + 1) + '/' + f.getFullYear();
+}
+/* Los pedidos vivos: «Pedida» con retiro desde hace una semana (una caja sin pesar puede quedar de un día para el otro). */
+function _abaCpVivos() {
+  var d = abaCc.data; if (!d) return [];
+  var desde = _abaCpHoyNum() - 0, lim = new Date(); lim.setDate(lim.getDate() - 7);
+  var limN = Number(lim.getFullYear() + _abaCcP2(lim.getMonth() + 1) + _abaCcP2(lim.getDate()));
+  return (d.compras || []).filter(function (c) { return c.estado === 'Pedida' && _abaCcFechaNum(c.fecha) >= limN; })
+    .sort(function (a, b) { return _abaCcFechaNum(a.fecha) - _abaCcFechaNum(b.fecha); });
+}
+/* En esta tabla y en la tarjeta, kilos con un decimal: a 390 px los tres decimales parten cada fila en dos. */
+function _abaCpKg(n) { return '<span class="cp-nw">' + (Math.round((Number(n) || 0) * 10) / 10).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' kg</span>'; }
+function _abaCpLinTxt(l) {
+  return (Number(l.kg) || 0).toLocaleString('es-AR', { maximumFractionDigits: 3 }) + ' kg ' + _abaCcNombre(l.abbr, l.corte) + (l.det ? ' (' + l.det + ')' : '');
+}
+function _abaCpHtml() {
+  var d = abaCc.data;
+  _abaCpAsegurar(function () { if (abaCurrentTab === 'proveedores') { try { renderProveedores(); } catch (e) {} } });
+  if (!d) return '<div class="prov-card cp-card"><div class="prov-head"><span class="prov-name">Carne</span></div><div class="cp-s">Trayendo el pedido de carne…</div></div>';
+  var prov = _abaCpProv(); if (!prov) return '';
+  var vivos = _abaCpVivos(), hoyN = _abaCpHoyNum(), h = '';
+  if (!vivos.length) {
+    var ret = _abaCpRetiro(prov);
+    return '<div class="prov-card cp-card"><div class="prov-head"><div class="prov-head-l"><span class="prov-name">Carne · ' + _abaH(prov) + '</span>'
+      + '<span class="cp-chip cp-chip-falta">Sin cargar</span></div></div>'
+      + '<div class="cp-s">Se le pide martes o miércoles por WhatsApp y se retira el ' + _abaH(_abaCcDia(ret).toLowerCase()) + '. Cargalo acá una vez: el ERP te arma el mensaje y lo usa el RECORRIDO.</div>'
+      + '<button type="button" class="btn-confirm" onclick="abaCpCargar(\'\')">Cargar el pedido de carne</button></div>';
+  }
+  vivos.forEach(function (c) {
+    var id = String(c.id).replace(/[^\w\-]/g, ''), ya = _abaCcFechaNum(c.fecha) <= hoyN;
+    var chip = c.retirado ? '<span class="cp-chip cp-chip-ret">Retirado ' + _abaH(c.retirado) + ' · falta pesar</span>'
+      : c.mandado ? '<span class="cp-chip cp-chip-ok">Mandado ' + _abaH(c.mandado) + '</span>'
+      : '<span class="cp-chip cp-chip-falta">Falta mandarlo</span>';
+    h += '<div class="prov-card cp-card"><div class="prov-head"><div class="prov-head-l"><span class="prov-name">Carne · ' + _abaH(c.prov) + '</span>' + chip + '</div>'
+      + (c.total > 0 ? '<span class="prov-cost">aprox. ' + abaFormatMoney(c.total) + '</span>' : '') + '</div>';
+    h += '<div class="cp-s">Para retirar el ' + _abaH(_abaCcDia(c.fecha).toLowerCase()) + ' · ' + _abaCpKg(c.kg) + '</div><ul class="cp-lis">';
+    (c.lineas || []).forEach(function (l) { if (Number(l.kg) > 0) h += '<li>' + _abaH(_abaCpLinTxt(l)) + '</li>'; });
+    h += '</ul>';
+    if (!c.mandado) h += '<button type="button" class="btn-confirm" onclick="abaCpMandar(\'' + id + '\', this)">Mandar por WhatsApp</button>';
+    h += '<div class="cp-bs">';
+    if (c.mandado) h += '<button type="button" class="cc-b" onclick="abaCpMandar(\'' + id + '\', this)">Mandar de nuevo</button>';
+    if (ya && !c.retirado) h += '<button type="button" class="cc-b" onclick="abaCpMarcar(\'' + id + '\', \'retirado\', true, this)">Retiré, sin pesar</button>';
+    if (c.retirado) h += '<button type="button" class="cc-b" onclick="abaRecibirCarne()">Ir a pesar</button>';
+    h += '<button type="button" class="cc-b" onclick="abaCpCargar(\'' + id + '\')">Editar</button>';
+    if (c.retirado) h += '<button type="button" class="cc-b cc-b-sec" onclick="abaCpMarcar(\'' + id + '\', \'retirado\', false, this)">No lo retiré</button>';
+    h += '</div></div>';
+  });
+  return h;
+}
+/* Cargar o editar: el formulario de siempre (+ NUEVO), con el proveedor elegido y el día de retiro puesto. */
+function abaCpCargar(id) {
+  var d = abaCc.data; if (!d) { abaShowToast('Todavía no llegó la carne: esperá un segundo'); return; }
+  var c = id ? (d.compras || []).filter(function (x) { return String(x.id).replace(/[^\w\-]/g, '') === id; })[0] : null;
+  var prov = c ? c.prov : _abaCpProv();
+  abaSwitchTab('nuevo');
+  var sel = document.getElementById('npProv');
+  if (sel) {
+    if (!Array.prototype.some.call(sel.options, function (o) { return o.value === prov; })) { var o = document.createElement('option'); o.value = prov; o.textContent = prov; sel.appendChild(o); }
+    sel.value = prov;
+    try { onNpProvChange(); } catch (e) {}
+  }
+  abaCcAbrir(c ? c.id : '', 'pedido');
+  if (!c && abaCcForm && !abaCcForm.id) { abaCcForm.fecha = _abaCpRetiro(prov); try { _abaCcPintarForm(); } catch (e) {} }
+}
+function _abaCpBuscar(id) {
+  return ((abaCc.data && abaCc.data.compras) || []).filter(function (x) { return String(x.id).replace(/[^\w\-]/g, '') === String(id); })[0];
+}
+/* Mandar: en el celular, la hoja de compartir (elegís WhatsApp y el chat de Carmín); en la compu, se copia. Al volver, queda
+   marcado «mandado» en la base. Cancelar la hoja no marca nada. */
+function abaCpMandar(id, btn) {
+  var c = _abaCpBuscar(id); if (!c) return;
+  var t = _abaCcWaTexto(c);
+  var tactil = !!(window.matchMedia && window.matchMedia('(pointer:coarse)').matches);
+  var marcar = function () { abaCpMarcar(id, 'mandado', true, btn); };
+  if (navigator.share && tactil) {
+    navigator.share({ text: t }).then(marcar, function (e) { if (!(e && e.name === 'AbortError')) abaShowToast('No se pudo abrir para compartir: ' + ((e && e.message) || e)); });
+    return;
+  }
+  var aMano = function () { window.prompt('Copiá el pedido y pegalo en el chat de ' + c.prov + ':', t); marcar(); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(function () { abaShowToast('Copiado: pegalo en el chat de ' + c.prov); marcar(); }, aMano);
+  else aMano();
+}
+function abaCpMarcar(id, que, si, btn) {
+  var c = _abaCpBuscar(id); if (!c) return;
+  if (btn) btn.disabled = true;
+  _baseRpc('carne_pedido_marcar', { p: { id: c.id, que: que, si: !!si } }).then(function (r) {
+    if (!r || r.ok !== true) throw new Error((r && r.err) || 'no se pudo');
+    c[que] = si ? r.cuando : null; c[que + 'Por'] = si ? r.quien : null;
+    try { localStorage.setItem(ABA_CC_LS, JSON.stringify(abaCc.data)); } catch (e) {}
+    if (que === 'retirado') abaShowToast(si ? 'Listo: quedó retirado, falta pesarlo' : 'Listo: volvió a «sin retirar»');
+    if (abaCurrentTab === 'proveedores') renderProveedores(); else if (abaCurrentTab === 'recibir') abaRenderRecibir(true);
+  }).catch(function (e) {
+    if (btn) btn.disabled = false;
+    abaShowToast('No se pudo marcar: ' + ((e && e.message) || e));
+  });
+}
+/* RECIBIR › Carne: lo pedido contra lo pesado, corte por corte (las piezas de ese proveedor del día anterior al retiro a 3
+   días después: `pesado` de la base). */
+function _abaCpRecHtml() {
+  var vivos = _abaCpVivos().filter(function (c) { return _abaCcFechaNum(c.fecha) <= _abaCpHoyNum() + 1; });
+  if (!vivos.length) return '';
+  var h = '';
+  vivos.forEach(function (c) {
+    var pes = c.pesado || {}, kgP = 0, kgR = 0;
+    h += '<div class="cp-rec"><div class="cp-rec-t">Lo pedido a ' + _abaH(c.prov) + ' (' + _abaH(_abaCcDia(c.fecha).toLowerCase()) + ') contra lo pesado</div>';
+    if (c.retirado) h += '<div class="cp-s">Retirado ' + _abaH(c.retirado) + (c.retiradoPor ? ' por ' + _abaH(c.retiradoPor) : '') + '. Pesá cada pieza abajo: esta tabla se completa sola.</div>';
+    h += '<table class="cp-tab"><thead><tr><th>Corte</th><th>Pediste</th><th>Pesado</th><th></th></tr></thead><tbody>';
+    var vistos = {};
+    (c.lineas || []).forEach(function (l) {
+      if (!(Number(l.kg) > 0)) return;
+      vistos[l.abbr] = true;
+      var p = pes[l.abbr] || { n: 0, kg: 0 }, dif = Math.round(((Number(p.kg) || 0) - Number(l.kg)) * 10) / 10;
+      kgP += Number(l.kg); kgR += Number(p.kg) || 0;
+      h += '<tr><td>' + _abaH(_abaCcNombre(l.abbr, l.corte) + (l.det ? ' (' + l.det + ')' : '')) + '</td><td>' + _abaCpKg(l.kg, 'kg') + '</td><td>'
+        + (p.n ? _abaCpKg(p.kg, 'kg') + ' <small>' + p.n + ' pz</small>' : '<span class="cp-0">nada</span>') + '</td><td class="' + (p.n && Math.abs(dif) >= 0.5 ? (dif > 0 ? 'cp-mas' : 'cp-menos') : '') + '">'
+        + (p.n && Math.abs(dif) >= 0.05 ? (dif > 0 ? '+' : '−') + _abaCpKg(Math.abs(dif), 'kg') : '') + '</td></tr>';
+    });
+    Object.keys(pes).forEach(function (a) {
+      if (vistos[a]) return;
+      kgR += Number(pes[a].kg) || 0;
+      h += '<tr><td>' + _abaH(_abaCcNombre(a, '')) + '</td><td><span class="cp-0">no estaba</span></td><td>' + _abaCpKg(pes[a].kg, 'kg') + ' <small>' + pes[a].n + ' pz</small></td><td></td></tr>';
+    });
+    h += '</tbody><tfoot><tr><td>Total</td><td>' + _abaCpKg(Math.round(kgP * 10) / 10, 'kg') + '</td><td>' + _abaCpKg(Math.round(kgR * 1000) / 1000, 'kg') + '</td><td></td></tr></tfoot></table></div>';
+  });
+  return h;
+}
+function _abaCpRecPintar(host) {
+  var box = document.getElementById('abaCpRec');
+  if (!box) { box = document.createElement('div'); box.id = 'abaCpRec'; host.insertBefore(box, host.firstChild); }
+  _abaCpAsegurar(function () { var b = document.getElementById('abaCpRec'); if (b) b.innerHTML = _abaCpRecHtml(); });
+  var html = abaCc.data ? _abaCpRecHtml() : '';
+  if (box.innerHTML !== html) box.innerHTML = html;
+}
+
 /* (13/11/2026) La ocupación arriba de Pedir y de Recibir, siempre (también con «No queda nada para buscar»). Y en Pedir
    sus dos botones: + Nueva compra (era la sub-tab + NUEVA OC) y Costos (era la sub-tab COSTOS, solo admin). */
 function _abaOcupPintar() {
@@ -8959,6 +9141,7 @@ function _abaRecModoPintar() {
   if (!esC) return false;
   var sc = document.getElementById('stCarne');
   if (sc.parentNode !== host) host.appendChild(sc);
+  try { _abaCpRecPintar(host); } catch (eCp) {}   /* (1138) lo pedido contra lo pesado */
   sc.style.display = '';
   /* Escribiendo un peso: no se repinta (se perdería el foco); la pantalla de la carne se repinta sola con lo suyo. */
   var foco = document.activeElement;

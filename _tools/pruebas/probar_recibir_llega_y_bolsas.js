@@ -4,8 +4,8 @@
      · el cartel «Por recibir» de Ruta (ARMADO) dice cuándo llega cada proveedor que tiene fecha en la 878;
      · en Recibir, el proveedor elegido dice cuándo llega en el título;
      · una bolsa de Red dada hoy (se agrega, SOLO en este navegador, a la respuesta de la 878: 2 del primer producto de la
-       hoja) aparece como «salió del auto» con el nombre del representante; tildarla pasa 2 de «Llega» a «Había» y el Total
-       no cambia; con «Había» en negativo se tilda sola. */
+       hoja) YA NO aparece como «salió del auto» (1135); lo que una bolsa se llevó de la compra sin recibir (`deOC`) baja
+       «Llega» y lo recibido de la OC no cambia. */
 'use strict';
 const pw = require(process.env.PW || 'playwright-core');
 const sbses = require('./sbses_guarda.js');
@@ -21,7 +21,7 @@ const chk = (n, c, d) => { if (c) ok++; else mal++; console.log('  ' + (c ? 'ok 
     let sku = null;
     await ctx.route('**/rest/v1/rpc/compras_llegadas_pantalla', async (route) => {
       const r = await route.fetch(); const d = await r.json();
-      if (sku) d.bolsas = (d.bolsas || []).concat([{ k: 'Red|999001', n: '999001', cli: 'Cliente de prueba', rep: 'Lourdes Thomas', sku: sku.sku, q: 2, dep: sku.dep }]);
+      if (sku) { d.bolsas = (d.bolsas || []).concat([{ k: 'Red|999001', n: '999001', cli: 'Cliente de prueba', rep: 'Lourdes Thomas', sku: sku.sku, q: 2, dep: sku.dep }]); d.deOC = Object.assign({}, d.deOC, { [sku.sku]: 2 }); }
       await route.fulfill({ response: r, json: d });
     });
     const pg = await ctx.newPage(); const err = []; pg.on('pageerror', (e) => err.push(e.message.slice(0, 200)));
@@ -49,25 +49,23 @@ const chk = (n, c, d) => { if (c) ok++; else mal++; console.log('  ' + (c ? 'ok 
     chk('Recibir: el título dice cuándo llega «' + prov + '»', esperado ? cab.indexOf(esperado) >= 0 : !/· Llega/.test(cab), { cab, esperado });
     const chips = await pg.evaluate(() => [].map.call(document.querySelectorAll('#recibirList .hj-prov'), (b) => b.textContent.trim()));
     if (chips.length) chk('Recibir: los proveedores dicen cuándo llegan', chips.every((t) => /· (llega|lun|mar|mié|jue|vie|sáb|dom)/i.test(t) || !conFecha.some((p) => t.indexOf(p) === 0)), chips);
-    // La bolsa: se elige el primer producto de la hoja y se vuelve a pedir el camino con la bolsa agregada.
+    // (10/12/2026, 1135) La bolsa de Red de hoy YA NO es «salió del auto». Lo que una bolsa se llevó de la compra sin recibir
+    // llega como `deOC` (2 del primer producto, SOLO en este navegador): «Llega» baja 2, lo recibido de la OC no cambia y la
+    // nota lo dice. Se agregan las dos cosas a la respuesta: la bolsa en `bolsas` (no tiene que aparecer) y el `deOC`.
     sku = await pg.evaluate(() => { const S = __hj(); const a = Object.keys(S.f)[0]; return { sku: a, dep: S.dep }; });
-    const antes = await pg.evaluate((a) => { const f = __hj().f[a]; return { h: f.h, l: f.l, t: Math.round((f.h + f.l) * 1000) / 1000 }; }, sku.sku);
-    await pg.evaluate((prov) => { delete _abaHjCam[prov]; abaRenderRecibir(true); }, prov);
-    const fila = await pg.waitForFunction((a) => { const n = document.getElementById('hjF_' + a); const c = n && n.parentNode && [].slice.call(document.querySelectorAll('#recibirList .hj-cam label')).find((l) => /La bolsa de Lourdes Thomas/.test(l.textContent)); return c ? c.textContent.replace(/\s+/g, ' ').trim() : null; }, sku.sku, { timeout: 30000 }).then((h) => h.jsonValue()).catch(() => null);
-    chk('Recibir: la bolsa de Red de hoy aparece como «salió del auto»', !!fila && /salió del auto/.test(fila), fila);
-    const yaTil = await pg.evaluate((a) => !!__hj().f[a].cam['bolsa|Red|999001'], sku.sku);
-    if (antes.h >= 0) {
-      chk('Recibir: con «Había» en cero o más, la bolsa NO viene tildada', !yaTil, antes);
-      await pg.evaluate((a) => { const cb = [].slice.call(document.querySelectorAll('#recibirList .hj-cam label')).find((l) => /La bolsa de Lourdes/.test(l.textContent)).querySelector('input'); cb.click(); }, sku.sku);
-      await pg.waitForTimeout(400);
-    }
-    const desp = await pg.evaluate((a) => { const f = __hj().f[a], x = _abaHjArmar(__hj().prov).filter((y) => y.abbr === a)[0], c = _abaHjCalc(x, f); return { h: f.h, l: f.l, t: c.t, rec: c.rec, cam: c.cam }; }, sku.sku);
-    chk('Recibir: tildarla pasa 2 de «Llega» a «Había»', desp.h === Math.round((antes.h + 2) * 1000) / 1000 && desp.l === Math.max(0, Math.round((antes.l - 2) * 1000) / 1000), { antes, desp });
-    chk('Recibir: el Total no cambia', desp.t === antes.t, { antes: antes.t, despues: desp.t });
-    chk('Recibir: lo recibido de la OC suma lo que salió del auto', desp.cam === 2 && desp.rec === Math.round((desp.l + 2 + (desp.rec - desp.l - 2)) * 1000) / 1000, desp);
-    // Había negativo → se tilda sola (estado nuevo, Había del ERP forzado a −2)
-    const auto = await pg.evaluate((a) => { const f = __hj().f[a]; f.cam = {}; f.h = -2; f.camAuto = false; f.hMano = false; f.lMano = false; const l0 = f.l; _abaHjCamAuto(__hj().prov); return { h: f.h, l: f.l, l0, til: !!f.cam['bolsa|Red|999001'] }; }, sku.sku);
-    chk('Recibir: con «Había» −2, la bolsa se tilda sola y «Había» queda en 0', auto.til && auto.h === 0 && auto.l === Math.max(0, auto.l0 - 2), auto);
+    const antes = await pg.evaluate((a) => { const S = __hj(), f = S.f[a], x = _abaHjArmar(S.prov).filter((y) => y.abbr === a)[0], c = _abaHjCalc(x, f); return { h: f.h, l: f.l, rec: c.rec, rep: x.rep }; }, sku.sku);
+    await pg.evaluate((prov) => { delete _abaHjCam[prov]; _abaHj = null; abaRenderRecibir(true); }, prov);
+    await pg.waitForFunction((a) => { const S = __hj(); return S && S.f[a] && S.f[a].boAp != null; }, sku.sku, { timeout: 30000 }).catch(() => null);
+    await pg.waitForTimeout(600);
+    const desp = await pg.evaluate((a) => { const S = __hj(), f = S.f[a], x = _abaHjArmar(S.prov).filter((y) => y.abbr === a)[0], c = _abaHjCalc(x, f);
+      const n = document.getElementById('hjN_' + a); return { h: f.h, l: f.l, rec: c.rec, bo: f.boAp, nota: n ? n.textContent : '' }; }, sku.sku);
+    const bo = Math.min(2, antes.rep);
+    chk('Recibir: «Llega» baja lo que se fue en las bolsas (' + bo + ')', desp.l === Math.max(0, Math.round((antes.l - bo) * 1000) / 1000) && desp.bo === bo, { antes, desp });
+    chk('Recibir: «Había» no se toca', desp.h === antes.h, { antes: antes.h, despues: desp.h });
+    chk('Recibir: lo recibido de la OC es el mismo (la compra queda entera)', desp.rec === antes.rec, { antes: antes.rec, despues: desp.rec });
+    chk('Recibir: la nota dice «se fueron en las bolsas»', /se fueron en las bolsas/.test(desp.nota), desp.nota);
+    const camB = await pg.evaluate(() => [].filter.call(document.querySelectorAll('#recibirList .hj-cam label'), (l) => /La bolsa de/.test(l.textContent)).length);
+    chk('Recibir: la bolsa de Red ya no aparece como «salió del auto»', camB === 0, camB);
     chk('sin errores de JS', !err.length, err);
     await ctx.close();
   }
