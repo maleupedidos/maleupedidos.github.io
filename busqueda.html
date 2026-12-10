@@ -6370,7 +6370,13 @@ function abaCpAbrir(prov) {
   var nuevos = {}, ordN = [];
   cat.forEach(function (it) { if (filas[it.a]) return; nuevos[it.a] = { a: it.a, n: it.n, q: 0, costo: Number(it.cl) > 0 ? Number(it.cl) : (Number(it.c) || 0) }; ordN.push(it.a); });
   var fp = (busqueda.provs || []).filter(function (p) { return p.n === prov; })[0] || {};
-  _abaCp = { prov: prov, filas: filas, orden: orden, nuevos: nuevos, ordN: ordN, coid: 'ap_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8), fp: fp.fProg || '' };
+  /* (10/12/2026) «Llega el …»: el día de sus OC (`llega_el`, lo mismo que dice RECIBIR), no la programación de búsqueda,
+     que puede estar vencida (Sevuchitas decía «vie 04/12» con las OC del 11/12). Una fecha que ya pasó no se muestra. */
+  var _hoyCp = _abaCpHoyISO(), _llCp = '';
+  try { var _lf = (typeof _comprasLlegadasYa === 'function' && _comprasLlegadasYa()) || null, _lp = _lf && _lf.llegan && _lf.llegan[prov];
+        if (_lp && /^\d{4}-\d{2}-\d{2}/.test(String(_lp.llega || ''))) _llCp = String(_lp.llega).slice(0, 10); } catch (eLl) {}
+  var _fpCp = (_llCp && _llCp >= _hoyCp) ? _llCp : ((fp.fProg && fp.fProg >= _hoyCp) ? fp.fProg : '');
+  _abaCp = { prov: prov, filas: filas, orden: orden, nuevos: nuevos, ordN: ordN, coid: 'ap_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8), fp: _fpCp };
   var ov = document.getElementById('abaCpOverlay');
   if (!ov) { ov = document.createElement('div'); ov.id = 'abaCpOverlay'; ov.className = 'prog-overlay'; ov.onclick = function (e) { if (e.target === ov) abaCpCerrar(); }; document.body.appendChild(ov); }
   _abaCpPintar();
@@ -6381,7 +6387,7 @@ function _abaCpFila(x, nuevo) {
   var cambio = x.q !== (nuevo ? 0 : x.q0);
   var sub = nuevo ? (x.q > 0 ? 'nuevo en el pedido' : '') : (x.q === 0 ? 'lo sacás del pedido' : cambio ? 'pediste ' + x.q0 : '');
   var aJs = esc(x.a);
-  return '<div class="cp-f' + (cambio ? ' cambio' : '') + (x.q === 0 && !nuevo ? ' fuera' : '') + '"><span class="cp-n">' + _abaH(_abaCpGusto(x.n)) + (sub ? '<small>' + sub + '</small>' : '') + '</span>'
+  return '<div class="cp-f' + (cambio ? ' cambio' : '') + (x.q === 0 && !nuevo ? ' fuera' : '') + '" data-a="' + _abaH(x.a) + '"' + (nuevo ? ' data-nuevo="1"' : '') + '><span class="cp-n">' + _abaH(_abaCpGusto(x.n)) + (sub ? '<small>' + sub + '</small>' : '') + '</span>'
     + '<span class="cp-st"><button type="button" aria-label="Uno menos" onclick="abaCpMas(\'' + aJs + '\',-1)"' + (x.q <= 0 ? ' disabled' : '') + '>−</button>'
     + '<input type="text" inputmode="numeric" pattern="[0-9]*" value="' + x.q + '" aria-label="Cantidad de ' + _abaH(x.n) + '" onchange="abaCpSet(\'' + aJs + '\',this.value)" onfocus="this.select()">'
     + '<button type="button" aria-label="Uno más" onclick="abaCpMas(\'' + aJs + '\',1)">+</button></span></div>';
@@ -6393,27 +6399,52 @@ function _abaCpResumen() {
   S.ordN.forEach(function (a) { var x = S.nuevos[a]; if (x.q > 0) { its.push('+' + x.q + ' ' + _abaCpGusto(x.n).split(' · ').pop()); plata += x.q * x.costo; } });
   return { its: its, plata: Math.round(plata) };
 }
+function _abaCpHoyISO() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function _abaCpSubTxt() {
+  var S = _abaCp, tot = 0; S.orden.forEach(function (a) { tot += S.filas[a].q; }); S.ordN.forEach(function (a) { tot += S.nuevos[a].q; });
+  var cuando = S.fp ? (function () { var d = _diasHasta(S.fp); return d === 0 ? 'Llega hoy' : d === 1 ? 'Llega mañana' : 'Llega el ' + _labelDia(S.fp).toLowerCase(); })() : '';
+  return [cuando, tot + ' u en total'].filter(Boolean).join(' · ');
+}
+function _abaCpPieHtml() {
+  var r = _abaCpResumen();
+  return '<div class="cp-res">' + (r.its.length ? _abaH(r.its.join(' · ')) + '<b>' + (r.plata >= 0 ? '+' : '−') + abaFormatMoney(Math.abs(r.plata)) + '</b>' : 'Sin cambios todavía') + '</div>'
+    + '<button type="button" class="cla-guardar" id="abaCpGuardar" onclick="abaCpGuardar()"' + (r.its.length ? '' : ' disabled') + '>Guardar el cambio</button>'
+    + '<button type="button" class="prog-cancel" onclick="abaCpCerrar()">Cancelar</button>';
+}
+/* (10/12/2026) Un «+» o «−» cambia SOLO su renglón, el total y el pie. Antes se rearmaba el modal entero: el scroll
+   volvía arriba y el segundo toque seguido caía en otro producto (dos toques en Espinaca terminaron en Cordero). */
+function _abaCpPintarFila(a) {
+  var S = _abaCp, ov = document.getElementById('abaCpOverlay'); if (!S || !ov) return;
+  var x = _abaCpItem(a), el = null;
+  ov.querySelectorAll('.cp-f[data-a]').forEach(function (f) { if (f.getAttribute('data-a') === String(a)) el = f; });
+  if (!x || !el) { _abaCpPintar(); return; }
+  var w = document.createElement('div'); w.innerHTML = _abaCpFila(x, !!S.nuevos[a] && !S.filas[a]);
+  var nuevo = w.firstChild, foco = document.activeElement && el.contains(document.activeElement);
+  /* Lo mismo que se ve, sin reemplazar el nodo: el botón que está bajo el dedo sigue siendo el mismo. */
+  el.className = nuevo.className;
+  var n0 = el.querySelector('.cp-n'), n1 = nuevo.querySelector('.cp-n'); if (n0 && n1 && n0.innerHTML !== n1.innerHTML) n0.innerHTML = n1.innerHTML;
+  var bs0 = el.querySelectorAll('.cp-st button'), bs1 = nuevo.querySelectorAll('.cp-st button');
+  for (var i = 0; i < bs0.length && i < bs1.length; i++) bs0[i].disabled = bs1[i].disabled;
+  var in0 = el.querySelector('.cp-st input'); if (in0 && !foco) in0.value = String(x.q); else if (in0 && foco && in0.value !== String(x.q)) in0.value = String(x.q);
+  var sub = ov.querySelector('.cp-sub'); if (sub) sub.textContent = _abaCpSubTxt();
+  var pie = ov.querySelector('.cp-pie'); if (pie) pie.innerHTML = _abaCpPieHtml();
+}
 function _abaCpPintar() {
   var S = _abaCp; if (!S) return;
   var ov = document.getElementById('abaCpOverlay'); if (!ov) return;
-  var tot = 0; S.orden.forEach(function (a) { tot += S.filas[a].q; }); S.ordN.forEach(function (a) { tot += S.nuevos[a].q; });
-  var r = _abaCpResumen();
-  var cuando = S.fp ? (function () { var d = _diasHasta(S.fp); return d === 0 ? 'Llega hoy' : d === 1 ? 'Llega mañana' : 'Llega el ' + _labelDia(S.fp).toLowerCase(); })() : '';
   var abiertoN = ov.querySelector('.cp-nuevos') && ov.querySelector('.cp-nuevos').open;
   var hayNuevo = S.ordN.some(function (a) { return S.nuevos[a].q > 0; });
   ov.innerHTML = '<div class="prog-sheet cp-sheet" role="dialog" aria-modal="true" aria-label="Cambiar el pedido">'
     + '<div class="prog-title">Cambiar el pedido a ' + _abaH(_abaMarca(S.prov)) + '</div>'
-    + '<div class="cp-sub">' + _abaH([cuando, tot + ' u en total'].filter(Boolean).join(' · ')) + '</div>'
+    + '<div class="cp-sub">' + _abaH(_abaCpSubTxt()) + '</div>'
     + '<div class="cp-sec">En el pedido</div>' + S.orden.map(function (a) { return _abaCpFila(S.filas[a], false); }).join('')
     + (S.ordN.length ? '<details class="cp-nuevos"' + (abiertoN || hayNuevo ? ' open' : '') + '><summary>Sumar otro producto <span>' + S.ordN.length + '</span></summary>'
       + S.ordN.map(function (a) { return _abaCpFila(S.nuevos[a], true); }).join('') + '</details>' : '')
-    + '<div class="cp-pie"><div class="cp-res">' + (r.its.length ? _abaH(r.its.join(' · ')) + '<b>' + (r.plata >= 0 ? '+' : '−') + abaFormatMoney(Math.abs(r.plata)) + '</b>' : 'Sin cambios todavía') + '</div>'
-    + '<button type="button" class="cla-guardar" id="abaCpGuardar" onclick="abaCpGuardar()"' + (r.its.length ? '' : ' disabled') + '>Guardar el cambio</button>'
-    + '<button type="button" class="prog-cancel" onclick="abaCpCerrar()">Cancelar</button></div></div>';
+    + '<div class="cp-pie">' + _abaCpPieHtml() + '</div></div>';
 }
 function _abaCpItem(a) { return _abaCp && (_abaCp.filas[a] || _abaCp.nuevos[a]); }
-function abaCpMas(a, d) { var x = _abaCpItem(a); if (!x) return; x.q = Math.max(0, x.q + d); _abaCpPintar(); }
-function abaCpSet(a, v) { var x = _abaCpItem(a); if (!x) return; var n = parseInt(String(v).replace(/\D/g, ''), 10); x.q = isFinite(n) ? Math.max(0, Math.min(n, 999)) : x.q; _abaCpPintar(); }
+function abaCpMas(a, d) { var x = _abaCpItem(a); if (!x) return; x.q = Math.max(0, x.q + d); _abaCpPintarFila(a); }
+function abaCpSet(a, v) { var x = _abaCpItem(a); if (!x) return; var n = parseInt(String(v).replace(/\D/g, ''), 10); x.q = isFinite(n) ? Math.max(0, Math.min(n, 999)) : x.q; _abaCpPintarFila(a); }
 function abaCpGuardar() {
   var S = _abaCp; if (!S) return;
   var cambios = [], nuevos = [], its = {};
