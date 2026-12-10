@@ -1638,6 +1638,10 @@ details.np-mas[open]{padding-bottom:6px}
 .mv-quien-b.on{background:var(--brown);color:#fff}
 .mv-quien small{flex-basis:100%;font-size:13px}
 .mv-quien-t small{color:#8A5A00}
+.mv-control{margin:10px 0;padding:10px 12px;border-radius:12px;background:#FFF4E0;border:1px solid #E8B65A;font-size:14px;line-height:1.4;color:#331C1C}
+.mv-control.ok{background:#EAF5EC;border-color:#8CC79A}
+.mv-control ul{margin:6px 0 8px;padding-left:18px}
+.mv-control small{color:#7A4A4A}
 .mv-pagar-plazo span{flex:1;min-width:0}
 .mv-pagar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:12px 0 2px;padding:10px 12px;background:var(--bg);border-radius:12px;font-size:15px;color:var(--brown)}
 .mv-rec{margin:12px 0 0;padding:12px 0 0;border-top:1px solid var(--border)}
@@ -15561,6 +15565,7 @@ function _mvPasoHTML(d, P, i, tics) {
   var h = '<div class="mv-donde"><small>' + (kx >= 0 ? 'Parada ' + (kx + 1) : _mvE(_mvDiaTxt(P.dia || d.dia))) + ' · ' + _mvE(tipo) + '</small><h2>' + _mvE(P.t) + '</h2>' + (P.s ? '<p>' + _mvE(P.s) + '</p>' : '') + '</div>' + _mvQuienHTML(P);
   if (P.tipo === 'dep') {
     if (!P.filas.length) return h + '<div class="mv-vacio">' + _mvE(P.vacio) + '</div>';
+    h += _mvControlHTML(d, P);
     h += '<div class="mv-sub">Sacá esto del ' + _mvE(_mvDepCorto(d, String(P.id).replace(/^dep:/, ''))) + ' (' + P.filas.length + (P.filas.length === 1 ? ' renglón' : ' renglones') + '). Tocá cada uno cuando lo tengas.</div><ul class="mv-filas">';
     P.filas.forEach(function (f) {
       h += _mvFilaHTML(P, f, tics, _mvQHTML(f) + '<span class="mv-n"><b>' + _mvE(f.nom) + '</b><small>para ' + _mvE(f.para) + '</small>' + _mvPzHTML(f.pz) + '</span>');
@@ -15825,6 +15830,52 @@ function _mvCyrHTML(d, P) {
   if (rec.length) h += '<div class="mv-sub">Ya recibido: ' + rec.map(function (v) { return _mvE(v.prov); }).join(', ') + '</div>';
   if (P.filas.length && _mvContadoHoy(P)) h += '<div class="mv-sub">Hoy ya contaste lo que había.</div>';
   return h + '<button type="button" class="mv-btn" onclick="mvCyrAbrir()">Abrir «Contá y recibí»</button>';
+}
+/* (p02b, Organizador 10/12) ANTES DE SACAR: ¿el ERP tiene bien lo que hay en este freezer? El 4/12 los depósitos estaban
+   mal cargados y Lucas terminó en papel. El ERP no lo puede saber sin contar: dice cuándo se contó por última vez este
+   freezer y, de lo que hay que sacar, qué no se contó desde que arranca este recorrido (o desde hoy, si se adelantó). Con
+   todo contado, verde. Si no, avisa y ofrece contar SOLO eso (el mismo «Contá y recibí» de siempre, en este depósito).
+   No traba: avisa. `d.contados` = conteo_ultimo_base ({"abbr|deposito": ms}). Sin el dato no dice nada (no saber ≠ mal). */
+function _mvContadoDesde(d) { var hoy = _mvHoyIso(); return d.dia && d.dia < hoy ? d.dia : hoy; }
+function _mvFechaTs(ts) {
+  var x = new Date(ts), dia = x.toLocaleDateString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' });
+  var hm = x.toLocaleTimeString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', hour12: false });
+  return (dia === _mvHoyIso() ? 'hoy' : _mvDiaTxt(dia).toLowerCase()) + ' a las ' + hm;
+}
+function _mvControl(d, P) {
+  var c = d && d.contados, dep = String(P.id).replace(/^dep:/, '');
+  if (!c || !P.filas.length) return null;
+  var desde = _mvContadoDesde(d), ult = 0, sin = [];
+  Object.keys(c).forEach(function (k) { if (k.slice(-dep.length - 1) === '|' + dep) ult = Math.max(ult, Number(c[k]) || 0); });
+  var vistos = {};
+  P.filas.forEach(function (f) {
+    /* La carne por kilo se controla por PIEZA (Recibir › Carne), no con este conteo: no entra. */
+    if (f.kg || vistos[f.a]) return; vistos[f.a] = 1;
+    var ts = Number(c[f.a + '|' + dep]) || 0;
+    var dia = ts ? new Date(ts).toLocaleDateString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' }) : '';
+    if (!ts || dia < desde) sin.push({ a: f.a, nom: f.nom, ts: ts });
+  });
+  if (!Object.keys(vistos).length) return null;   /* solo carne: no hay nada que contar acá */
+  return { dep: dep, ult: ult, sin: sin, n: Object.keys(vistos).length };
+}
+function _mvControlHTML(d, P) {
+  var K = _mvControl(d, P); if (!K) return '';
+  var depJs = _mvE(K.dep).replace(/'/g, "\\'");
+  if (!K.sin.length) return '<div class="mv-control ok"><b>Stock al día:</b> lo que sacás de acá se contó en este recorrido.</div>';
+  var h = '<div class="mv-control"><b>Antes de sacar, fijate que el stock esté bien.</b> '
+    + (K.ult ? 'Este freezer se contó por última vez el ' + _mvE(_mvFechaTs(K.ult)) + '.' : 'Este freezer no tiene conteos en el ERP.')
+    + ' Falta contar en este recorrido ' + (K.sin.length === K.n ? 'todo lo que sacás' : K.sin.length + ' de los ' + K.n + ' productos que sacás')
+    + '. Contalo antes de sacar: si no coincide, el conteo corrige el ERP.'
+    + '<ul>' + K.sin.slice(0, 12).map(function (x) { return '<li>' + _mvE(x.nom) + (x.ts ? ' <small>(contado el ' + _mvE(_mvFechaTs(x.ts)) + ')</small>' : ' <small>(nunca contado)</small>') + '</li>'; }).join('')
+    + (K.sin.length > 12 ? '<li>y ' + (K.sin.length - 12) + ' más</li>' : '') + '</ul>'
+    + '<button type="button" class="mv-btn mv-sec mv-full" onclick="mvContarDep(\'' + depJs + '\')">Contar lo que saco de acá</button></div>';
+  return h;
+}
+function mvContarDep(dep) {
+  var d = _mv.d; if (!d) return;
+  if (typeof cyrAbrir !== 'function') { showToast('Esta pantalla necesita el ERP completo'); return; }
+  var P = _mvPasos(d).filter(function (x) { return x.id === 'dep:' + dep; })[0], K = P && _mvControl(d, P);
+  cyrAbrir({ dep: dep, desde: 'recorrido', abbrs: K ? K.sin.map(function (x) { return x.a; }) : [], provs: [], listo: function () { mvPedir(true); } });
 }
 function mvCyrAbrir() {
   var d = _mv.d; if (!d) return;
