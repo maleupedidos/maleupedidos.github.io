@@ -1627,6 +1627,7 @@ details.np-mas[open]{padding-bottom:6px}
 .mv-pz{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
 .mv-pzi{font-size:14px;background:var(--bg);border-radius:8px;padding:3px 8px;color:var(--brown)}
 .mv-falta{font-size:15px;font-weight:700;color:#c62828}
+.mv-otro{display:block;font-size:15px;font-weight:700;color:#1565c0}
 .mv-fam{margin:14px 0 6px;font-size:13px;font-weight:800;color:var(--orange);text-transform:uppercase;letter-spacing:.04em}
 .mv-q small{display:block;font-size:13px;font-weight:700;color:var(--muted)}
 .mv-cero .mv-q,.mv-cero b{color:var(--muted)}
@@ -15150,16 +15151,33 @@ function _mvCarnePasos(d, red, paraDe) {
    lo que no tiene de dónde salir en el recorrido (se avisa y va con confirmación). */
 function _mvBolsaFalta(ps, P, tics) {
   var por = {}; ps.forEach(function (x) { por[x.id] = x; });
-  var sacar = [], sin = [];
+  var sacar = [], sin = [], otro = [];
   P.filas.forEach(function (f) {
     (f.src || []).forEach(function (s) {
       var st = por[s.pid], fi = st && st.filas.filter(function (x) { return x.id === s.fid; })[0];
+      /* (v1589) Sale de una parada que busca otra persona: lo lleva esa persona, no esta bolsa. No traba ni es faltante. */
+      var ll = _mvLaLleva(st);
+      if (ll) { otro.push({ nom: f.nom, q: s.q, kg: f.kg, quien: ll, prov: st.prov }); return; }
       if (st && fi && _mvHecha(st, fi, tics)) return;
       sacar.push({ nom: f.nom, q: s.q, kg: f.kg, que: s.que, pend: !!s.pend, paso: ps.indexOf(st) });
     });
     (f.sin || []).forEach(function (s) { sin.push({ nom: f.nom, q: s.q, kg: f.kg, que: s.que }); });
   });
-  return { sacar: sacar, sin: sin };
+  return { sacar: sacar, sin: sin, otro: otro };
+}
+/* (v1589, Organizador CRM 18:29, Tadeo: la bolsa de Lou tiene la Torta Golosa del 2743, que sale de la OC de Cuverry; a
+   Cuverry la busca Tadeo a la mañana y se la da a Lou aparte) Regla: un renglón de bolsa que sale de una OC que busca otra
+   persona lo lleva esa persona. La bolsa la arma quien hace el recorrido (Lucas por defecto, 1142): si la parada de donde
+   sale la busca otro, devuelve quién ('tadeo'); si no, ''. Al dar la bolsa el pedido va entero (ese renglón sale de la OC,
+   1135) y la recepción de esa OC resta lo que ya se fue en bolsas: se descuenta una sola vez. */
+function _mvLaLleva(st) {
+  if (!st || (st.tipo !== 'prov' && st.tipo !== 'carne')) return '';
+  var q = _mvQuien(st.prov).q;
+  return q && q !== 'lucas' ? q : '';
+}
+function _mvLaLlevaTxt(q, prov) {
+  var yo = q === 'tadeo' && _mvSoyTadeo();
+  return (yo ? 'La llevás vos' : 'La lleva ' + q.charAt(0).toUpperCase() + q.slice(1)) + ' (' + prov + ')';
 }
 /* (1014, F) Los tildes viven en la BASE (`recorrido_tilde`): Tadeo y Lucas ven lo mismo. En el teléfono queda solo la cola
    de lo que todavía no subió (`mv_ticq_<día>`: [{k, si}], en orden), para cuando Lucas está sin señal: se ve tildado en el
@@ -15651,10 +15669,20 @@ function _mvPasoHTML(d, P, i, tics) {
         return '<li><b>' + _mvE(q.charAt(0).toUpperCase() + q.slice(1)) + (x.pend ? ' (todavía no se le pidió)' : '') + (x.paso >= 0 ? ' · ' + nParada(x.paso) : '') + ':</b>' + g.it.map(function (t) { return '<span class="mv-falta-it">' + t + '</span>'; }).join('') + '</li>';
       }).join('') + '</ul>' + Object.keys(pasosF).slice(0, 3).map(function (j) { var n = HB.idx.indexOf(+j); return '<button type="button" class="mv-btn mv-sec" onclick="mvIr(' + j + ')">' + (n >= 0 ? 'Ir a la parada ' + (n + 1) : 'Ir a ' + _mvE(psB[j].t)) + '</button>'; }).join(' ') + '</div>';
     }
+    /* (v1589) Lo que lleva otra persona (sale de una parada que busca ella): se dice arriba, una vez. */
+    var porId = {}; psB.forEach(function (x) { porId[x.id] = x; });
+    if (!P.dada && (F.otro || []).length) {
+      var grO = {}; F.otro.forEach(function (x) { var k = x.quien + '|' + x.prov; (grO[k] = grO[k] || { x: x, it: [] }).it.push(_mvQ(x.q, x.kg) + ' ' + _mvE(x.nom)); });
+      h += '<div class="mv-aviso mv-otro-box">' + Object.keys(grO).map(function (k) { var g = grO[k];
+        return '<b>' + _mvE(_mvLaLlevaTxt(g.x.quien, g.x.prov)) + ':</b> ' + g.it.join(', ') + '. No va en esta bolsa: ' + (g.x.quien === 'tadeo' && _mvSoyTadeo() ? 'se lo das vos' : 'se lo da ' + _mvE(g.x.quien.charAt(0).toUpperCase() + g.x.quien.slice(1))) + ' a ' + _mvE(_mvPrimer(P.rep)) + ' aparte. Dale la bolsa sin eso.';
+      }).join('<br>') + '</div>';
+    }
     h += '<div class="mv-sub">La bolsa completa: todo esto va junto. ' + P.peds.map(function (p) { return _mvE(p.c); }).join(' · ') + '</div><ul class="mv-filas mv-bolsa">';
     P.filas.forEach(function (f) {
       var de = Object.keys(f.de).map(function (o) { return '<span class="mv-de">' + _mvQ(f.de[o], f.kg) + ' de ' + _mvE(o) + '</span>'; }).join('');
       var sinF = (f.sin || []).filter(function (s) { return s.que !== 'no tiene de dónde salir'; });
+      var lleva = {}; (f.src || []).forEach(function (s) { var st = porId[s.pid], ll = _mvLaLleva(st); if (ll) lleva[_mvLaLlevaTxt(ll, st.prov)] = 1; });
+      de += Object.keys(lleva).map(function (t) { return '<span class="mv-otro">' + _mvE(t) + '</span>'; }).join('');
       h += '<li class="mv-f mv-fb">' + _mvQHTML(f) + '<span class="mv-n"><b>' + _mvE(f.nom) + '</b>' + (f.kg && f.pz.length ? '' : de) + _mvPzHTML(f.pz)
         + (f.falta > 0 ? '<span class="mv-falta">Falta ' + _mvQ(f.falta, f.kg) + ': no tiene de dónde salir</span>' : '')
         + sinF.map(function (s) { return '<span class="mv-falta">Falta ' + _mvQ(s.q, f.kg) + ': ' + _mvE(s.que) + '</span>'; }).join('') + '</span></li>';
