@@ -79,6 +79,20 @@ async function abrir(br, prueba) {
   chk('se avisa que es una lectura de prueba', /LECTURA DE PRUEBA/.test(v.res), v.res.slice(0, 80));
   chk('fecha y nota del remito', v.fecha === '10/12/2026' && /0002-00000196/.test(v.nota), [v.fecha, v.nota]);
   chk('no se intentó escribir ninguna compra (no se tocó Confirmar)', v.bloq.length === 0, v.bloq);
+  /* (v1584, Organizador CRM) los tres de la prueba en pantalla */
+  const x = await pg.evaluate(() => {
+    const cu = (document.getElementById('abaRmCuadre') || {}).textContent || '';
+    const ocTxt = ((document.getElementById('abaRmRes') || {}).innerText || '').match(/OC-\d+/);
+    const oc = ocTxt ? (busqueda.ocs || []).find((o) => o.oc === ocTxt[0] && /morcilla/i.test(o.prod || '')) : null;
+    const nombres = [...document.querySelectorAll('#abaCcFormIn .cc-lin-n')].map((e) => e.textContent);
+    const plegado = document.querySelector('#abaCcFormIn details.cc-novino');
+    const visibles = [...document.querySelectorAll('#abaCcFormIn .cc-lins > .cc-lin')].map((e) => e.querySelector('.cc-kg').value);
+    return { cu, oc: ocTxt && ocTxt[0], est: oc && oc.est, dif: nombres.filter((n) => /\bdif\b/i.test(n)), plegado: plegado ? plegado.querySelector('summary').textContent : '', abierto: plegado && plegado.open, visibles };
+  });
+  chk('la morcilla nombra la OC ABIERTA (OC-10174), no la recibida (OC-2968)', x.oc === (process.env.OC_ABIERTA || 'OC-10174'), [x.oc]);
+  chk('debajo del total: «Carne $1.038.306 + Morcilla $19.500 (OC) = $1.057.806 = el total del papel ✓»', /Carne \$1\.038\.306 \+ Morcilla \$19\.500 \(OC-\d+\) = \$1\.057\.806 = el total del papel ✓/.test(x.cu), x.cu);
+  chk('ningún «DIF Remito…» como corte', x.dif.length === 0, x.dif);
+  chk('arriba solo lo que vino (4), lo que no vino plegado', x.visibles.length === 4 && x.visibles.every((k) => k) && /Cortes que no vinieron \(\d+\)/.test(x.plegado) && !x.abierto, x);
   const desb = await pg.evaluate(() => { const w = document.documentElement.clientWidth; return [...document.querySelectorAll('#abaCcFormIn *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.right > w + 1; }).length; });
   chk('nada del formulario se sale de la pantalla a ' + W, desb === 0, desb);
   chk('sin errores de JS', err.length === 0, err);
