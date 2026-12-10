@@ -125,6 +125,17 @@ const grupoDe = (v, n) => { let g = null; for (const x of v.orden) { if (x.t ===
   const A2 = provDe(v, 'A');
   chk('los A que quedan en Falta pedir, bajo «Cerró hoy a las 12 h»', A2.every((n) => grupoDe(v, n) === 'Cerró hoy a las 12 h · categoría A'), A2.map((n) => grupoDe(v, n)));
   chk('faltante de un A cerrado: «Pedírselo igual»', v.falt.every((x) => !/Agregar a la compra de (Sevuchitas|Bernardo Pisano)/.test(x.b)), v.falt);
+  /* + Nueva OC › «Qué comprar para reponer» respeta el mismo cierre: ningún «Armar OC» para un A o B ya cerrado. */
+  await pg.evaluate(() => abaSwitchTab('nuevo')); await pg.waitForTimeout(4000);
+  const nu = await pg.evaluate(() => {
+    const provs = [...document.querySelectorAll('#abaNuevoView .np-sugres-f .np-sugres-p b')].map((b) => b.textContent.trim());
+    const todos = (typeof _npSugResumen === 'function' ? _npSugResumen() : []).map((x) => x.prov);
+    const cerr = (p) => { const c = _abaCierre(p); return !!(c && c.pasado && (c.clase === 'A' || c.clase === 'B')); };
+    return { provs, cerrados: provs.filter(cerr), sugCerrados: todos.filter(cerr), nota: ((document.querySelector('#abaNuevoView .np-sugres-cerr') || {}).textContent || '') };
+  });
+  chk('+ Nueva OC no ofrece «Armar OC» a un proveedor ya cerrado', nu.cerrados.length === 0, nu);
+  if (nu.sugCerrados.length) chk('y los nombra en «Ya cerraron esta semana»', nu.sugCerrados.every((p) => nu.nota.indexOf(p) >= 0), nu.nota.slice(0, 200));
+  else console.log('     (ningún cerrado con sugerido: el chequeo de + Nueva OC no mordió)');
   chk('sin errores de JS', !err.length, err);
   await ctx.close();
 
