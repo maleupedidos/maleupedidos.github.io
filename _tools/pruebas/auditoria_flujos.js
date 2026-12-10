@@ -64,6 +64,13 @@ async function abrir() {
   const ctx = await br.newContext(COMPU ? { timezoneId: 'America/Argentina/Buenos_Aires', viewport: { width: 1440, height: 900 } } : { timezoneId: 'America/Argentina/Buenos_Aires', viewport: { width: 393, height: 852 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
   /* GUARDA_INIT va DESPUÉS de INIT: su fetch envuelve al de INIT, así una escritura bloqueada no llega ni a la red. */
   await ctx.addInitScript(INIT + ';' + GUARDA_INIT);
+  /* PROBAR_SALTO=1 (10/12/2026): la prueba de la prueba del #1064. La casa del robot es nueva: «¿Cómo nos conociste?»
+     aparece cuando contesta `casa_es_nueva` (~270 ms después de tipear el lote), y el toque de «Más opciones» centra su
+     botón ~90 ms después de esa consulta: la respuesta cae ADENTRO de la espera del toque y el formulario baja ~180 px.
+     Chromium sostiene la vista cuando algo crece arriba (scroll anchoring) y WebKit —el iPhone, y el robot a 393— no: por
+     eso en Chromium no se ve. Esto lo apaga, para verlo en una compu donde WebKit no corre. */
+  if (process.env.PROBAR_SALTO) {
+    await ctx.addInitScript(() => document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = '*{overflow-anchor:none!important}'; document.head.appendChild(s); })); }
   pg = await ctx.newPage();
   /* (9/12/2026) El error de JS también lleva la marca «sin red» si pasó en el tramo sin señal: WebKit rechaza las lecturas
      que fallan sin red como «<url> due to access control checks» (pageerror, no consola), y el robot 48301406903 dio rojo
@@ -107,10 +114,26 @@ async function tocar(sel, txt, dentro, opt) {
     const raiz = dentro ? document.querySelector(dentro) : document; if (!raiz) return { no: 'sin ' + dentro };
     const e = [].slice.call(raiz.querySelectorAll(sel)).filter((x) => { const r = x.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(x).visibility !== 'hidden' && (!txt || x.textContent.replace(/\s+/g, ' ').trim().indexOf(txt) >= 0) && (!pr || (typeof window.__esPrueba === 'function' && window.__esPrueba(x, sel))); })[0];
     if (!e) return { no: 'no encontré ' + sel + (txt ? ' «' + txt + '»' : '') + (pr ? ' de PRUEBA' : '') };
-    e.scrollIntoView({ block: 'center', inline: 'center' }); return { ok: 1 };
+    e.scrollIntoView({ block: 'center', inline: 'center' }); return { ok: 1, y: e.getBoundingClientRect().top };
   }, [sel, txt || '', dentro || '', !!opt.prueba]);
   if (!b || b.no) { if (!opt.callado) console.log('       (toque) ' + (b && b.no)); return null; }
   await T(350);
+  /* (10/12/2026, #1064) Se toca cuando la pantalla dejó de moverse, como el dedo. En + PEDIDO la casa del robot es nueva:
+     «¿Cómo nos conociste?» aparece cuando contesta la base (~270 ms después del lote) y empuja el formulario ~180-280 px
+     DENTRO de esta espera. WebKit (el iPhone, el robot a 393) no sostiene la vista como Chromium, así que el botón bajaba
+     abajo del pie y el toque caía en «Depósito Moresco» o en el total. Si se corrió: se centra de nuevo y se avisa. */
+  const yAhora = () => pg.evaluate(([sel, txt, dentro, pr]) => { const raiz = dentro ? document.querySelector(dentro) : document; if (!raiz) return null;
+    const e = [].slice.call(raiz.querySelectorAll(sel)).filter((x) => { const r = x.getBoundingClientRect(); return r.width > 0 && r.height > 0 && (!txt || x.textContent.replace(/\s+/g, ' ').trim().indexOf(txt) >= 0) && (!pr || (typeof window.__esPrueba === 'function' && window.__esPrueba(x, sel))); })[0];
+    return e ? Math.round(e.getBoundingClientRect().top) : null; }, [sel, txt || '', dentro || '', !!opt.prueba]);
+  for (let k = 0, y0 = Math.round(b.y), quieto = 0; k < 20 && quieto < 2; k++) {
+    const y = await yAhora(); if (y == null) break;
+    if (Math.abs(y - y0) > 4) {
+      AVISOS.push('la pantalla se corrió ' + (y - y0) + ' px después de centrar «' + (txt || sel) + '» (' + (COMPU ? '1440' : '393') + '): se centró de nuevo antes de tocar');
+      await pg.evaluate(([sel, txt, dentro, pr]) => { const raiz = dentro ? document.querySelector(dentro) : document; const e = raiz && [].slice.call(raiz.querySelectorAll(sel)).filter((x) => { const r = x.getBoundingClientRect(); return r.width > 0 && r.height > 0 && (!txt || x.textContent.replace(/\s+/g, ' ').trim().indexOf(txt) >= 0) && (!pr || (typeof window.__esPrueba === 'function' && window.__esPrueba(x, sel))); })[0]; if (e) e.scrollIntoView({ block: 'center', inline: 'center' }); }, [sel, txt || '', dentro || '', !!opt.prueba]);
+      await T(150); y0 = await yAhora(); quieto = 0; if (y0 == null) break;
+    } else quieto++;
+    await T(150);
+  }
   const p = await pg.evaluate(([sel, txt, dentro, pr]) => {
     const raiz = dentro ? document.querySelector(dentro) : document;
     const e = [].slice.call(raiz.querySelectorAll(sel)).filter((x) => { const r = x.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(x).visibility !== 'hidden' && (!txt || x.textContent.replace(/\s+/g, ' ').trim().indexOf(txt) >= 0) && (!pr || (typeof window.__esPrueba === 'function' && window.__esPrueba(x, sel))); })[0];
