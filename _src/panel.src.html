@@ -39413,16 +39413,29 @@ function carneUniRecibir(){
   var p={action:'compraManual',proveedor:CARNE_PROV,vendedor:'Tadeo — Stock',deposito:dep,llegaEl:iso,items:items,
     clientOpId:'cu_'+Date.now()+'_'+Math.random().toString(36).slice(2,8)};
   CARNE_UNI.va=true; CARNE_UNI.msg='Cargando la compra&hellip;'; _carneUniRepintar();
-  /* La base frena la MISMA compra dos veces en el día (como en Compras): se pregunta y, si es otra, va con confirmarDuplicada. */
+  /* (10/12/2026, auditoría de Compras; Organizador CRM) Si el proveedor ya tiene una OC SIN RECIBIR (Lucas carga chorizo y
+     morcilla por PEDIR: OC-10173/10174 del 10/12), recibir acá creaba OTRA compra y la recibía: la OC vieja seguía «en
+     camino» y, al recibirla en RECIBIR, el stock entraba dos veces. Las OC de este proveedor por unidad son justamente
+     estas (los cortes van por la compra de carne, no por OC). Se frena y se manda a RECIBIR; si es otra compra, se sigue. */
+  var _pvK=String(CARNE_PROV).trim().toLowerCase();
+  var revisar=function(){ return _baseRpc('compras_llegadas_pantalla',{}).then(function(L){
+    var ll=(L&&L.llegan)||{}, k=Object.keys(ll).filter(function(x){ return String(x).trim().toLowerCase()===_pvK; })[0];
+    if(!k)return true;
+    var f=ll[k].llega?String(ll[k].llega).slice(8,10)+'/'+String(ll[k].llega).slice(5,7):'';
+    return confirm(CARNE_PROV+' tiene una orden de compra sin recibir'+(f?' (llega el '+f+')':'')+'.\n\nSi esto es lo de esa orden, cancelá y recibila en Compras › RECIBIR: si no, queda cargado dos veces.\n\n¿Es una compra aparte?');
+  },function(){ return true; }); };   /* sin la lectura no se frena: la base igual frena la misma compra en el día */
   var comprar=function(){ return _baseRpc('compra_manual_directo',{p:p}).catch(function(e){
     var m=String(e&&e.message||e);
     if(/Ya cargaste esta compra/i.test(m)&&!p.confirmarDuplicada&&confirm(m)){ p.confirmarDuplicada=true; return comprar(); }
     throw e; }); };
-  comprar().then(function(c){
+  revisar().then(function(sigue){
+    if(!sigue){ CARNE_UNI.va=false; CARNE_UNI.msg='No se cargó: lo de la orden pendiente se recibe en Compras &rsaquo; RECIBIR.'; _carneUniRepintar(); return null; }
+    return comprar().then(function(c){
     if(!c||!c.ok||!c.primerOC)throw new Error((c&&(c.error||c.err||c.motivo))||'la compra no salió');
     var pend={coid:p.clientOpId,prov:CARNE_PROV,dep:dep,desde:c.primerOC,hasta:c.ultimoOC||c.primerOC,items:items,t:Date.now()};
     try{ localStorage.setItem(CARNE_UNI_PEND,JSON.stringify(pend)); }catch(e){}
     CARNE_UNI.q={}; return _carneUniTerminar(pend);
+    });
   }).catch(function(e){
     CARNE_UNI.va=false; CARNE_UNI.msg='<span class="mal">No se cargó: '+stEsc(String(e&&e.message||e))+'</span>'; _carneUniRepintar();
   });
