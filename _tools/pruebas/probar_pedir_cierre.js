@@ -17,10 +17,10 @@ const LEE = ['demanda_por_deposito', 'oc_cubre_base', 'tienda_cuentas', 'tienda_
 let ok = 0, mal = 0;
 const chk = (n, c, d) => { if (c) ok++; else mal++; console.log('  ' + (c ? 'ok ' : 'MAL') + '  ' + n + (d !== undefined ? '  ' + JSON.stringify(d).slice(0, 300) : '')); return c; };
 
-async function abrir(br, cuando) {
+async function abrir(br, cuando, sem) {
   const ctx = await br.newContext(W < 800 ? { viewport: { width: W, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, timezoneId: 'America/Argentina/Buenos_Aires' } : { viewport: { width: W, height: 900 }, timezoneId: 'America/Argentina/Buenos_Aires' });
   await ctx.clock.setFixedTime(new Date(cuando));
-  await ctx.addInitScript(`try{localStorage.setItem('maleu_panel_session',JSON.stringify({usuario:'luqui',rol:'admin',nombre:'Lucas Moresco',ts:Date.now()}));localStorage.setItem('maleu_busqueda_sem','actual');}catch(e){} window.confirm=function(){return false;}; window.alert=function(){}; window.prompt=function(){return null;};`
+  await ctx.addInitScript(`try{localStorage.setItem('maleu_panel_session',JSON.stringify({usuario:'luqui',rol:'admin',nombre:'Lucas Moresco',ts:Date.now()}));localStorage.setItem('maleu_busqueda_sem','` + (sem || 'actual') + `');}catch(e){} window.confirm=function(){return false;}; window.alert=function(){}; window.prompt=function(){return null;};`
     + sbses(process.env.SBSES, 'luqui', LEE));
   const pg = await ctx.newPage(); const err = []; pg.on('pageerror', (e) => err.push(e.message.slice(0, 200)));
   await pg.goto(BASE + '?v=' + Date.now(), { waitUntil: 'domcontentloaded' });
@@ -86,10 +86,10 @@ const grupoDe = (v, n) => { let g = null; for (const x of v.orden) { if (x.t ===
   chk('los sugeridos con ideal lo dicen («Ideal N»)', !v.sugTxt.length || v.sugTxt.some((t) => /^Ideal \d/.test(t)), v.sugTxt.slice(0, 3));
   chk('el proveedor de la carne no tiene sugerido por unidades en su tarjeta', v.cartas.filter((n) => /Carm[ií]n/i.test(n)).every((n) => !(v.cartasSug || {})[n]), v.cartasSug);
   if (!/Por unidad/i.test(v.carne)) console.log('     (sin sugerido por unidad de la carne hoy: las OC en camino lo cubren)');
-  chk('lo que vende por unidad, si hay, va adentro de la tarjeta Carne', !/Por unidad/i.test(v.carne) || /Chorizo|Morcilla/.test(v.carne), v.carne.slice(0, 200));
+  chk('lo que vende por unidad, si hay, va adentro de la tarjeta Carne (o dice que cerró)', !/Por unidad/i.test(v.carne) || /Chorizo|Morcilla|cerró/.test(v.carne), v.carne.slice(0, 200));
   /* El día de pedirle la carne sale del cierre cargado del proveedor (jueves 11:30 → el del miércoles «cerró ayer»), no de
      un texto fijo. Solo se ve con la tarjeta «Sin cargar». */
-  if (/Sin cargar/.test(v.carne)) chk('la tarjeta Carne dice el cierre cargado, no «martes o miércoles»', !/martes o miércoles/.test(v.carne) && /Se le pide por WhatsApp \((cerró|cierra) /.test(v.carne), v.carne.slice(0, 220));
+  if (/Sin cargar/.test(v.carne)) chk('la tarjeta Carne dice el cierre cargado, no «martes o miércoles»', !/martes o miércoles/.test(v.carne) && /Se le pide por WhatsApp \((cerró|cierra) |Hoy se retira la carne|El retiro de esta semana fue/.test(v.carne), v.carne.slice(0, 220));
   else console.log('     (la carne ya está cargada: el texto del cierre no se ve)');
   const fB = v.falt.filter((x) => /Pedírselo igual/.test(x.b)), fA = v.falt.filter((x) => /Agregar a la compra/.test(x.b));
   console.log('     faltantes:', JSON.stringify(v.falt));
@@ -139,11 +139,40 @@ const grupoDe = (v, n) => { let g = null; for (const x of v.orden) { if (x.t ===
   chk('sin errores de JS', !err.length, err);
   await ctx.close();
 
+  /* ── jueves 10/12 15:00 (captura de Tadeo, 14:52): cada semana con SU carne; nada por unidad tras el cierre; «Todo pedido» ── */
+  console.log('── jueves 10/12 15:00 · esta semana');
+  ({ ctx, pg, err } = await abrir(br, '2026-12-10T15:00:00-03:00'));
+  v = await leer(pg);
+  const carneJ = await pg.evaluate(() => { const c = document.querySelector('#provList .cp-card'); return c ? c.innerText.replace(/\s+/g, ' ') : ''; });
+  const todoJ = await pg.evaluate(() => { const c = document.querySelector('#provList .aba-todo-ok'); return c ? c.innerText.replace(/\s+/g, ' ') : ''; });
+  console.log('     carne: ' + carneJ.slice(0, 260));
+  chk('«Esta semana» no muestra el retiro de la semana que viene (17/12)', carneJ.length > 0 && !/17\/12/.test(carneJ), carneJ.slice(0, 200));
+  if (/Sin cargar/i.test(carneJ)) chk('sin pedido cargado, el día del retiro: «Cargar el remito» primero y el pedido igual aparte', /Hoy se retira la carne/.test(carneJ) && /Cargar el remito/.test(carneJ) && /Cargar el pedido igual/.test(carneJ) && carneJ.indexOf('Cargar el remito') < carneJ.indexOf('Cargar el pedido igual'), carneJ.slice(0, 260));
+  /* «Cuándo llega» de una compra a Carmín (busca el jueves): hoy jueves, no el viernes «que le suele llegar». */
+  const llega = await pg.evaluate(async () => { abaSwitchTab('nuevo'); await new Promise((r) => setTimeout(r, 1500)); const sel = document.getElementById('npProv'); const o = [...sel.options].find((x) => /Carm[ií]n/.test(x.value)); if (!o) return { sin: true }; sel.value = o.value; onNpProvChange(); await new Promise((r) => setTimeout(r, 5000)); const res = { f: document.getElementById('npLlegaEl').value, h: document.getElementById('npLlegaHint').textContent, chips: [...document.querySelectorAll('#abaNuevoView .np-cls')].map((c) => c.textContent) }; abaSwitchTab('proveedores'); await new Promise((r) => setTimeout(r, 1500)); return res; });
+  console.log('     cuándo llega (Carmín):', JSON.stringify(llega));
+  if (!llega.sin) chk('una compra a Carmín propone el jueves de hoy (su día de búsqueda)', llega.f === '2026-12-10' && /se lo busca/.test(llega.h), llega);
+  if (!llega.sin) chk('el chip del producto no usa A/B/C', llega.chips.every((t) => !/^[ABC]$/.test(t.trim())), llega.chips.slice(0, 5));
+  chk('por unidad no sugiere comprarle tras su cierre', !/Morcilla|Chorizo/.test(carneJ.split(/Por unidad/i)[1] || '') || /cerró/.test(carneJ.split(/Por unidad/i)[1] || ''), carneJ.split(/Por unidad/i)[1]);
+  if (!provDe(v, 'A').length && !provDe(v, 'B').length && !provDe(v, 'C').length) chk('sin nada en Falta pedir, lo dice («Todo pedido» o «Nada más para pedir»)', /Todo pedido esta semana ✓|Nada más para pedir esta semana/.test(todoJ), todoJ);
+  else console.log('     (queda algo en Falta pedir: el cartel de «todo pedido» no corresponde)');
+  chk('sin errores de JS', !err.length, err);
+  await ctx.close();
+  console.log('── jueves 10/12 15:00 · próxima semana');
+  ({ ctx, pg, err } = await abrir(br, '2026-12-10T15:00:00-03:00', 'prox'));
+  const carneP = await pg.evaluate(() => { const c = document.querySelector('#provList .cp-card'); return c ? c.innerText.replace(/\s+/g, ' ') : ''; });
+  console.log('     carne: ' + carneP.slice(0, 260));
+  chk('«Próxima semana» tiene la tarjeta Carne con el retiro del 17/12', /17\/12/.test(carneP), carneP.slice(0, 200));
+  chk('sin errores de JS', !err.length, err);
+  await ctx.close();
+
   /* ── lunes 14/12 10:00 ── */
   console.log('── lunes 14/12 10:00');
   ({ ctx, pg, err } = await abrir(br, '2026-12-14T10:00:00-03:00'));
   v = await leer(pg);
   const B3 = provDe(v, 'B');
+  const carneL = await pg.evaluate(() => { const c = document.querySelector('#provList .cp-card'); return c ? c.innerText.replace(/\s+/g, ' ') : ''; });
+  if (/Sin cargar/i.test(carneL)) chk('el lunes, la carne de esa semana se retira el jue 17/12 (no «hoy»)', /17\/12/.test(carneL) && !/Hoy se retira/.test(carneL), carneL.slice(0, 200));
   if (!B3.length) console.log('     (ningún B con sugerido el lunes: lo en camino cubre el ideal)');
   chk('el lunes los B con sugerido vuelven a Falta pedir, «Cierra mañana · categoría B»', B3.every((n) => grupoDe(v, n) === 'Cierra mañana · categoría B'), B3.map((n) => grupoDe(v, n)));
   chk('el lunes, el B va antes que los A (cierra antes)', !B3.length || (v.orden.findIndex((x) => x.cl === 'A') < 0 || v.orden.findIndex((x) => x.n === B3[0]) < v.orden.findIndex((x) => x.cl === 'A')), v.orden.map((x) => x.n || x.g));
