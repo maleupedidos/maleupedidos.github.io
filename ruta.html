@@ -14879,6 +14879,12 @@ function _mvDepNom(d, k) {
 }
 /* Como Compras › Recibir (`_abaHjArmar`): familia = `cat` del catálogo del proveedor, nombre = lo que sigue a «—», orden =
    el de su tarjeta. → {cat, n, pos} */
+/* El nombre del ERP de un producto (el que dicen los pedidos, la bolsa y la tienda), sacado de los pedidos del recorrido. */
+function _mvNomErp(a) {
+  var peds = (_mv.d && _mv.d.pedidos) || [];
+  for (var i = 0; i < peds.length; i++) { var it = (peds[i].items || []).filter(function (x) { return x.a === a && x.nom; })[0]; if (it) return String(it.nom); }
+  return '';
+}
 function _mvCat(prov, a, nom) {
   var P = (_mv.cat && _mv.cat.productos) || {}, l = P[prov] || [], pos = 99999, it = null;
   for (var i = 0; i < l.length; i++) if (l[i] && l[i].a === a) { it = l[i]; pos = i; break; }
@@ -15259,12 +15265,12 @@ function _mvPasoListo(ps, tics) {
   if (ps.tipo === 'aparte') return (ps.esp && ps.esp.estado === 'aparte') || _mvBolsaDadaLocal(ps);
   if (ps.tipo === 'espera') return _mvBolsaDadaLocal(ps);
   if (ps.tipo === 'entrega') return _mvEntregado(ps.p);
-  if (ps.tipo === 'fin') return ps.provs.every(function (v) { return v.rec; });
+  if (ps.tipo === 'fin') return ps.provs.every(_mvRecOtro);
   /* (4/12/2026, Organizador) POR LOS HECHOS, no solo por el tilde: «Contá» está hecha si hoy ya se contó en el Depósito
      Ustariz todo lo que pide (desde acá o desde Productos › CONTEO); «¿Qué te llevás?», si ya se recibió todo lo del día y
      nada del Depósito Ustariz pasa del ideal (no hay nada que llevarse, o ya se lo llevó). */
-  if (ps.tipo === 'contar') return !!tics[ps.id + '||listo'] || ((ps.provs || []).every(function (v) { return v.rec; }) && (!ps.filas.length || _mvContadoHoy(ps)));
-  if (ps.tipo === 'casa') return !!tics[ps.id + '||listo'] || ((ps.provs || []).every(function (v) { return v.rec; }) && _mvCasaSinSobrante());
+  if (ps.tipo === 'contar') return !!tics[ps.id + '||listo'] || ((ps.provs || []).every(_mvRecOtro) && (!ps.filas.length || _mvContadoHoy(ps)));
+  if (ps.tipo === 'casa') return !!tics[ps.id + '||listo'] || ((ps.provs || []).every(_mvRecOtro) && _mvCasaSinSobrante());
   if (ps.tipo === 'equipo') return ps.peds.every(function (p) { return p.ent; });
   if (ps.tipo === 'carne') return ps.cargada || !!tics[ps.id + '||listo'];
   if (!ps.filas.length) return true;   /* un freezer sin nada que sacar no queda pendiente (27/11: el contador decía 8 con el paso 1 vacío) */
@@ -15695,7 +15701,11 @@ function _mvPasoHTML(d, P, i, tics) {
       var par = Object.keys(f.para);
       var det = par.map(function (lb) { return '<span class="mv-sep">Separá <b>' + _mvQ(f.para[lb]) + '</b> para ' + _mvE(lb) + '</span>'; }).join('')
         + (f.stock > 0 ? '<span class="mv-stk">' + (par.length ? _mvQ(f.stock) + ' a stock, cerrado' : 'A stock, cerrado') + '</span>' : '');   /* (3/12/2026) el «guardalo en el Depósito Ustariz» ya lo dice arriba */
-      h += _mvFilaHTML(P, f, tics, '<span class="mv-q">' + _mvQ(f.q) + '</span><span class="mv-n"><b>' + _mvE(f.n) + '</b>' + det + (f.rec ? '<small>ya recibido</small>' : '') + '</span>');
+      /* (10/12/2026, Organizador CRM) El mismo nombre que la bolsa: si el producto va en algún pedido, el del ERP («Tarta
+         Pollo»); si el proveedor lo llama distinto, abajo y chico («en el remito: Pollo y Verdeo»). */
+      var nomE = par.length ? _mvNomErp(f.a) : '', nomT = nomE || f.n;
+      var rem = nomE && _mvNorm(nomE).indexOf(_mvNorm(f.n)) < 0 ? '<small>en el remito: ' + _mvE(f.n) + '</small>' : '';
+      h += _mvFilaHTML(P, f, tics, '<span class="mv-q">' + _mvQ(f.q) + '</span><span class="mv-n"><b>' + _mvE(nomT) + '</b>' + rem + det + (f.rec ? '<small>ya recibido</small>' : '') + '</span>');
     }); h += '</ul>'; });
     return h;
   }
@@ -15959,10 +15969,12 @@ function _mvCntEnAuto(b, e) {
 }
 /* (5/12/2026, 1074) La parada «Contá y recibí»: qué falta y el botón que abre la pantalla compartida. */
 function _mvCyrHTML(d, P) {
-  var provs = P.provs || [], sin = provs.filter(function (v) { return !v.rec; }), rec = provs.filter(function (v) { return v.rec; });
+  var provs = P.provs || [], sin = provs.filter(function (v) { return !_mvRecOtro(v); }), rec = provs.filter(function (v) { return v.rec; });
+  var otro = provs.filter(function (v) { return !v.rec && _mvProvDeOtro(v.prov); });
   var h = '<div class="mv-sub">En una sola pantalla: primero lo que había en el Depósito Ustariz (si ya lo contaste hace poco, lo salteás) y después lo que entra de cada proveedor. Se guarda todo junto.</div>';
   if (sin.length) h += '<div class="mv-sub">Por recibir: <b>' + sin.map(function (v) { return _mvE(v.prov); }).join(', ') + '</b></div>';
   if (rec.length) h += '<div class="mv-sub">Ya recibido: ' + rec.map(function (v) { return _mvE(v.prov); }).join(', ') + '</div>';
+  if (otro.length) h += '<div class="mv-sub">Lo recibe Tadeo: ' + otro.map(function (v) { return _mvE(v.prov); }).join(', ') + ' (no es tuyo)</div>';
   if (P.filas.length && _mvContadoHoy(P)) h += '<div class="mv-sub">Hoy ya contaste lo que había.</div>';
   return h + '<button type="button" class="mv-btn" onclick="mvCyrAbrir()">Abrir «Contá y recibí»</button>';
 }
@@ -16080,8 +16092,10 @@ function _mvCasaHTML(d, P) {
   _mvCatFresco(30000);
   var tics = _mvTics(d.dia), h = '', listo = _mvPasoListo(P, tics);
   var espT = _mvEspTxt(d); if (espT) h += '<div class="mv-aviso mv-espera-top">' + espT + ' El recorrido no termina hasta que se dé.</div>';
-  var sinRec = P.provs.filter(function (v) { return !v.rec; }).map(function (v) { return v.prov; });
-  if (sinRec.length && !listo) h += '<div class="mv-aviso">Todavía no recibiste lo de ' + _mvE(sinRec.join(', ')) + ': recibilo antes (parada anterior), que lo que sobra se calcula con lo que hay en el Depósito Ustariz.</div>';
+  var sinRec = P.provs.filter(function (v) { return !_mvRecOtro(v); }).map(function (v) { return v.prov; });
+  /* (10/12/2026, Organizador CRM) Sin recibir no hay conclusión posible: solo el aviso. Antes decía a la vez «recibilo
+     antes» y «Nada pasa del ideal: todo queda en el Depósito Ustariz». */
+  if (sinRec.length && !listo) return h + '<div class="mv-aviso">Todavía no recibiste lo de ' + _mvE(sinRec.join(', ')) + ': recibilo antes (parada anterior). Lo que sobra se calcula con lo que hay en el Depósito Ustariz después de recibir.</div>';
   if (!_mv.cat) return h + '<div class="mv-cargando">' + (_mv.catErr ? 'No pude traer el stock: ' + _mvE(_mv.catErr) : 'Buscando el stock…') + '</div>';
   var F = _mvCasaFilas(d, P);
   if (listo) h += '<div class="mv-listo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg> '
@@ -16104,10 +16118,12 @@ function _mvCasaHTML(d, P) {
   var sinIdeal = [], sinCat = {};
   (P.cnt || []).forEach(function (a) {
     var s = _mvStk(a); if (!s || s.baja || _mvEsCarne(s) || s.ideal != null) return;
-    var cx = _mvCat('', a, a); if (!sinCat[cx.cat]) { sinCat[cx.cat] = []; sinIdeal.push(cx.cat); } sinCat[cx.cat].push(cx.n);
+    var cx = _mvCat('', a, a); if (!sinCat[cx.cat]) { sinCat[cx.cat] = []; sinIdeal.push(cx.cat); }
+    /* «Franuis: Franuis»: el nombre que repite la familia no se dice. */
+    if (_mvNorm(cx.n) !== _mvNorm(cx.cat) && sinCat[cx.cat].indexOf(cx.n) < 0) sinCat[cx.cat].push(cx.n);
   });
-  if (sinIdeal.length) h += '<div class="mv-sub mv-chico">Sin ideal cargado, no sugiero nada de: '
-    + sinIdeal.map(function (c) { return '<b>' + _mvE(c) + '</b>: ' + _mvE(sinCat[c].join(', ')); }).join(' · ') + '.</div>';
+  if (sinIdeal.length) h += '<div class="mv-sub mv-chico">Sin ideal (los proveedores C se cargan a mano), no sugiero nada de: '
+    + sinIdeal.map(function (c) { return '<b>' + _mvE(c) + '</b>' + (sinCat[c].length ? ': ' + _mvE(sinCat[c].join(', ')) : ''); }).join(' · ') + '.</div>';
   return h + _mvQuedanHTML(P) + _mvCuadreHTML(P.cuadre);
 }
 /* Los números: − y + (y escribirlo). Cambiar un renglón ya guardado lo vuelve a mandar. */
@@ -16365,6 +16381,10 @@ function _mvQuien(prov) {
   if (x && typeof x === 'string') x = { q: x };
   return x && x.q === 'tadeo' ? { q: 'tadeo', nota: x.nota || '' } : { q: 'lucas', nota: '' };
 }
+/* (10/12/2026, Organizador CRM) Un proveedor que busca (y recibe) otra persona: a Lucas no le traba «Contá y recibí» ni
+   «¿Qué te llevás?», y no figura en su «Por recibir» (Cuverry → Tadeo, el viernes a la mañana). */
+function _mvProvDeOtro(prov) { return !_mvSoyTadeo() && _mvQuien(prov).q === 'tadeo'; }
+function _mvRecOtro(v) { return !!v.rec || _mvProvDeOtro(v.prov); }
 function _mvDeOtro(P) { return !!P && (P.tipo === 'prov' || P.tipo === 'carne') && !_mvSoyTadeo() && _mvQuien(P.prov).q === 'tadeo'; }
 function _mvQuienHTML(P) {
   if (!P || (P.tipo !== 'prov' && P.tipo !== 'carne')) return '';

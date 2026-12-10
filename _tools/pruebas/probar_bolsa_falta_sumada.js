@@ -18,7 +18,9 @@ const chk = (n, c, d) => { if (c) ok++; else mal++; console.log('  ' + (c ? 'ok 
 const num = (t) => Number(String(t).replace(/\./g, '').replace(',', '.'));
 (async () => {
   const br = await pw.chromium.launch();
-  const ctx = await br.newContext(W < 800 ? { viewport: { width: W, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { viewport: { width: W, height: 900 } });
+  const ctx = await br.newContext(Object.assign({ timezoneId: 'America/Argentina/Buenos_Aires' }, W < 800 ? { viewport: { width: W, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { viewport: { width: W, height: 900 } }));
+  /* Desde v1592 la noche anterior es vista previa (sin bolsas abiertas): se mira con el reloj del día del recorrido. */
+  await ctx.clock.install({ time: new Date(process.env.VIERNES || '2026-12-11T07:00:00-03:00') });
   await ctx.addInitScript(`try{localStorage.setItem('maleu_panel_session',JSON.stringify({usuario:'${USU}',rol:'admin',nombre:'${NOM}',ts:Date.now()}));Object.keys(localStorage).forEach(function(k){if(/^mv_/.test(k))localStorage.removeItem(k);});}catch(e){} window.alert=function(m){(window.__al=window.__al||[]).push(String(m));}; window.confirm=function(m){(window.__al=window.__al||[]).push('CONFIRM '+String(m));return false;};`
     + sbses(process.env.SBSES, USU, []));
   const pg = await ctx.newPage(); const err = []; pg.on('pageerror', (e) => err.push(e.message.slice(0, 200)));
