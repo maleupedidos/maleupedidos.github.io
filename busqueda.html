@@ -793,6 +793,8 @@ select,input[type="number"]{font-size:16px}
 .cc-lin-n .np-select,.cc-lin-n .cc-in{min-height:40px;padding:6px 8px;font-size:14px;margin-top:4px}
 .cc-lin .cc-kg{grid-area:kg}
 .cc-lin .cc-pr{grid-area:pr}
+.cc-lin .cc-pr-u{font-size:13px;font-weight:700;color:#7A4A4A;text-align:right}
+.cc-lin-n i{font-style:normal;font-weight:400;font-size:12px;color:#7A4A4A}
 /* RESERVAR: renglon propio, no una cuarta columna. Con cuatro columnas el
    nombre del corte queda en ~110px a 390px de ancho y se parte en tres
    lineas. Ancho completo entra comodo en el telefono y en la compu. */
@@ -8499,7 +8501,8 @@ function _abaCcPintarForm() {
   });
   h += '</div>';
   h += '<button type="button" class="cc-b cc-b-add" onclick="abaCcAgregar()">+ Otra variante de un corte (ej. vacío entero)</button>';
-  h += '<div class="cc-total"><span>' + (esPed ? 'Total estimado del pedido' : 'Total de la factura') + '</span><span id="abaCcTotal">$0</span></div>';
+  h += _abaCcUnisHtml(f);
+  h += '<div class="cc-total"><span>' + (esPed ? 'Total estimado del pedido' : 'Total de la factura') + '</span><span id="abaCcTotal">$0</span></div>' + (f.unis && f.unis.length ? '<div class="cc-aclara cc-tot-u" id="abaCcTotU"></div>' : '');
   if (f.remito) h += '<div class="cc-rm-cuadre" id="abaRmCuadre"></div>';
   h += '<div id="abaCcCostos"></div>';
   h += '<div class="np-field"><div class="np-label">Nota (opcional)</div><textarea class="cc-in cc-in-txt" id="abaCcNota" rows="2" oninput="abaCcCampo(\'nota\', this.value)">' + _abaH(f.nota) + '</textarea></div>';
@@ -8550,12 +8553,20 @@ function _abaCcTotales() {
       el.textContent = kg > 0 ? (pr > 0 ? _abaCant(kg, 'kg') + ' × ' + abaFormatMoney(pr) + ' = ' + abaFormatMoney(sub) : 'falta el precio') : '';
     }
   });
+  /* Lo que va por unidad (de sus OC): suma al total de la misma carga. */
+  var totU = 0;
+  (f.modo !== 'pedido' && f.unis || []).forEach(function (u, k) {
+    var n = _abaCcUniN(u), sub = n > 0 ? Math.round(n * u.precio) : 0, e = document.getElementById('abaCcUSub' + k);
+    totU += sub;
+    if (e) e.textContent = isNaN(n) || n !== Math.floor(n) ? 'poné cuántas llegaron (0 si no vino)' : n === 0 ? 'no vino: la OC se cierra' : n + ' u × ' + abaFormatMoney(u.precio) + ' = ' + abaFormatMoney(sub);
+  });
   var t = document.getElementById('abaCcTotal');
-  if (t) t.textContent = abaFormatMoney(tot) + (kgT > 0 ? ' · ' + _abaCant(Math.round(kgT * 1000) / 1000, 'kg') : '') + (rec && kgPedT > 0 ? ' (pediste ' + _abaCant(Math.round(kgPedT * 1000) / 1000, 'kg') + ')' : '');
+  if (t) t.textContent = abaFormatMoney(tot + totU) + (kgT > 0 ? ' · ' + _abaCant(Math.round(kgT * 1000) / 1000, 'kg') : '') + (rec && kgPedT > 0 ? ' (pediste ' + _abaCant(Math.round(kgPedT * 1000) / 1000, 'kg') + ')' : '');
+  var tu = document.getElementById('abaCcTotU'); if (tu) tu.textContent = totU > 0 && !f.remito ? 'Carne ' + abaFormatMoney(tot) + ' + por unidad ' + abaFormatMoney(totU) : '';
   var cu = document.getElementById('abaRmCuadre'); if (cu) cu.textContent = _abaRmCuadre(tot);
   var b = document.getElementById('abaCcGuardar');
   var bTxt = f.modo === 'pedido' ? 'Guardar pedido' : (rec ? 'Confirmar' : 'Guardar compra');
-  if (b && !b.disabled) b.textContent = tot > 0 ? bTxt + ' · ' + abaFormatMoney(tot) : bTxt;
+  if (b && !b.disabled) b.textContent = (tot + totU) > 0 ? bTxt + ' · ' + abaFormatMoney(tot + totU) : bTxt;
   var box = document.getElementById('abaCcCostos');
   if (!box) return;
   /* Un pedido no mueve costos: el precio real es el de lo que llega. */
@@ -8658,9 +8669,21 @@ function abaCcGuardar() {
     total += Math.round(kg * pr);
     algo = true;
   });
+  /* (v1588) Lo de por unidad (de sus OC) que vino en el mismo remito: se recibe en esta misma acción. */
+  var uGroups = [], uTxt = [], uDep = '', uErr = '';
+  if (f.modo !== 'pedido') (f.unis || []).forEach(function (u) {
+    var n = _abaCcUniN(u);
+    if (isNaN(n) || n !== Math.floor(n)) { if (!uErr) uErr = 'Poné cuántas unidades de ' + u.nom + ' llegaron (0 si no vino).'; return; }
+    var it = (typeof abaCatItem === 'function' && abaCatItem(u.abbr)) || {}, dd = typeof _abaRecDepsDe === 'function' ? _abaRecDepsDe(it) : null;
+    if (!uDep) uDep = it.dep || (dd && dd.aca) || '';
+    uGroups.push({ prov: prov, prod: u.prod, abbr: u.abbr, qtyRecibida: n, pedido: u.pedido,
+                   rows: u.ocs.map(function (o) { return o.r; }), ocs: u.ocs.map(function (o) { return o.oc; }) });
+    uTxt.push(n > 0 ? u.nom + ' ' + n + ' u' : u.nom + ' no vino (OC cerrada)');
+  });
   if (!prov) err = 'Elegí el proveedor.';
   else if (!fecha) err = 'La fecha tiene que ser dd/mm/aaaa.';
-  else if (!err && !algo) err = rec ? 'Cargá el peso neto de al menos una caja. Si no llegó nada, anulá el pedido.' : 'Cargá los kilos de al menos un corte.';
+  else if (!err && uErr) err = uErr;
+  else if (!err && !algo && (rec || !uGroups.length)) err = rec ? 'Cargá el peso neto de al menos una caja. Si no llegó nada, anulá el pedido.' : 'Cargá los kilos de al menos un corte.';
   if (err) { _abaCcError(err); return; }
   var costos = f.modo === 'pedido' ? [] : _abaCcCambiosCosto().filter(function (x) { return f.costos[x.abbr]; }).map(function (x) { return { abbr: x.abbr, precio: x.ahora }; });
   var payload = {
@@ -8681,14 +8704,27 @@ function abaCcGuardar() {
   abaShowLoader(rec ? 'Confirmando lo que llegó…' : (f.modo === 'pedido' ? 'Guardando el pedido…' : (f.id ? 'Corrigiendo la compra…' : 'Guardando la compra…')));
   /* (320) Por `_ordenPost` del panel: con CARNE_COMPRA_DIRECTO la acepta la base (sin los 5-6 s del seco de Apps
      Script); si no, Apps Script con el mismo cuerpo. Suelta (`?standalone=1`) no hay panel: Apps Script. */
-  (typeof _ordenPost === 'function' ? _ordenPost(payload)
-    : fetch(ABA_APPS_SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) }))
-    .then(function (r) { return r.text(); })
+  /* (v1588) Sin carne (solo lo de por unidad, en una factura): no se manda compra de carne vacía. */
+  (!algo ? Promise.resolve(JSON.stringify({ ok: true, soloUnis: true }))
+    : (typeof _ordenPost === 'function' ? _ordenPost(payload)
+      : fetch(ABA_APPS_SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) }))
+      .then(function (r) { return r.text(); }))
     .then(function (txt) {
       var resp = null;
       try { resp = JSON.parse(txt); } catch (e) {}
       if (!resp || resp.retry) { volver('El servidor no contestó bien. Tocá Guardar de nuevo: no se carga dos veces.'); return; }
       if (!resp.ok) { volver('No se guardó: ' + (resp.error || resp.err || 'error del servidor')); return; }
+      /* (v1588) Con la carne aceptada, lo de por unidad. Si falla, el formulario queda abierto: tocar de nuevo no carga
+         la carne dos veces (mismo clientOpId) ni recibe dos veces (el suyo, coid + '_u'). */
+      if (uGroups.length) {
+        abaShowLoader('Recibiendo lo de por unidad…');
+        return _abaCcRecibirUnis(f, uDep, uGroups).then(function () { _ccListo(resp); }, function (e) {
+          volver((resp.soloUnis ? 'No se recibió: ' : 'La carne quedó guardada, pero no se recibió lo de por unidad: ') + ((e && e.message) || e) +
+            '. Tocá ' + (rec ? 'Confirmar' : 'Guardar') + ' de nuevo: no se carga dos veces.');
+        });
+      }
+      _ccListo(resp);
+      function _ccListo(resp) {
       abaHideLoader(true);
       abaCc.cambio = Date.now();
       _abaCcCerrarForm();
@@ -8703,6 +8739,7 @@ function abaCcGuardar() {
       (co.pedidos || []).forEach(function (p) { extra += (Number(p.ahora) || 0) - (Number(p.antes) || 0); });
       if (co.pedidos && co.pedidos.length) msg += ' · corregí el costo de ' + co.pedidos.length + ' pedido' + (co.pedidos.length === 1 ? '' : 's') + ' que ya se la llevaron (' + (extra >= 0 ? '+' : '−') + abaFormatMoney(Math.abs(Math.round(extra))) + ')';
       if (co.error) msg += ' · ' + co.error;
+      if (uTxt.length) msg = (resp.soloUnis ? 'Recibido de ' + prov + ': ' : msg + ' · por unidad: ') + uTxt.join(', ');
       abaShowToast(msg, msg.length > 90 ? 7000 : 3000);
       abaRenderCarne();
       /* Con `diferida` (4d-2, 14/10/2026) la compra se escribe despues: se empuja al
@@ -8715,6 +8752,7 @@ function abaCcGuardar() {
       if (resp.diferida) fetch(ABA_APPS_SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'pedidosFuenteAplicar' }) })
         .catch(function () {}).then(_trasCc);
       else _trasCc();
+      }
     })
     .catch(function () {
       volver('Sin conexión: no se guardó. Tocá Guardar de nuevo cuando vuelva la señal (no se carga dos veces).');
@@ -8784,7 +8822,8 @@ function _abaCcPintarRecibir() {
     h += '<div class="cc-rec-t" id="abaCcSub' + i + '"></div></div>';
   });
   h += '<button type="button" class="cc-b cc-b-add" onclick="abaCcRecOtro()">+ Llegó un corte que no estaba en el pedido</button>';
-  h += '<div class="cc-total"><span>A pagar</span><span id="abaCcTotal">$0</span></div>';
+  h += _abaCcUnisHtml(f);
+  h += '<div class="cc-total"><span>A pagar</span><span id="abaCcTotal">$0</span></div>' + (f.unis && f.unis.length ? '<div class="cc-aclara cc-tot-u" id="abaCcTotU"></div>' : '');
   if (f.remito) h += '<div class="cc-rm-cuadre" id="abaRmCuadre"></div>';
   h += '<div id="abaCcCostos"></div>';
   h += '<div class="cc-form-err" id="abaCcErr"></div>';
@@ -8846,6 +8885,59 @@ function _abaRmEstado() {
     var antes = _abaRm.clave; _abaRm.clave = !!j.clave; _abaRm.ts = Date.now(); _abaRm.vuelo = null;
     if (antes !== _abaRm.clave && abaCcForm && !abaCcForm.sucio && (abaCcForm.modo === 'factura' || abaCcForm.modo === 'recibir')) _abaCcPintarForm();
   }, function () { _abaRm.vuelo = null; _abaRm.ts = Date.now(); if (_abaRm.clave === null) _abaRm.clave = false; });
+}
+/* (v1588, Tadeo 10/12 18:29: «¿por qué separás la morcilla y el chorizo del remito de Carmín?») Lo que el proveedor de
+   carne manda POR UNIDAD viene en el mismo papel: va en esta misma carga. Sale de sus OC abiertas (Pedido o Pendiente,
+   no las de un pedido ya entregado: esas las pregunta Pagar). Al confirmar, la carne se guarda y esas OC se reciben en
+   la misma acción (recepcion_hoja_directo, con su propio id: reintentar no recibe dos veces, y una fila ya Recibida la
+   saltea la base). 0 = no vino: la base cancela esa fila, la OC no queda colgada. Todo entra a la deuda del mismo
+   proveedor. */
+function _abaCcUnisArmar(f) {
+  var prov = _abaCcProvActual(), d = abaCc.data || {}, esCorte = {};
+  if (f.unis && f.unisProv === prov) return f.unis;
+  (d.cortes || []).forEach(function (c) { esCorte[c.abbr] = 1; });
+  var por = {}, orden = [];
+  ((typeof busqueda !== 'undefined' && busqueda && busqueda.ocs) || []).forEach(function (oc) {
+    if (!oc || !oc.abbr || esCorte[oc.abbr] || !oc.r || oc.ent) return;
+    if (oc.est !== 'Pedido' && oc.est !== 'Pendiente') return;
+    if (!prov || String(oc.prov || '').trim().toLowerCase() !== prov.toLowerCase()) return;
+    var u = por[oc.abbr];
+    if (!u) { u = por[oc.abbr] = { abbr: oc.abbr, prod: oc.prod, nom: String(oc.prod || oc.abbr).replace(/^[^—]*—\s*/, ''), ocs: [], pedido: 0, costo: 0 }; orden.push(u); }
+    u.ocs.push(oc); u.pedido = Math.round((u.pedido + (Number(oc.q) || 0)) * 1000) / 1000; u.costo += Number(oc.ct) || 0;
+  });
+  orden.forEach(function (u) { u.precio = u.pedido > 0 ? Math.round(u.costo / u.pedido) : 0; u.llego = String(u.pedido).replace('.', ','); });
+  f.unis = orden; f.unisProv = prov;
+  return orden;
+}
+function _abaCcUniN(u) {
+  var s = String(u && u.llego != null ? u.llego : '').trim();
+  if (s === '') return NaN;
+  var n = Number(s.replace(',', '.'));
+  return isFinite(n) && n >= 0 ? n : NaN;
+}
+function _abaCcUnisHtml(f) {
+  if (!f || (f.modo !== 'factura' && f.modo !== 'recibir')) return '';
+  var us = _abaCcUnisArmar(f); if (!us.length) return '';
+  var h = '<div class="np-label" style="margin-top:12px">Por unidad (no se pesa) · de sus OC</div>' +
+    '<div class="cc-aclara">Viene en el mismo remito y <b>se recibe con esta misma carga</b>. Poné cuántas llegaron; <b>0 si no vino</b> (la OC se cierra).</div><div class="cc-lins" id="abaCcUnis">';
+  us.forEach(function (u, k) {
+    h += '<div class="cc-lin cc-lin-u"><div class="cc-lin-n">' + _abaH(u.nom) + '<br><i>' + _abaH(u.ocs.map(function (o) { return o.oc; }).join(', ')) + ' · pediste ' + _abaH(String(u.pedido).replace('.', ',')) + '</i></div>' +
+      '<input class="cc-in cc-kg" id="abaCcU' + k + '" inputmode="numeric" placeholder="u" value="' + _abaH(u.llego) + '" oninput="abaCcUni(' + k + ',this.value)" aria-label="Unidades de ' + _abaH(u.nom) + ' que llegaron">' +
+      '<span class="cc-pr cc-pr-u">' + abaFormatMoney(u.precio) + '/u</span>' +
+      '<div class="cc-lin-t" id="abaCcUSub' + k + '"></div></div>';
+  });
+  return h + '</div>';
+}
+function abaCcUni(k, v) {
+  var f = abaCcForm; if (!f || !f.unis || !f.unis[k]) return;
+  f.unis[k].llego = v; f.sucio = true;
+  _abaCcTotales();
+}
+/* Recibe lo de por unidad. Mismo id para el mismo formulario: si la red se corta y se toca Confirmar de nuevo, la base
+   devuelve la recepción que ya hizo. */
+function _abaCcRecibirUnis(f, dep, groups) {
+  return _abaHjRpc('recepcion_hoja_directo', { p: { clientOpId: f.coid + '_u', conteos: [], traspasos: [],
+    recepcion: { deposito: dep || 'ustariz', groups: groups, ts: Date.now() } } });
 }
 function _abaRmBloque() {
   var f = abaCcForm; if (!f || (f.modo !== 'factura' && f.modo !== 'recibir')) return '';
@@ -8934,7 +9026,9 @@ function _abaRmCuadre(totCarne) {
   var r = abaCcForm && abaCcForm.remito; if (!r) return '';
   var m = function (v) { return abaFormatMoney(Math.round(v)); }, suma = Math.round(totCarne);
   var t = 'Carne ' + m(totCarne);
-  (r.unis || []).forEach(function (u) { suma += u.importe; t += ' + ' + u.nom + ' ' + m(u.importe) + (u.oc ? ' (' + u.oc + ')' : ' (su OC)'); });
+  /* (v1588) Lo de por unidad sale de lo que dice el formulario (lo que se va a recibir), no de la lectura. */
+  (abaCcForm.unis || []).forEach(function (u) { var n = _abaCcUniN(u); if (!(n > 0)) return; var imp = Math.round(n * u.precio);
+    suma += imp; t += ' + ' + u.nom + ' ' + m(imp) + ' (' + u.ocs.map(function (o) { return o.oc; }).join(', ') + ')'; });
   t += ' = ' + m(suma);
   var es = (r.escritos || []).filter(function (v) { return v > 0; });
   if (!es.length) return t + '. El papel no tiene total legible.';
@@ -8943,11 +9037,16 @@ function _abaRmCuadre(totCarne) {
 }
 function _abaRmAplicar(j) {
   var f = abaCcForm, b = j.borrador || {}, avisos = (b.avisos || []).slice(), n = 0, rec = f.modo === 'recibir', unis = [];
+  /* (v1588) Lo de por unidad que trae el papel va al bloque «Por unidad» de este mismo formulario. Lo que tiene OC
+     abierta y no figura en el papel queda en 0 (no vino), con aviso para que lo mires. */
+  var fU = _abaCcUnisArmar(f), vinoU = {};
   (b.lineas || []).forEach(function (bl) {
     var nom = bl.nombre || bl.desc;
     if (bl.tipo === 'u') {
       unis.push({ nom: nom, importe: Math.round(bl.importe || 0), oc: bl.oc || '' });
-      avisos.push(nom + ': ' + bl.cant + ' u a $' + Math.round(bl.precio || 0).toLocaleString('es-AR') + ' ($' + Math.round(bl.importe || 0).toLocaleString('es-AR') + ') no es carne por kilo: recibila en ' + (bl.oc ? 'su OC (' + bl.oc + ')' : 'su OC') + ', en Compras.');
+      var fu = fU.filter(function (u) { return (bl.abbr && u.abbr === bl.abbr) || (bl.oc && u.ocs.some(function (o) { return o.oc === bl.oc; })); })[0];
+      if (fu) { fu.llego = String(bl.cant).replace('.', ','); vinoU[fu.abbr] = 1; }
+      else avisos.push(nom + ': ' + bl.cant + ' u ($' + Math.round(bl.importe || 0).toLocaleString('es-AR') + ') no tiene una OC abierta de este proveedor: no se recibe acá.');
       return;
     }
     if (!bl.abbr || !(bl.cant > 0)) { if (bl.aviso) avisos.push(bl.aviso); return; }
@@ -8967,6 +9066,11 @@ function _abaRmAplicar(j) {
     var vino = {}; (b.lineas || []).forEach(function (bl) { if (bl.abbr) vino[bl.abbr] = 1; });
     f.lineas.forEach(function (l) { if (l.kgPed > 0 && !vino[l.abbr]) avisos.push(_abaCcNombre(l.abbr) + ' estaba en el pedido y no figura en el remito: queda vacío (no vino).'); });
   }
+  if ((b.lineas || []).length) fU.forEach(function (u) {
+    if (vinoU[u.abbr]) return;
+    u.llego = '0';
+    avisos.push(u.nom + ' (' + u.ocs.map(function (o) { return o.oc; }).join(', ') + ') no figura en el remito: queda en 0 (no vino, la OC se cierra).');
+  });
   if (b.fecha) { var p = String(b.fecha).split('-'); if (p.length === 3) f.fecha = p[2] + '/' + p[1] + '/' + p[0]; }
   if (b.numero && String(f.nota || '').indexOf(b.numero) < 0) f.nota = ('Remito N° ' + b.numero + (f.nota ? ' · ' + f.nota : ''));
   f.remito = { numero: b.numero || '', lineas: n, total: b.total || 0, totalOk: !!b.totalOk, avisos: avisos, simulada: !!j.simulada,
