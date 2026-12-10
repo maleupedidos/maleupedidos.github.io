@@ -87,6 +87,10 @@ const grupoDe = (v, n) => { let g = null; for (const x of v.orden) { if (x.t ===
   chk('el proveedor de la carne no tiene sugerido por unidades en su tarjeta', v.cartas.filter((n) => /Carm[ií]n/i.test(n)).every((n) => !(v.cartasSug || {})[n]), v.cartasSug);
   if (!/Por unidad/i.test(v.carne)) console.log('     (sin sugerido por unidad de la carne hoy: las OC en camino lo cubren)');
   chk('lo que vende por unidad, si hay, va adentro de la tarjeta Carne', !/Por unidad/i.test(v.carne) || /Chorizo|Morcilla/.test(v.carne), v.carne.slice(0, 200));
+  /* El día de pedirle la carne sale del cierre cargado del proveedor (jueves 11:30 → el del miércoles «cerró ayer»), no de
+     un texto fijo. Solo se ve con la tarjeta «Sin cargar». */
+  if (/Sin cargar/.test(v.carne)) chk('la tarjeta Carne dice el cierre cargado, no «martes o miércoles»', !/martes o miércoles/.test(v.carne) && /Se le pide por WhatsApp \((cerró|cierra) /.test(v.carne), v.carne.slice(0, 220));
+  else console.log('     (la carne ya está cargada: el texto del cierre no se ve)');
   const fB = v.falt.filter((x) => /Pedírselo igual/.test(x.b)), fA = v.falt.filter((x) => /Agregar a la compra/.test(x.b));
   console.log('     faltantes:', JSON.stringify(v.falt));
   chk('faltante de un B cerrado: «Pedírselo igual», secundario', !fB.length || fB.every((x) => x.sec), fB);
