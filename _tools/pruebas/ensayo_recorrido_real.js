@@ -226,7 +226,17 @@ const lento = async (bytes) => { if (LENTA) await T(300 + Math.round((bytes || 0
     (D.d.pedidos || []).filter((p) => !p.red && ents.some((E) => E.id === 'ent:' + p.k) && !C.ent[p.k]).forEach(suma);
     const malEsp = C.F.filter((f) => { const fU = pdDe(f.a, 'ustariz'); const e = fU == null ? null : Math.max(0, fU - (pendMio[f.a] || 0)); return e !== f.esp; }).map((f) => f.a + ' pantalla ' + f.esp + ' cuenta ' + (pdDe(f.a, 'ustariz') - (pendMio[f.a] || 0)));
     chk('5: «Contá lo que hay» (' + cuando + '): ' + C.F.length + ' productos, cada esperado = físico de Ustariz − lo de Ustariz que va en el auto (bolsas sin dar y entregas sin hacer)', !malEsp.length && C.F.length > 0, malEsp);
-    chk('5: «Contá lo que hay» (' + cuando + '): el número viene puesto en cada casilla', Object.keys(C.ins).length === C.F.length && C.F.every((f) => String(C.ins[f.a]) === String(f.v)), { ins: C.ins, v: C.F.map((f) => f.a + '=' + f.v) });
+    /* (10/12/2026) Desde el 4/12 se cuenta en «Contá y recibí» (el overlay de cyrAbrir: «Cierra» / «o hay N»), no en
+       casillas del paso. Se abre, cada renglón dice «Esperás N», y se cierra sin guardar. */
+    const O = await pg.evaluate(async () => {
+      mvCyrAbrir();
+      for (let k = 0; k < 120; k++) { const f = document.querySelectorAll('#cyrOv .cyr-f'); if (f.length) break; await new Promise((r) => setTimeout(r, 250)); }
+      const fs = [].map.call(document.querySelectorAll('#cyrOv .cyr-f'), (x) => ({ n: (x.querySelector('.cyr-fn b') || {}).textContent, e: (x.querySelector('.cyr-fe b') || {}).textContent }));
+      const f1 = (window._CYR && window._CYR.f1 || []).length;   /* lo que no se movio desde el ultimo conteo va plegado en «Saltear»: cuenta igual */
+      try { cyrCerrar(); } catch (e) {}
+      return { fs: fs, f1: f1 };
+    });
+    chk('5: «Contá y recibí» (' + cuando + ') trae los ' + C.F.length + ' productos del paso (' + O.f1 + '; ' + O.fs.length + ' abiertos, el resto sin moverse desde el conteo) y cada renglón dice cuánto esperás', O.f1 >= C.F.length && O.fs.length > 0 && O.fs.every((x) => x.n && x.e != null), O.fs.slice(0, 6));
     nota('esperados: ' + C.F.map((f) => f.a + '=' + f.esp + (f.pb ? ' (−' + f.pb + ' en el auto)' : '')).join(' '));
     C.txtPaso = C.txt;
     return C;
@@ -363,6 +373,7 @@ const lento = async (bytes) => { if (LENTA) await T(300 + Math.round((bytes || 0
   await fotoLarga('contar_al_llegar');
 
   /* ---------- 5c. «Recibí lo de stock» → Compras › Recibir de cada proveedor, con las cantidades puestas ---------- */
+  if (await pg.evaluate(() => _mvPasos(_mv.d).some((p) => p.tipo === 'fin'))) {
   await irA('fin'); await T(800);
   await fotoLarga('recibi_lo_de_stock');
   const provsFin = await pg.evaluate(() => { const P = _mvPasos(_mv.d).find((p) => p.tipo === 'fin'); return P.provs.filter((v) => !v.rec && !v.soloPend).map((v) => ({ prov: v.prov, filas: v.filas.map((f) => ({ a: f.a, llega: f.llega, deja: f.deja, n: f.n })) })); });
@@ -389,6 +400,7 @@ const lento = async (bytes) => { if (LENTA) await T(300 + Math.round((bytes || 0
     await pg.evaluate(() => { go('ruta'); switchTab('viernes'); }); await T(1800);
     await irA('fin'); await T(800);
   }
+  } else nota('5c: sin paso «fin» desde el 4/12: lo que llega de los proveedores se recibe dentro de «Contá y recibí»');
 
   /* ---------- «¿Qué te llevás?» ---------- */
   await irA('llegar:casa'); await T(800);
