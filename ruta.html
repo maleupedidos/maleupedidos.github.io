@@ -15106,6 +15106,8 @@ function _mvCarnePasos(d, red, paraDe) {
   C.compras.forEach(function (c) { if (!c || !c.prov) return; if (!porProv[c.prov]) { porProv[c.prov] = []; orden.push(c.prov); } porProv[c.prov].push(c); });
   var hab = (C.habitual || [])[0];
   if (!orden.length && hab && hab.prov) orden.push(hab.prov);
+  var enProv = {};
+  (d.provs || []).forEach(function (v) { (v.lineas || []).forEach(function (l) { if (l.oc) enProv[l.oc] = 1; }); });
   /* La carne de las bolsas sin pieza: la que hay que traer. */
   var faltan = [];
   red.forEach(function (p) { (p.items || []).forEach(function (it) { if (it.pieza && (Number(it.falta) || 0) > 0) faltan.push({ para: paraDe(p), nom: it.nom, kg: Number(it.falta) }); }); });
@@ -15118,8 +15120,17 @@ function _mvCarnePasos(d, red, paraDe) {
     /* (A) Adelantado «entero a hoy»: la carne que todavía no se compró también es de hoy. */
     if (!cs.length && _mvEsElDia(d) && (!dia || dia > _mvHoyIso())) dia = _mvHoyIso();
     var filas = [], total = 0, conTotal = false;
+    /* (1143, Organizador 10/12) Un pedido de carne («Pedida») NO es el remito: la parada queda lista recién con el remito
+       cargado. Pesar pieza por pieza es otro paso, después. */
+    var rem = cs.filter(function (c) { return c.estado !== 'Pedida'; }), ped = cs.filter(function (c) { return c.estado === 'Pedida'; });
+    var pedFilas = [];
+    ped.forEach(function (c) { (c.lineas || []).forEach(function (l) { pedFilas.push({ nom: l.corte || l.a, q: Number(l.kgPed != null ? l.kgPed : l.kg) || 0, id: c.id }); }); });
+    /* Lo que el proveedor de carne vende por unidad (chorizo, morcilla): OC a stock, no se pesan. Las que ya están en una
+       parada de proveedor se quedan ahí (no dos veces). */
+    var ocs = (C.ocs || []).filter(function (o) { return o.prov === prov && !enProv[o.oc]; });
     cs.forEach(function (c) {
       if (c.total != null) { total += Number(c.total) || 0; conTotal = true; }
+      if (c.estado === 'Pedida') return;
       (c.lineas || []).forEach(function (l) {
         var pz = (c.piezas || {})[l.a] || {};
         filas.push({ id: 'carne|' + c.id + '|' + l.a, a: l.a, nom: l.corte || l.a, q: Number(l.kg) || 0, kg: true, auto: true, pzN: Number(pz.n) || 0, pzKg: Number(pz.kg) || 0 });
@@ -15128,7 +15139,7 @@ function _mvCarnePasos(d, red, paraDe) {
     var hoy = dia && dia === _mvHoyIso();
     return { id: 'carne:' + prov, tipo: 'carne', prov: prov, t: 'Retirás de ' + prov, dia: dia, antes: !!dia && dia < d.dia,
       s: 'Carne' + (dia ? ' · ' + (hoy ? 'hoy, ' + _mvDiaTxt(dia).toLowerCase() : _mvDiaTxt(dia)) : '') + (!cs.length && dow != null ? ' (se suele buscar el ' + MV_DIAS[dow] + ')' : ''),
-      compras: cs, filas: filas, faltan: j === 0 ? faltan : [], total: conTotal ? total : null, cargada: cs.length > 0 };
+      compras: rem, ped: ped, pedFilas: pedFilas, ocs: ocs, filas: filas, faltan: j === 0 ? faltan : [], total: conTotal ? total : null, cargada: rem.length > 0 };
   });
 }
 /* (B) Lo que le falta a una bolsa para darla: `sacar` = renglones de un paso del recorrido sin tildar (bloquean); `sin` =
@@ -15493,7 +15504,7 @@ function _mvAccion(d, ps, P, tics, H, i) {
     var F = _mvBolsaFalta(ps, P, tics);
     return { txt: 'Le di la bolsa a ' + _mvE(_mvPrimer(P.rep)), on: 'mvDarBolsa(\'' + _mvE(P.rep).replace(/'/g, "\\'") + '\')', cls: 'mv-dar mv-accion', dis: F.sacar.length > 0 };
   }
-  if (P.tipo === 'carne' && !listo) return { txt: 'Cargar la carne', on: 'mvCargarCarne()', cls: 'mv-sig mv-accion' };
+  if (P.tipo === 'carne' && !listo) return { txt: 'Cargar el remito', on: 'mvCargarRemito(\'' + _mvE(P.prov).replace(/'/g, "\\'") + '\')', cls: 'mv-sig mv-accion' };
   /* (3/12) Las dos paradas que escriben: mientras viaja, «Guardando…» y apagado (un botón que guarda lo dice). */
   /* (4/12/2026) Hecha por los hechos (contado hoy desde otro lado, nada pasa del ideal) pero con un número tocado y sin
      guardar: el botón de guardar vuelve, para corregir. */
@@ -15584,17 +15595,33 @@ function _mvPasoHTML(d, P, i, tics) {
       h += '</ul>';
     }
     if (!P.cargada) {
-      h += '<div class="mv-sub">La carne no es una orden de compra: cuando la retires, cargala pieza por pieza en Recibir › Carne, en el Depósito Ustariz. Con la compra cargada, esta parada queda lista.</div>';
+      if (P.pedFilas.length) {
+        h += '<div class="mv-sub">Lo pedido (' + P.ped.map(function (c) { return _mvE(c.id); }).join(' · ') + '):</div><ul class="mv-filas">';
+        P.pedFilas.forEach(function (f) { h += '<li class="mv-f mv-fb"><span class="mv-q">' + _mvQ(f.q, true) + '</span><span class="mv-n"><b>' + _mvE(f.nom) + '</b></span></li>'; });
+        h += '</ul>';
+      }
+      h += '<div class="mv-sub">Cuando la retires, <b>cargá el remito</b>: con el remito cargado, esta parada queda lista. Pesar pieza por pieza es otro paso, después, en Recibir › Carne.</div>';
     } else {
-      h += '<div class="mv-sub">Cargada: ' + P.compras.map(function (c) { return _mvE(c.id) + ' del ' + _mvE(_mvDiaTxt(c.fecha).toLowerCase()); }).join(' · ') + '.</div><ul class="mv-filas">';
+      h += '<div class="mv-sub">Remito cargado: ' + P.compras.map(function (c) { return _mvE(c.id) + ' del ' + _mvE(_mvDiaTxt(c.fecha).toLowerCase()); }).join(' · ') + '. Esta parada está lista.</div><ul class="mv-filas">';
       P.filas.forEach(function (f) {
         h += '<li class="mv-f mv-fb hecha"><span class="mv-q">' + _mvQ(f.q, true) + '</span><span class="mv-n"><b>' + _mvE(f.nom) + '</b><small>'
-          + (f.pzN ? f.pzN + (f.pzN === 1 ? ' pieza cargada' : ' piezas cargadas') + ' · ' + _mvQ(f.pzKg, true) : 'sin piezas cargadas todavía') + '</small></span></li>';
+          + (f.pzN ? f.pzN + (f.pzN === 1 ? ' pieza pesada' : ' piezas pesadas') + ' · ' + _mvQ(f.pzKg, true) : 'falta pesar (otro paso, en Recibir › Carne)') + '</small></span></li>';
       });
       h += '</ul>';
     }
-    /* (F) «Cargar la carne» es la acción grande del pie; cargada, queda acá como algo para mirar. */
-    return h + (P.cargada ? '<button type="button" class="mv-btn mv-sec mv-full" onclick="mvCargarCarne()">Ver la carne en Recibir</button>' : '');
+    /* (1143) Lo que va por unidad: se recibe como cualquier OC, en Compras › Recibir. No se pesa. */
+    if (P.ocs.length) {
+      var ocFalta = P.ocs.filter(function (o) { return !o.rec; }).length;
+      h += '<div class="mv-sub">Por unidad (no se pesa):</div><ul class="mv-filas">';
+      P.ocs.forEach(function (o) {
+        h += '<li class="mv-f mv-fb' + (o.rec ? ' hecha' : '') + '"><span class="mv-q">' + _mvQ(Number(o.q) || 0) + '</span><span class="mv-n"><b>' + _mvE(o.nom) + '</b><small>'
+          + _mvE(o.oc) + (o.rec ? ' · ya recibido' : ' · se recibe en Compras › Recibir') + '</small></span></li>';
+      });
+      h += '</ul>';
+      if (ocFalta) h += '<button type="button" class="mv-btn mv-sec mv-full" onclick="mvRecibir(\'' + pJs + '\')">Recibir lo que va por unidad</button>';
+    }
+    /* (F) «Cargar el remito» es la acción grande del pie; con el remito, pesar las piezas queda acá. */
+    return h + (P.cargada ? '<button type="button" class="mv-btn mv-sec mv-full" onclick="mvCargarCarne()">Pesar las piezas (Recibir › Carne)</button>' : '');
   }
   if (P.tipo === 'bolsa') {
     /* (879) Lo que el representante ya marcó entregado sin tener la bolsa: va igual, y se avisa. */
@@ -16004,7 +16031,7 @@ function mvSiguiente() {
   if (P.tipo === 'aparte' && !_mvPasoListo(P, tics) && !confirm('Todavía no marcaste que dejaste aparte la bolsa de ' + _mvPrimer(P.rep) + '.\n\n¿Seguís igual?')) return;
   if (P.tipo === 'bolsa' && !P.dada && !P.esp && !confirm('Todavía no le diste la bolsa a ' + _mvPrimer(P.rep) + '.\n\n¿Pasás al siguiente igual?')) return;
   if (P.tipo === 'carne' && !_mvPasoListo(P, tics)) {
-    if (!confirm('Todavía no cargaste la carne de ' + P.prov + '.\n\n¿La cargás después y seguís?')) return;
+    if (!confirm('Todavía no cargaste el remito de ' + P.prov + '.\n\n¿Lo cargás después y seguís?')) return;
     _mvTicSet([P.id + '||listo'], true);
   }
   if (!P.filas.length && (P.tipo === 'dep' || P.tipo === 'prov') && !tics[P.id + '||listo']) _mvTicSet([P.id + '||listo'], true);
@@ -16079,6 +16106,29 @@ function mvPedirIr(prov) {
   });
 }
 /* (C) Compras › Recibir › Carne (`irRecibirCarne`, del panel). */
+/* (1143, Organizador 10/12) «Cargar el remito»: Compras › + NUEVO con el formulario de la carne de ese proveedor. Si hay
+   un pedido de carne («Pedida»), se confirma lo que llegó sobre ese pedido; si no, factura nueva. */
+function mvCargarRemito(prov) {
+  var P = (_mv.d ? _mvPasos(_mv.d) : []).filter(function (x) { return x.tipo === 'carne' && x.prov === prov; })[0];
+  var idPed = P && P.ped && P.ped.length ? P.ped[P.ped.length - 1].id : '';
+  if (typeof window.go !== 'function') { showToast('Abrí Compras › + NUEVO › Cargar el remito'); return; }
+  window.go('busqueda');
+  var n = 0, vista = false;
+  (function esperar() {
+    var cc = window.abaCc;
+    /* Primero la vista de la carne de ese proveedor (es la que trae los datos de la carne), después el formulario. */
+    if (!vista && typeof window._abaCcAVista === 'function') { vista = true; try { window._abaCcAVista(prov); if (typeof window.abaCcCargar === 'function' && !(cc && cc.data)) window.abaCcCargar(); } catch (e) {} }
+    if (vista && typeof window.abaCcAbrir === 'function' && cc && cc.data) {
+      try {
+        if (idPed && typeof window.abaCcRecibir === 'function') window.abaCcRecibir(idPed);
+        else window.abaCcAbrir('', 'factura');
+      } catch (e) { showToast('Abrí Compras › + NUEVO › Cargar el remito'); }
+      return;
+    }
+    if (++n > 100) { showToast('No pude abrir Compras: entrá a mano'); return; }
+    setTimeout(esperar, 150);
+  })();
+}
 function mvCargarCarne() {
   if (typeof window.irRecibirCarne === 'function') { window.irRecibirCarne(); return; }
   showToast('Abrí Compras › Recibir › Carne');
