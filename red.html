@@ -241,6 +241,11 @@
     .prod-info { flex: 1; }
     .prod-name { font-size: .85rem; font-weight: 600; }
     .prod-price { font-size: .78rem; color: #666; }
+    .prod-queda { font-size: .74rem; font-weight: 700; color: #1E6B2E; }
+    .prod-queda:empty { display: none; }
+    .prod-queda.fin { color: #8A5A00; }
+    .prod-queda.sin { color: #8A5A00; font-weight: 600; }
+    .prod-queda.mal { color: #B23A1E; }
     .prod-cat { font-size: .7rem; color: #e65100; font-weight: 700; margin-top: .8rem; padding-top: .4rem; border-top: 2px solid #fff3e0; text-transform: uppercase; }
     .qty-ctrl { display: flex; align-items: center; gap: .4rem; }
     .qty-btn { width: 40px; height: 40px; border-radius: 50%; border: 2px solid #e65100; background: #fff; color: #e65100; font-size: 1.1rem; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; }
@@ -6477,6 +6482,66 @@ function redProxViernesISO() {
 function redISO(f) {
   return f.getFullYear() + '-' + String(f.getMonth() + 1).padStart(2, '0') + '-' + String(f.getDate()).padStart(2, '0');
 }
+/* (1139, 10/12/2026) LO QUE QUEDA PARA ESA ENTREGA. Tadeo, 15:42: «para los autopedidos de los representantes post 12hs
+   de jueves, tiene que aparecerle stock limitado (stock inicial en depósitos + el pedido de stock para los depósitos)».
+   Pasado el pedido al proveedor, `red_stock_semana_pantalla` dice cuánto queda de cada producto para la fecha elegida
+   (la misma cuenta del alta: lo libre + lo que viene en las OC a depósito). Cada producto limitado muestra «quedan N» y
+   el «+» no pasa de ahí; lo que no alcanza no se pierde: se ofrece pasar el pedido al viernes siguiente, que no tiene
+   límite. Sin respuesta de la base no se limita nada (como antes: la OC «TARDÍO»). */
+var RED_QUEDAN = { fecha: '', lim: false, q: {}, proxima: '', pidiendo: '' };
+function _redIdAbbr(id) { for (var k in ABBR_TO_ID) if (ABBR_TO_ID[k] === Number(id)) return k; return ''; }
+function _redDiaTxt(iso) {
+  var p = String(iso || '').split('-'); if (p.length < 3) return '';
+  var d = new Date(+p[0], +p[1] - 1, +p[2]);
+  return ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'][d.getDay()] + ' ' + p[2] + '/' + p[1];
+}
+/* Lo que el pedido ya lleva de ese producto: lo suelto más lo de los combos. */
+function _redUsa(id) {
+  var n = cart[id] || 0;
+  (redComboCart || []).forEach(function (inst) { _redComboItems(inst).forEach(function (ci) { if (ci.id === Number(id)) n += ci.qty * inst.qty; }); });
+  return n;
+}
+function _redQueda(id) {
+  if (!RED_QUEDAN.lim) return null;
+  var fd = $id('f-dia'); if (!fd || fd.value !== RED_QUEDAN.fecha) return null;
+  var a = _redIdAbbr(id); if (!a || !(a in RED_QUEDAN.q)) return null;
+  return Number(RED_QUEDAN.q[a]) || 0;
+}
+function _redQuedanPedir() {
+  var fd = $id('f-dia'), f = fd && fd.value; if (!f) return;
+  if (RED_QUEDAN.pidiendo === f) return;
+  RED_QUEDAN.pidiendo = f;
+  _redEfRpc('red_stock_semana_pantalla', { p: { fecha: f } }).then(function (d) {
+    if (RED_QUEDAN.pidiendo === f) RED_QUEDAN.pidiendo = '';
+    if (!d || !d.ok || ($id('f-dia') || {}).value !== f) return;
+    RED_QUEDAN = { fecha: f, lim: !!d.limitado, q: d.quedan || {}, proxima: d.proxima || '', pidiendo: '' };
+    try { _redQuedanPintar(); } catch (e) {}
+  }).catch(function () { if (RED_QUEDAN.pidiendo === f) RED_QUEDAN.pidiendo = ''; });
+}
+function _redQuedanPintar() {
+  PRODUCTOS.forEach(function (p) {
+    var el = $id('queda-' + p.id); if (!el) return;
+    var q = _redQueda(p.id), usa = _redUsa(p.id);
+    if (q === null) { el.textContent = ''; el.className = 'prod-queda'; return; }
+    var libre = q - usa;
+    if (usa > q) { el.textContent = 'Quedan ' + q + ' para el ' + _redDiaTxt(RED_QUEDAN.fecha) + ': sacá ' + (usa - q); el.className = 'prod-queda mal'; }
+    else if (q <= 0) { el.textContent = 'Sin stock para el ' + _redDiaTxt(RED_QUEDAN.fecha) + ' · pedilo para el ' + _redDiaTxt(RED_QUEDAN.proxima); el.className = 'prod-queda sin'; }
+    else { el.textContent = libre > 0 ? (libre === 1 ? 'Queda 1' : 'Quedan ' + libre) : 'No quedan más'; el.className = 'prod-queda' + (libre <= 0 ? ' fin' : ''); }
+  });
+}
+/* El «+» que pasa lo que queda: se ofrece llevar el pedido al viernes siguiente. */
+function _redOfrecerProxima(p, q) {
+  if (!RED_QUEDAN.proxima) { redToast('No quedan más ' + p.nombre + ' para el ' + _redDiaTxt(RED_QUEDAN.fecha)); return false; }
+  var msg = (q > 0 ? 'Para el ' + _redDiaTxt(RED_QUEDAN.fecha) + ' quedan ' + q + ' ' + p.nombre + '.'
+                   : 'No hay ' + p.nombre + ' para el ' + _redDiaTxt(RED_QUEDAN.fecha) + '.')
+    + '\n\n¿Pasamos este pedido al ' + _redDiaTxt(RED_QUEDAN.proxima) + '? Ahí se pide sin límite.';
+  if (!confirm(msg)) return false;
+  var fd = $id('f-dia'); fd.value = RED_QUEDAN.proxima;
+  RED_QUEDAN.lim = false; RED_QUEDAN.fecha = '';
+  _redQuedanPintar(); _redQuedanPedir();
+  redToast('Pedido para el ' + _redDiaTxt(fd.value));
+  return true;
+}
 var redApCoid = '';   // el id del pedido en curso: el reintento manda el mismo y no duplica
 function showNuevoPedido() {
   // Primer barrio cubierto como default
@@ -6498,13 +6563,16 @@ function showNuevoPedido() {
       _redEfRpc('red_arranque_pantalla', {}).then(function (a) {
         if (!a || !a.ok || !a.hasta || !a.hoy) return;
         fd.min = a.hoy;
-        if (fd.dataset.arr !== '1') { fd.value = a.hoy; fd.dataset.arr = '1'; }
+        if (fd.dataset.arr !== '1') { fd.value = a.hoy; fd.dataset.arr = '1'; _redQuedanPedir(); }
         var ay = $id('fld-dia'), n = ay && ay.querySelector('.red-arr-nota');
         if (ay && !n) { n = document.createElement('div'); n.className = 'red-arr-nota'; n.style.cssText = 'font-size:12px;color:var(--ink3,#666);margin-top:4px'; ay.appendChild(n); }
         if (n) { var p = a.hasta.split('-'); n.textContent = 'Hasta el ' + p[2] + '/' + p[1] + ' podés cargar pedidos con entrega desde hoy.'; }
       }).catch(function () {});
     }
   }
+  /* (1139) lo que queda para esa entrega; se vuelve a pedir si cambia la fecha */
+  if (fd && !fd.dataset.quedan) { fd.dataset.quedan = '1'; fd.addEventListener('change', function () { _redQuedanPintar(); _redQuedanPedir(); }); }
+  _redQuedanPedir();
   redCarneCargar();
   showScreen('nuevo');
 }
@@ -6697,7 +6765,7 @@ function renderProducts() {
       html += '<div class="prod-cat">' + p.cat + '</div>';
     }
     html += '<div class="prod-row">' +
-      '<div class="prod-info"><div class="prod-name">' + p.nombre + '</div><div class="prod-price">' + ars(p.precio) + '</div></div>' +
+      '<div class="prod-info"><div class="prod-name">' + p.nombre + '</div><div class="prod-price">' + ars(p.precio) + '</div><div class="prod-queda" id="queda-' + p.id + '"></div></div>' +
       '<div class="qty-ctrl">' +
         '<button class="qty-btn" onclick="changeQty(' + p.id + ',-1)">-</button>' +
         '<span class="qty-val" id="qty-' + p.id + '">0</span>' +
@@ -6706,11 +6774,20 @@ function renderProducts() {
     '</div>';
   });
   grid.innerHTML = html;
+  try { _redQuedanPintar(); } catch (e) {}
 }
 
 function changeQty(id, delta) {
   const cur = cart[id] || 0;
   const next = Math.max(0, cur + delta);
+  /* (1139) No más de lo que queda para esa entrega: lo que no alcanza se ofrece para el viernes siguiente. */
+  if (delta > 0) {
+    const q = _redQueda(id);
+    if (q !== null && _redUsa(id) + delta > q) {
+      const p = PRODUCTOS.filter(x => x.id === Number(id))[0] || { nombre: 'ese producto' };
+      if (!_redOfrecerProxima(p, q)) return;
+    }
+  }
   if (next === 0) delete cart[id]; else cart[id] = next;
   $id('qty-' + id).textContent = next;
   updateCart();
@@ -6722,6 +6799,7 @@ function updateCart() {
   $id('sec-resumen').classList.toggle('hidden', count === 0);
   $id('btn-enviar').disabled = count === 0;
   if (count > 0) renderSummary();
+  try { _redQuedanPintar(); } catch (e) {}
 
   // Sticky bar: total en vivo
   const sticky = $id('cart-sticky');
@@ -6813,6 +6891,15 @@ function validateNuevo() {
     $id('fld-telefono').classList.add('invalid'); ok = false;
   }
   if (!pago) { redToast('Elegí un método de pago'); ok = false; }
+  /* (1139) Lo que pasa lo que queda para esa entrega (cambió la fecha, o llegó la cuenta después de cargar). */
+  const _pasan = PRODUCTOS.filter(p => { const q = _redQueda(p.id); return q !== null && _redUsa(p.id) > q; });
+  if (_pasan.length) {
+    _redQuedanPintar();
+    const p = _pasan[0], q = _redQueda(p.id);
+    redToast((q > 0 ? 'De ' + p.nombre + ' quedan ' + q : 'No hay ' + p.nombre) + ' para el ' + _redDiaTxt(RED_QUEDAN.fecha) + '. Bajalo o pasá el pedido al ' + _redDiaTxt(RED_QUEDAN.proxima) + '.');
+    try { $id('queda-' + p.id).scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+    ok = false;
+  }
   if (redCon.preguntar && !redCon.v) {   /* (1128) */
     $id('fld-conocio').classList.add('invalid'); ok = false;
     try { $id('fld-conocio').scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
