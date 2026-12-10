@@ -775,6 +775,12 @@ select,input[type="number"]{font-size:16px}
 .cc-acc{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
 .cc-form{margin:8px;background:#F2E8C7;border-radius:10px;padding:12px}
 .cc-aclara{font-size:12px;color:#7A4A4A;margin:-2px 0 8px;line-height:1.4}
+.cc-rm{margin:4px 0 12px}
+.cc-rm-b{display:flex;align-items:center;justify-content:center;width:100%;box-sizing:border-box;min-height:48px;font-weight:800;cursor:pointer;background:#331C1C;color:#fff;border-radius:10px}
+.cc-rm-lee{opacity:.7;cursor:progress}
+.cc-rm-res{margin:0 0 12px;padding:10px 12px;border-radius:10px;background:#EEF6EE;border:1px solid #9CC79C;font-size:13px;line-height:1.45}
+.cc-rm-ojo{background:#FFF6E5;border-color:#E2B866}
+.cc-rm-av{margin-top:4px}
 .cc-in{width:100%;min-height:44px;padding:9px 10px;border:2px solid #E8DFC4;border-radius:8px;font-family:inherit;font-size:16px;font-weight:700;text-align:right;outline:none;background:#fff;color:#331C1C}
 .cc-in:focus{border-color:#F07D47}
 .cc-in-txt{text-align:left;font-weight:600}
@@ -8438,6 +8444,7 @@ function _abaCcPintarForm() {
   var esPed = f.modo === 'pedido';
   var h = '<div class="cc-form" id="abaCcFormIn">';
   h += '<div class="pago-form-title">' + (esPed ? (f.id ? 'Corregir el pedido ' + _abaH(f.id) : 'Pedido de carne') : (f.id ? 'Corregir la compra ' + _abaH(f.id) : 'Factura de carne (sin pedido)')) + '</div>';
+  h += _abaRmBloque();
   h += '<div class="np-field"><div class="np-label">Proveedor</div><select class="np-select" id="abaCcProv" onchange="abaCcProv(this.value)">';
   provs.forEach(function (p) { h += '<option value="' + _abaH(p) + '"' + (f.prov === p ? ' selected' : '') + '>' + _abaH(p) + '</option>'; });
   h += '<option value="__otro"' + (f.prov === '__otro' ? ' selected' : '') + '>Otro proveedor…</option></select>';
@@ -8730,6 +8737,7 @@ function _abaCcPintarRecibir() {
   if (!box || !f || !d) return;
   var h = '<div class="cc-form" id="abaCcFormIn">';
   h += '<div class="pago-form-title">Confirmar lo que llegó · ' + _abaH(f.id) + ' · ' + _abaH(_abaMarca(f.prov)) + '</div>';
+  h += _abaRmBloque();
   h += '<div class="cc-aclara">Cargá el <b>peso NETO</b> de la etiqueta de cada caja (no el bruto: la caja y la bolsa no se pagan). Lo que llegó es lo que le debés al proveedor. Un corte que no vino, dejalo vacío.</div>';
   h += '<div class="np-field"><div class="np-label">Día que llegó (dd/mm/aaaa)</div>' +
     '<input class="cc-in cc-in-txt" id="abaCcFecha" inputmode="numeric" placeholder="dd/mm/aaaa" value="' + _abaH(f.fecha) + '" oninput="abaCcCampo(\'fecha\', this.value)"></div>';
@@ -8785,6 +8793,134 @@ function abaCcRecOtro() {
   l.precio = _abaCcPrecioSugerido(l);
   f.sucio = true;
   _abaCcPintarRecibir();
+}
+
+/* LA FOTO DEL REMITO (10/12/2026, caja j3b). «Cargar el remito» → foto → la función `leer-remito` (Supabase) la lee y
+   arma el borrador → se llena este mismo formulario → Lucas revisa y confirma. No se guarda nada sin su «Confirmar».
+   Los importes se emparejan por kilos × lista (en el remito de Carmín estaban un renglón corridos) y el total NO se copia:
+   es la suma, y si el escrito se lee de dos formas o no coincide, se avisa arriba. El botón aparece solo si la función
+   dice que la clave está enchufada (`estado`), o con la marca de prueba `localStorage.maleu_remito_prueba = '1'`, que
+   además pide la lectura SIMULADA (el remito 0002-00000196): sirve para probar el circuito sin la clave ni gastar. */
+var _abaRm = { clave: null, ts: 0, vuelo: null, leyendo: false };
+function _abaRmPrueba() { try { return localStorage.getItem('maleu_remito_prueba') === '1'; } catch (e) { return false; } }
+function _abaRmFetch(body, ms) {
+  if (typeof _sbPermiso !== 'function') return Promise.reject(new Error('sin permiso de la base'));
+  return Promise.resolve(_sbPermiso(true)).then(function (sb) {
+    if (!sb) throw new Error('sin permiso de la base');
+    var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    var t = ctl ? setTimeout(function () { ctl.abort(); }, ms || 15000) : null;
+    return fetch(sb.url + '/functions/v1/leer-remito', { method: 'POST', signal: ctl ? ctl.signal : undefined,
+      headers: { apikey: sb.key, Authorization: 'Bearer ' + sb.token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { if (t) clearTimeout(t); if (!r.ok || !j || !j.ok) throw new Error((j && j.err) || ('la lectura contestó ' + r.status)); return j; }); },
+            function (e) { if (t) clearTimeout(t); throw (e && e.name === 'AbortError') ? new Error('tardó demasiado') : e; });
+  });
+}
+/* Una vez por apertura (y de nuevo a los 30 min): ¿está la clave? Al saberlo, repinta el formulario si nadie tocó nada. */
+function _abaRmEstado() {
+  if (_abaRm.clave !== null && Date.now() - _abaRm.ts < 30 * 60000) return;
+  if (_abaRm.vuelo) return;
+  _abaRm.vuelo = _abaRmFetch({ accion: 'estado' }, 10000).then(function (j) {
+    var antes = _abaRm.clave; _abaRm.clave = !!j.clave; _abaRm.ts = Date.now(); _abaRm.vuelo = null;
+    if (antes !== _abaRm.clave && abaCcForm && !abaCcForm.sucio && (abaCcForm.modo === 'factura' || abaCcForm.modo === 'recibir')) _abaCcPintarForm();
+  }, function () { _abaRm.vuelo = null; _abaRm.ts = Date.now(); if (_abaRm.clave === null) _abaRm.clave = false; });
+}
+function _abaRmBloque() {
+  var f = abaCcForm; if (!f || (f.modo !== 'factura' && f.modo !== 'recibir')) return '';
+  _abaRmEstado();
+  var h = '', r = f.remito;
+  if (_abaRm.clave || _abaRmPrueba()) {
+    h += '<div class="cc-rm"><label class="cc-b cc-rm-b' + (_abaRm.leyendo ? ' cc-rm-lee' : '') + '" id="abaRmBtn">' +
+      (_abaRm.leyendo ? 'Leyendo el remito… (puede tardar medio minuto)' : (r ? '📷 Volver a leer otra foto' : '📷 Sacale una foto al remito')) +
+      '<input type="file" accept="image/*" capture="environment" id="abaRmIn" style="display:none"' + (_abaRm.leyendo ? ' disabled' : '') + ' onchange="abaRmFoto(this)"></label>' +
+      (r ? '' : '<div class="cc-aclara" style="margin:6px 0 0">Te llena los kilos y los precios de la foto. Revisalos contra el papel antes de confirmar.</div>') + '</div>';
+  }
+  if (r) {
+    h += '<div class="cc-rm-res' + (r.avisos.length ? ' cc-rm-ojo' : '') + '" id="abaRmRes"><b>' + (r.simulada ? 'LECTURA DE PRUEBA (no es tu foto) · ' : '') +
+      'Leído del remito' + (r.numero ? ' N° ' + _abaH(r.numero) : '') + '</b>: ' + r.lineas + ' renglones, suma $' + Math.round(r.total).toLocaleString('es-AR') +
+      (r.totalOk ? ' = el total escrito ✓' : '') + '.';
+    r.avisos.forEach(function (a) { h += '<div class="cc-rm-av">⚠ ' + _abaH(a) + '</div>'; });
+    h += '<div class="cc-rm-av" style="color:var(--text-2,#666)">Revisá cada renglón contra el papel. Nada se guarda hasta que toques Confirmar.</div></div>';
+  }
+  return h;
+}
+/* La foto se achica a 1600 px en JPEG antes de mandarla: una del celular pesa 3-5 MB y la letra se lee igual. */
+function _abaRmAchicar(file) {
+  return new Promise(function (ok, mal) {
+    var rd = new FileReader();
+    rd.onerror = function () { mal(new Error('no pude abrir la foto')); };
+    rd.onload = function () {
+      var img = new Image();
+      img.onerror = function () { mal(new Error('ese archivo no es una foto que pueda leer')); };
+      img.onload = function () {
+        var M = 1600, k = Math.min(1, M / Math.max(img.width, img.height));
+        var cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+        ok(cv.toDataURL('image/jpeg', 0.85).split(',')[1]);
+      };
+      img.src = rd.result;
+    };
+    rd.readAsDataURL(file);
+  });
+}
+function abaRmFoto(inp) {
+  var f = abaCcForm, d = abaCc.data, file = inp && inp.files && inp.files[0];
+  if (!f || !d || !file || _abaRm.leyendo) return;
+  var prov = _abaCcProvActual();
+  var cortes = (d.cortes || []).map(function (c) { return { abbr: c.abbr, nombre: _abaCcNombre(c.abbr), precio: Number(_abaCcPrecioSugerido({ abbr: c.abbr, det: '' })) || 0 }; });
+  var esCorte = {}; cortes.forEach(function (c) { esCorte[c.abbr] = 1; });
+  /* Lo que ese proveedor manda por unidad (morcilla, chorizo): sale de sus OCs, y se recibe en su OC, no acá. */
+  var unidades = [], vista = {};
+  (typeof busqueda !== 'undefined' && busqueda && busqueda.ocs || []).forEach(function (oc) {
+    if (!oc || !oc.abbr || esCorte[oc.abbr] || vista[oc.abbr]) return;
+    if (String(oc.prov || '').trim().toLowerCase() !== String(prov || '').trim().toLowerCase()) return;
+    vista[oc.abbr] = 1; unidades.push({ abbr: oc.abbr, nombre: String(oc.prod || oc.abbr).replace(/^[^—]*—\s*/, ''), precio: Number(oc.ct) || 0, oc: oc.oc || '' });
+  });
+  _abaRm.leyendo = true; _abaCcPintarForm();
+  var simulado = _abaRmPrueba() && !_abaRm.clave;
+  (simulado ? Promise.resolve('') : _abaRmAchicar(file)).then(function (b64) {
+    return _abaRmFetch({ accion: 'leer', simulado: simulado, imagen: b64, mime: 'image/jpeg', proveedor: prov, cortes: cortes, unidades: unidades }, 120000);
+  }).then(function (j) {
+    _abaRm.leyendo = false;
+    if (abaCcForm !== f) return;
+    _abaRmAplicar(j);
+  }, function (e) {
+    _abaRm.leyendo = false;
+    if (abaCcForm === f) _abaCcPintarForm();
+    abaShowToast('No pude leer el remito (' + ((e && e.message) || e) + '): cargalo a mano');
+  });
+}
+function _abaRmAplicar(j) {
+  var f = abaCcForm, b = j.borrador || {}, avisos = (b.avisos || []).slice(), n = 0, rec = f.modo === 'recibir';
+  (b.lineas || []).forEach(function (bl) {
+    var nom = bl.nombre || bl.desc;
+    if (bl.tipo === 'u') {
+      avisos.push(nom + ': ' + bl.cant + ' u a $' + Math.round(bl.precio || 0).toLocaleString('es-AR') + ' ($' + Math.round(bl.importe || 0).toLocaleString('es-AR') + ') no es carne por kilo: recibila en ' + (bl.oc ? 'su OC (' + bl.oc + ')' : 'su OC') + ', en Compras.');
+      return;
+    }
+    if (!bl.abbr || !(bl.cant > 0)) { if (bl.aviso) avisos.push(bl.aviso); return; }
+    if (bl.aviso) avisos.push(nom + ': ' + bl.aviso);
+    var kg = String(bl.cant).replace('.', ','), pre = bl.precio ? String(Math.round(bl.precio)) : '';
+    var l = f.lineas.filter(function (x) { return x.abbr === bl.abbr && !x.det; })[0];
+    if (!l) {
+      l = rec ? { abbr: bl.abbr, det: '', kgPed: 0, cajas: [''], kg: '', precio: '', precioPed: '', tocado: false, nuevo: true }
+              : { abbr: bl.abbr, det: '', kg: '', precio: '', tocado: false, nuevo: true };
+      f.lineas.push(l);
+    }
+    if (rec) { l.cajas = [kg]; _abaCcRecKg(l); } else l.kg = kg;
+    if (pre) { l.precio = pre; l.tocado = true; }
+    n++;
+  });
+  if (rec && (b.lineas || []).length) {
+    var vino = {}; (b.lineas || []).forEach(function (bl) { if (bl.abbr) vino[bl.abbr] = 1; });
+    f.lineas.forEach(function (l) { if (l.kgPed > 0 && !vino[l.abbr]) avisos.push(_abaCcNombre(l.abbr) + ' estaba en el pedido y no figura en el remito: queda vacío (no vino).'); });
+  }
+  if (b.fecha) { var p = String(b.fecha).split('-'); if (p.length === 3) f.fecha = p[2] + '/' + p[1] + '/' + p[0]; }
+  if (b.numero && String(f.nota || '').indexOf(b.numero) < 0) f.nota = ('Remito N° ' + b.numero + (f.nota ? ' · ' + f.nota : ''));
+  f.remito = { numero: b.numero || '', lineas: n, total: b.total || 0, totalOk: !!b.totalOk, avisos: avisos, simulada: !!j.simulada };
+  f.sucio = true;
+  _abaCcPintarForm();
+  var res = document.getElementById('abaRmRes');
+  if (res && res.scrollIntoView) { try { res.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {} }
 }
 
 function abaCcAnular(id) {
