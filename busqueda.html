@@ -8878,8 +8878,24 @@ function _abaHjCalc(x, f) {
   var por = {}, resto = m;
   if (x.dd) { x.dd.otros.slice(0, -1).forEach(function (d) { var v = Math.max(0, Math.min(resto, Number((f.o || {})[d]) || 0)); por[d] = v; resto = Math.round((resto - v) * 1000) / 1000; }); por[x.dd.otro] = Math.max(0, resto); }
   var cam = 0; ((_abaHjCam[_abaHj.prov] || {}).porAbbr || {})[x.abbr] && _abaHjCam[_abaHj.prov].porAbbr[x.abbr].forEach(function (c) { if (f.cam[c.k]) cam += c.q; });
-  var rec = Math.round((f.l + x.pq + cam) * 1000) / 1000;
+  var rec = Math.round((f.l + x.pq + cam + (Number(f.boAp) || 0)) * 1000) / 1000;   /* (1135) + lo que se fue en las bolsas */
   return { t: t, u: u, m: m, por: por, cam: cam, rec: rec, ped: x.g.totalQty, dif: Math.round((rec - x.g.totalQty) * 1000) / 1000 };
+}
+/* (10/12/2026, 1135) LO QUE SE FUE EN LAS BOLSAS DESDE ESTA COMPRA. La bolsa que se dio antes de recibir se llevó parte de
+   la compra directo del auto: eso no llega a casa. «Llega» arranca en lo que de verdad llega (lo pedido − lo de las bolsas)
+   y la compra igual queda recibida entera: `rec` le vuelve a sumar lo de las bolsas, y la base lo resta de lo que entra al
+   freezer. Una vez por renglón; si «Llega» se tocó a mano, no se corre. */
+function _abaHjDeOc(prov, P) {
+  if (!_abaHj || _abaHj.prov !== prov) return false;
+  var m = (_abaHjCam[prov] || {}).deOC || {}, cambio = false;
+  (P || []).forEach(function (x) {
+    var f = _abaHj.f[x.abbr]; if (!f || f.boAp != null) return;
+    var bo = Math.round(Math.min(Number(m[x.abbr]) || 0, x.rep) * 1000) / 1000;
+    if (!(bo > 0)) return;
+    f.boAp = bo; cambio = true;
+    if (!f.lMano) f.l = Math.max(0, Math.round((f.l - bo) * 1000) / 1000);
+  });
+  return cambio;
 }
 /* Lo entregado HOY desde el depósito, de los productos de la hoja: candidatos a «salió del auto». */
 function _abaHjCaminoCargar(prov, P) {
@@ -8908,17 +8924,15 @@ function _abaHjCaminoCargar(prov, P) {
           var k = so.channel + '|' + so.order_number; if (propios[k]) return;
           (por[x.product_sku] = por[x.product_sku] || []).push({ k: k, cli: so.customer_name || '', canal: so.channel, n: so.order_number, q: Math.min(d, Number(x.quantity) || d) });
         });
-        /* (27/11/2026, 878) Las bolsas de Red dadas hoy también bajaron el freezer: si salieron de lo que vino en el auto,
-           son «salió del auto» igual que una entrega. Del depósito que recibe (o sin depósito anotado). */
-        var depR = (_abaHj && _abaHj.prov === prov && _abaHj.dep) || '';
+        /* (10/12/2026, 1135) Las bolsas de Red ya NO son «salió del auto». Lo que una bolsa se llevó de una compra sin recibir
+           no bajó el freezer: quedó anotado como salida de la compra (`deOC` de compras_llegadas_pantalla, por producto).
+           Lo de la bolsa que salió del freezer estaba de verdad en el freezer. */
+        var deOC = {};
         return (typeof _comprasLlegadas === 'function' ? _comprasLlegadas(true) : Promise.resolve(null)).then(function (ll) {
-          ((ll && ll.bolsas) || []).forEach(function (b) {
-            if (skus.indexOf(b.sku) < 0 || !(Number(b.q) > 0)) return;
-            if (depR && b.dep && b.dep !== depR) return;
-            (por[b.sku] = por[b.sku] || []).push({ k: 'bolsa|' + b.k, cli: b.cli || '', canal: 'Red', n: b.n, q: Number(b.q), bolsa: b.rep || 'representante' });
-          });
+          deOC = (ll && ll.deOC) || {};
         }, function () {}).then(function () {
-          _abaHjCam[prov] = { t: Date.now(), porAbbr: por };
+          _abaHjCam[prov] = { t: Date.now(), porAbbr: por, deOC: deOC };
+          _abaHjDeOc(prov, P);
           _abaHjCamAuto(prov);
           if (abaCurrentTab === 'recibir' && _abaHj && _abaHj.prov === prov) abaRenderRecibir(true);
         });
@@ -9021,6 +9035,7 @@ function abaRenderRecibir(forzar) {
   _abaHjBolsasPedir();   /* (4/12) las bolsas sin dar, para la línea gris debajo de «Había» */
   /* UST sin tocar se acomoda a lo que llegó después (los destinos de las OC, 680): MO = lo que dice la OC. */
   _abaHjCamAuto(prov);   /* (27/11) «Había» negativo: lo que salió del auto, tildado (si ya estaba en la copia) */
+  _abaHjDeOc(prov, P);   /* (1135) lo que se fue en las bolsas desde esta compra, con la copia que ya estaba */
   P.forEach(function (x) { var f = S.f[x.abbr]; if (f && f.uAuto) f.u = _abaHjUAuto(x, f); });
   if (typeof _abaDestPedir === 'function') { try { _abaDestPedir(); } catch (e) {} }
   _abaHjCaminoCargar(prov, P);
@@ -9093,6 +9108,7 @@ function _abaHjFilaHtml(x, f) {
   var notas = [];
   if (x.vivos.length) notas.push('incluye ' + x.vivos.map(function (v) { return _abaCant(v.q, '') + ' de ' + _abaH(v.cli) + ' #' + _abaH(v.n); }).join(', ') + ' (reservado)');
   if (x.pasa.length) notas.push(_abaCant(x.pq, '') + ' ya entregado' + (x.pq === 1 ? '' : 's') + ' (pasamanos, no va al depósito)');
+  if (f.boAp > 0) notas.push(_abaCant(f.boAp, '') + ' se fueron en las bolsas de Red (no llegan a casa)');   /* (1135) */
   /* (845) Lo que esta compra cubría: el reparto sugerido ya lo manda al freezer de cada pedido. */
   if (x.cubPed && x.cubPed.length) notas.push('cubre ' + x.cubPed.map(function (c) { return _abaCant(c.q, '') + ' de ' + _abaH(c.h + ' #' + c.n) + (c.cliente ? ' ' + _abaH(c.cliente) : '') + ' (' + _abaH(_abaHjSigla(c.dep)) + ')'; }).join(', '));
   var cam = ((_abaHjCam[_abaHj.prov] || {}).porAbbr || {})[x.abbr] || [];

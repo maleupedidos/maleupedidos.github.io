@@ -345,11 +345,16 @@ const rpc = (fn, p) => ev(`(async function(){ var sb=await _sbPermiso(true); if(
      PCC de #2593 salió de Moresco con la OC-7108 sin recibir, porque la bolsa marca el handoff ANTES de calcular. La base
      arma un Red PRUEBA con la bolsa ya dada y `w` ustariz, una OC PRUEBA a ustariz que llega hoy y stock solo en «prueba»;
      calcula la bolsa y deshace todo. Bien = sale de ustariz; mal = saltó a «prueba». */
-  await paso('la bolsa no salta de freezer si una OC de hoy la cubre (con la bolsa ya dada)', async () => {
+  await paso('la bolsa sale de la OC de hoy que la cubre, no del freezer (con la bolsa ya dada)', async () => {
     const r = await rpc('robot_bolsa_w_probar', {});
     if (!r || r.http >= 300) return { ok: false, detalle: 'la base contestó ' + (r && r.http) + ' ' + String((r && (r.message || r.texto)) || '').slice(0, 150) };
     if (r.error) return { ok: false, detalle: 'no se pudo armar la prueba: ' + String(r.error).slice(0, 160) };
-    return { ok: !!r.ok, detalle: r.ok ? 'sale de ustariz (la OC de hoy la cubre) · se deshizo' : 'SALTÓ a ' + r.sale_de + ' (tenía que salir de ustariz): ' + JSON.stringify(r.movs).slice(0, 160) };
+    /* (10/12/2026, 1135) Y sale DE LA OC: ustariz está en 0, así que el libro no se mueve (q 0) y queda anotado `deOC`. */
+    const us = (r.movs || []).filter((m) => m.a === 'PRUEBA' && m.d === 'ustariz');
+    const deOC = us.reduce((s, m) => s + (Number(m.deOC) || 0), 0), baja = us.reduce((s, m) => s + (Number(m.q) || 0), 0);
+    const ok = !!r.ok && deOC === 1 && baja === 0;
+    return { ok, detalle: !r.ok ? 'SALTÓ a ' + r.sale_de + ' (tenía que salir de ustariz): ' + JSON.stringify(r.movs).slice(0, 160)
+      : ok ? 'sale de la OC de hoy (ustariz no se mueve) · se deshizo' : 'el freezer se movió ' + baja + ' (tenía que salir de la OC): ' + JSON.stringify(r.movs).slice(0, 160) };
   }, { escribe: true, topeMs: 20000 });
 
   /* AJUSTES SIN APPS SCRIPT (4/11/2026, Supa 437). El robot no ve Ajustes (están los usuarios y los PIN): la base corre
