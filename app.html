@@ -20890,7 +20890,7 @@ function _leerVersion(app){
    "El HTML no sabe que version es" dejo de ser cierto: el build le escribe
    adentro el CACHE_NAME de sw-panel.js, el mismo que deploy.sh obliga a subir en
    cada cambio. Si lo publicado dice otra cosa, esta pagina es vieja. Punto. */
-var _APP_CN_PAGINA='maleu-panel-v1594';
+var _APP_CN_PAGINA='maleu-panel-v1595';
 
 /* Devuelve [{k,v}] si lo publicado no es lo que esta pagina corre. */
 function _chequearVersiones(){
@@ -90492,6 +90492,9 @@ function entregarAVendedor(keysCsv,dayKey,vendedorNombre,carneNoVa,ocEnMano){
   var nCp=(carneNoVa&&carneNoVa.length)||0;
   showToast('Entregado a '+(vendedorNombre||'representante')+' ('+rows.length+' pedido'+(rows.length===1?'':'s')+')'+(nCp?' · '+nCp+(nCp===1?' pieza queda':' piezas quedan')+' en el depósito':'')+' — guardando…');
   processSyncQueue();
+  /* (10/12/2026) El Recorrido pasa a la próxima parada YA (la bolsa dada en este teléfono, `_mvPasoListo`) y relee la base
+     cuando ya guardó: la bolsa con carne vuelve acá desde el cuadro de las piezas, después del relee de `mvDarBolsa`. */
+  try{ if(typeof _mv==='object'&&_mv&&_mv.d){ mvRender(true); setTimeout(function(){ try{ mvPedir(true); }catch(e){} },4000); } }catch(e){}
 }
 /* La bolsa que el servidor rechazo (5 intentos, o `sinReintento`): vuelve a Armado y Ruta. */
 function _bolsaRechazada(item){
@@ -98580,12 +98583,18 @@ function _mvPasos(d) {
     filas: cntOrd.map(function (a) { return cnt[a]; }), pendB: pendB, pendE: pendE, sinEntregar: sinEntregar, quedan: quedan, mios: mios, esperan: esperan });
   /* 6b. RECIBIR lo de stock (lo de siempre: Compras › Recibir con las cantidades puestas). */
   var fin = { id: 'fin', tipo: 'fin', t: 'Recibí lo de stock', s: 'Depósito Ustariz (principal)', filas: [], provs: [], quedan: quedan, mios: mios };
+  var pedRec = {}, srcOC = {};
+  recorrido.forEach(function (p) { pedRec[p.k] = 1; (p.items || []).forEach(function (it) { (it.provs || []).forEach(function (x) { if (x.oc) srcOC[p.k + '|' + x.oc] = 1; }); }); });
   provs.forEach(function (v) {
     var porA = {}, todoRec = true, pend = 0, sinRec = 0;
     (v.lineas || []).forEach(function (l) {
       var cx = _mvCat(v.prov, l.a, l.nom);
       var f = porA[l.a] = porA[l.a] || { a: l.a, nom: l.nom, cat: cx.cat, n: cx.n, pos: cx.pos, llega: 0, bolsas: 0 };
-      f.llega += Number(l.q) || 0; (l.para || []).forEach(function (x) { f.bolsas += Number(x.q) || 0; });
+      /* (10/12/2026, ensayo general del viernes) Lo separado de una OC para una bolsa cuenta como «va en la bolsa» solo si
+         la bolsa todavía dice que sale de ESA OC. Si la OC se recibió antes de dar la bolsa (Tadeo recibe Cuverry a las 9),
+         la base pasa ese renglón al Depósito Ustariz: ya cuenta en «salió de los depósitos» y la OC entera se guarda.
+         Sin esto el cuadre lo contaba dos veces y decía «no cierra» por 1. */
+      f.llega += Number(l.q) || 0; (l.para || []).forEach(function (x) { if (!pedRec[x.k] || srcOC[x.k + '|' + l.oc]) f.bolsas += Number(x.q) || 0; });
       if (!l.rec) { todoRec = false; sinRec++; if (l.est === 'Pendiente') pend++; }
     });
     fin.provs.push({ prov: v.prov, rec: todoRec, pend: pend, soloPend: sinRec > 0 && pend === sinRec, filas: Object.keys(porA).map(function (k) { var f = porA[k]; f.deja = Math.max(0, Math.round((f.llega - f.bolsas) * 1000) / 1000); return f; }) });
@@ -98768,7 +98777,11 @@ function _mvPaso(dia, n) { var x = _mvLS('mv_paso_' + dia); return typeof x === 
 function _mvHecha(ps, f, tics) { return !!(f.auto || tics[ps.id + '||' + f.id]); }
 function _mvPasoListo(ps, tics) {
   /* (1047) La bolsa que «la retira después» no traba el recorrido: queda esperando (y se dice). */
-  if (ps.tipo === 'bolsa') return ps.dada || !!ps.esp;
+  /* (10/12/2026, ensayo del viernes) También la que se acaba de dar en ESTE teléfono (`entregados`, lo mismo que la saca de
+     Armado y Ruta al toque): antes esperaba a que la base dijera `dada` en la próxima lectura, y si esa lectura salía antes
+     de guardar (la bolsa con carne: el cuadro de las piezas; o poca señal) la parada quedaba en «Le di la bolsa» y tocarlo
+     otra vez decía «Actualizando los pedidos… tocá de nuevo». Si la base la rechaza, `_bolsaRechazada` la devuelve. */
+  if (ps.tipo === 'bolsa') return ps.dada || !!ps.esp || _mvBolsaDadaLocal(ps);
   if (ps.tipo === 'aparte') return (ps.esp && ps.esp.estado === 'aparte') || _mvBolsaDadaLocal(ps);
   if (ps.tipo === 'espera') return _mvBolsaDadaLocal(ps);
   if (ps.tipo === 'entrega') return _mvEntregado(ps.p);
@@ -98973,6 +98986,9 @@ function mvRender(forzar) {
     _mvCatFresco(30000);
     var sug = _mvCasaSugTxt(d, ps, tics), jC = ps.map(function (p) { return p.tipo; }).indexOf('casa');
     if (sug) box.innerHTML += '<button type="button" class="mv-sug-linea" onclick="_mv.verHoja=true;mvIr(' + jC + ')">' + _mvE(sug) + '</button>';
+    /* (10/12/2026, flujo viernes-de-lucas p13) El cuadre del día se ve al terminar, sin abrir la última parada. */
+    var Cq = jC >= 0 && ps[jC] && ps[jC].cuadre;
+    if (Cq) box.innerHTML += '<div class="mv-cuadre-fin">' + _mvCuadreHTML(Cq).replace('<details class="mv-cuadre">', '<details class="mv-cuadre" open>') + '</div>';
     return;
   }
   /* (10/12/2026, Organizador CRM 20:10; Tadeo: «hoy jueves si miro esto no debería aparecerme todo el recorrido de mañana»)
@@ -99129,7 +99145,7 @@ function _mvAccion(d, ps, P, tics, H, i) {
   if (P.tipo === 'entrega' && !listo) return { txt: 'Entregado', on: 'mvEntregar(\'' + _mvE(P.p.k).replace(/'/g, "\\'") + '\')', cls: 'mv-dar mv-accion' };
   if (P.tipo === 'aparte' && !listo) return { txt: 'Dejé la bolsa aparte', on: 'mvAparte(\'' + P.espDia + '\',\'' + _mvE(P.rep).replace(/'/g, "\\'") + '\')', cls: 'mv-sig mv-accion' };
   if (P.tipo === 'espera' && !listo) return { txt: 'Le di la bolsa a ' + _mvE(_mvPrimer(P.rep)), on: 'mvDarEspera(\'' + _mvE(P.id).replace(/'/g, "\\'") + '\')', cls: 'mv-dar mv-accion' };
-  if (P.tipo === 'bolsa' && !P.dada && !P.esp) {
+  if (P.tipo === 'bolsa' && !P.dada && !P.esp && !_mvBolsaDadaLocal(P)) {
     var F = _mvBolsaFalta(ps, P, tics);
     return { txt: 'Le di la bolsa a ' + _mvE(_mvPrimer(P.rep)), on: 'mvDarBolsa(\'' + _mvE(P.rep).replace(/'/g, "\\'") + '\')', cls: 'mv-dar mv-accion', dis: F.sacar.length > 0 };
   }
@@ -99757,6 +99773,7 @@ function mvTic(pid, fid) {
 function mvDarBolsa(rep) {
   var d = _mv.d; if (!d) return; var ps = _mvPasos(d), tics = _mvTics(d.dia);
   var P = ps.filter(function (p) { return p.tipo === 'bolsa' && p.rep === rep; })[0]; if (!P || P.dada) return;
+  if (_mvBolsaDadaLocal(P)) { showToast('Esa bolsa ya se dio: se está guardando'); mvRender(true); return; }
   if (!P.keys.length) { showToast('Esa bolsa ya se dio'); return; }
   /* (B, 3/12/2026) La bolsa se da cuando lo que lleva está en mano: cada renglón de freezer o de proveedor del que sale,
      tildado. Lo de proveedor ya está en la bolsa: la OC se recibe al llegar a lo de Tadeo (Compras lo reconoce como «salió
