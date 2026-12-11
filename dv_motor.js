@@ -758,6 +758,14 @@ function _doGetDashboardVendedor(e) {
   var totalFacturado = 0, totalPedidos = 0;
   // Envío = 100% del vendedor. Su ganancia total = comisión 17% + envío.
   var semanaEnvio = 0, mesEnvio = 0, totalEnvio = 0;
+  /* LA MISMA REGLA EN LAS TRES TARJETAS (11/12/2026, Tadeo 13:41 por el Organizador). Fulgencio veía «Esta semana: 1
+     pedido, vendiste $198.200», «Diciembre: 0 pedidos, $0» y «Acumulado: 2 pedidos»: la semana y el acumulado contaban
+     todo y el mes (desde el 17/11) solo lo vendido. Ahora las tres —y el desglose por semana y los meses pasados— cuentan
+     lo VENDIDO (`_esVentaRed`: entregado al cliente o la bolsa dada) en `facturado`/`pedidos`, y lo que todavía no se
+     entregó va aparte en `pend`, que la pantalla muestra («1 sin entregar · $X cuando lo entregues») en vez de esconder. */
+  var _pnd = function () { return { pedidos: 0, facturado: 0, comision: 0, envio: 0 }; };
+  var _pndSum = function (o, f, c, e) { o.pedidos++; o.facturado += f; o.comision += c; o.envio += e; };
+  var semanaPend = _pnd(), mesPend = _pnd(), totalPend = _pnd();
   // Stats operativas viernes
   var viernesHoy = 0, viernesEntregados = 0; // el reparto de ESTA SEMANA (ver abajo)
   var _diasRepSem = {};                      // que dias cae, para poder nombrarlo
@@ -884,9 +892,14 @@ function _doGetDashboardVendedor(e) {
          mercadería, no es una venta: no cuenta como pedido, igual que en Red e Inicio. Sigue en la lista. */
       var _esReservaRep = /^mercader[ií]a de .+\(a asignar\)\s*$/i.test(cliente);
       if (estado !== 'Cancelado' && !_esReservaRep) {
-        totalFacturado += facturado; totalPedidos++; totalEnvio += envio; totalCom += comision;
+        /* (17/11/2026) La venta de Red, con la MISMA regla que el resto del ERP (`_rtEsVenta`): entregada al cliente (col L)
+           O la bolsa entregada al representante (col 57 «Entregado a Vendedor», idx 56). (11/12) Vale para las tres tarjetas. */
+        var _esVentaRed = estado === 'Entregado' || String(data[r][56] || '').trim() === 'Entregado';
+        if (_esVentaRed) { totalFacturado += facturado; totalPedidos++; totalEnvio += envio; totalCom += comision; }
+        else _pndSum(totalPend, facturado, comision, envio);
         if (year === yearActual && semana === semanaActual) {
-          semanaFacturado += facturado; semanaPedidos++; semanaEnvio += envio; semanaCom += comision;
+          if (_esVentaRed) { semanaFacturado += facturado; semanaPedidos++; semanaEnvio += envio; semanaCom += comision; }
+          else _pndSum(semanaPend, facturado, comision, envio);
           /* ── EL REPARTO DE LA SEMANA, NO "EL VIERNES" (1/10/2026) ──
              Hasta hoy esto contaba solo `diaEntrega === 'Viernes'`, porque los
              tres vendedores de Pilar reparten ese dia. **Fede reparte viernes
@@ -901,16 +914,13 @@ function _doGetDashboardVendedor(e) {
           if (estado === 'Entregado') viernesEntregados++;
           if (diaEntrega) _diasRepSem[diaEntrega] = (_diasRepSem[diaEntrega] || 0) + 1;
         }
-        /* (17/11/2026) La venta de Red, con la MISMA regla que el resto del ERP (`_rtEsVenta`): entregada al cliente (col L)
-           O la bolsa entregada al representante (col 57 «Entregado a Vendedor», idx 56). */
-        var _esVentaRed = estado === 'Entregado' || String(data[r][56] || '').trim() === 'Entregado';
         /* (17/11/2026) «Lo que vendiste en el mes» es lo ENTREGADO (una venta es una entrega; en Red, la bolsa al
            representante, fechada por el día acordado). Contaba también lo programado para más adelante: Lourdes con #2507 y
            #2508 del vie 20/11 veía $448.000 y 5 pedidos donde Red, Inicio y la liquidación dicen $272.000 y 3 (lo agarró el
            cruce de ventas del robot). Lo que falta entregar sigue en la semana de reparto y en «pendiente». */
         if (year === yearActual && mes === nombreMesActual && _esVentaRed) {
           mesFacturado += facturado; mesPedidos++; mesEnvio += envio; mesCom += comision;
-        }
+        } else if (year === yearActual && mes === nombreMesActual) _pndSum(mesPend, facturado, comision, envio);   /* (11/12) */
         /* LA BASE DEL ESCALON ES OTRO NUMERO, Y NO SE PUEDEN MEZCLAR.
            `mesFacturado` va por el dia ACORDADO de entrega (col K). El escalon
            sale de `Mes Entrega` (69) y `Año Entrega` (71), que se sellan recien
@@ -934,23 +944,27 @@ function _doGetDashboardVendedor(e) {
           escPendiente += facturado; escPendienteN++;
         }
         // Acumulado por (año, mes) para desglose. Solo si tenemos fechaEntrega válida.
-        if (fechaEntrega && mes && _esVentaRed) {   /* (17/11/2026) lo vendido, como el mes en curso */
+        if (fechaEntrega && mes) {   /* (17/11/2026) lo vendido, como el mes en curso; (11/12) lo que falta, en `pend` */
           var mNum = fechaEntrega.getMonth() + 1; // 1-12
           var mKey = year + '-' + (mNum < 10 ? '0' + mNum : mNum);
-          if (!mesesMap[mKey]) mesesMap[mKey] = { n: mes, y: year, m: mNum, facturado: 0, pedidos: 0, envio: 0, comision: 0 };
-          mesesMap[mKey].facturado += facturado;
-          mesesMap[mKey].comision += comision;
-          mesesMap[mKey].pedidos++;
-          mesesMap[mKey].envio += envio;
+          if (!mesesMap[mKey]) mesesMap[mKey] = { n: mes, y: year, m: mNum, facturado: 0, pedidos: 0, envio: 0, comision: 0, pend: _pnd() };
+          if (_esVentaRed) {
+            mesesMap[mKey].facturado += facturado;
+            mesesMap[mKey].comision += comision;
+            mesesMap[mKey].pedidos++;
+            mesesMap[mKey].envio += envio;
+          } else _pndSum(mesesMap[mKey].pend, facturado, comision, envio);
         }
         // Acumulado por (año, semana ISO) para desglose semanal
         if (fechaEntrega && semana) {
           var wKey = year + '-' + (semana < 10 ? '0' + semana : semana);
-          if (!semanasMap[wKey]) semanasMap[wKey] = { y: year, w: semana, facturado: 0, pedidos: 0, envio: 0, comision: 0 };
-          semanasMap[wKey].facturado += facturado;
-          semanasMap[wKey].comision += comision;
-          semanasMap[wKey].pedidos++;
-          semanasMap[wKey].envio += envio;
+          if (!semanasMap[wKey]) semanasMap[wKey] = { y: year, w: semana, facturado: 0, pedidos: 0, envio: 0, comision: 0, pend: _pnd() };
+          if (_esVentaRed) {   /* (11/12) la misma regla que las tarjetas */
+            semanasMap[wKey].facturado += facturado;
+            semanasMap[wKey].comision += comision;
+            semanasMap[wKey].pedidos++;
+            semanasMap[wKey].envio += envio;
+          } else _pndSum(semanasMap[wKey].pend, facturado, comision, envio);
         }
         // Plata pendiente de cobrar al cliente (entregado pero no cobrado).
         // El cliente paga productos + envío ($3.000, del vendedor), así que la
@@ -1096,7 +1110,7 @@ function _doGetDashboardVendedor(e) {
       var wNum = _isoWeek(d);
       var wYear = d.getFullYear(); // jueves está en este año — ISO year == calendar year en los jueves
       var key = wYear + '-' + (wNum < 10 ? '0' + wNum : wNum);
-      var bucket = semanasMap[key] || { facturado: 0, pedidos: 0, envio: 0, comision: 0 };
+      var bucket = semanasMap[key] || { facturado: 0, pedidos: 0, envio: 0, comision: 0, pend: _pnd() };
       res.push({
         n: wNum, y: wYear,
         lun: fmt(mon), dom: fmt(dom),
@@ -1104,7 +1118,8 @@ function _doGetDashboardVendedor(e) {
         pedidos: bucket.pedidos,
         comision: bucket.comision || 0,
         envio: bucket.envio || 0,
-        ganancia: (bucket.comision || 0) + (bucket.envio || 0)
+        ganancia: (bucket.comision || 0) + (bucket.envio || 0),
+        pend: bucket.pend || _pnd()
       });
       d.setDate(d.getDate() + 7);
     }
@@ -1122,6 +1137,7 @@ function _doGetDashboardVendedor(e) {
       comision: row.comision || 0,
       envio: row.envio || 0,
       ganancia: (row.comision || 0) + (row.envio || 0),
+      pend: row.pend || _pnd(),
       semanas: _semanasDelMes(row.y, row.m)
     });
   });
@@ -1211,15 +1227,15 @@ function _doGetDashboardVendedor(e) {
                   facturado: semanaFacturado, pedidos: semanaPedidos,
                   comision: semanaCom,
                   envio: semanaEnvio,
-                  ganancia: semanaCom + semanaEnvio },
+                  ganancia: semanaCom + semanaEnvio, pend: semanaPend },
       mes:      { facturado: mesFacturado, pedidos: mesPedidos, nombre: nombreMesActual,
                   y: yearActual, m: mesActual,
                   comision: mesCom,
                   envio: mesEnvio,
-                  ganancia: mesCom + mesEnvio,
+                  ganancia: mesCom + mesEnvio, pend: mesPend,
                   semanas: _semanasDelMes(yearActual, mesActual) },
       mesesAnt: mesesAnt,
-      total:    { facturado: totalFacturado,  pedidos: totalPedidos, envio: totalEnvio },
+      total:    { facturado: totalFacturado,  pedidos: totalPedidos, envio: totalEnvio, pend: totalPend },
       comision: totalCom,
       ganancia: totalCom + totalEnvio,
       /* La clave se sigue llamando `viernes` para no romper un portal que
