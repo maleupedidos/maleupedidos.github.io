@@ -1627,6 +1627,10 @@ details.np-mas[open]{padding-bottom:6px}
 .mv-filas{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .mv-f{scroll-margin-bottom:96px;scroll-margin-top:12px;display:flex;align-items:flex-start;gap:12px;min-height:64px;padding:12px;border:2px solid var(--border);border-radius:14px;background:var(--white);cursor:pointer;-webkit-tap-highlight-color:transparent;user-select:none}
 .mv-f.mv-fb{cursor:default}
+.mv-clis{display:block;font-size:13px;color:#5f6368;margin-top:2px}
+.mv-falto-box small{display:block;margin-top:4px;color:#5f6368}
+.mv-falto-l{margin:6px 0 0;padding-left:18px}.mv-falto-l li{margin:3px 0;font-size:15px}
+.mv-nollego{color:#c62828;font-weight:700}
 .mv-f.hecha{background:var(--green-light);border-color:var(--green)}
 .mv-q{flex:0 0 auto;min-width:46px;font-size:26px;font-weight:800;line-height:1.1;color:var(--brown);text-align:right}
 .mv-n{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
@@ -6949,7 +6953,11 @@ function rutIrRecorrido(rep){
     }catch(e){ clearInterval(t); }
   },150);
 }
-function entregarAVendedor(keysCsv,dayKey,vendedorNombre,carneNoVa,ocEnMano){
+var _rutFaltanK={};
+function entregarAVendedor(keysCsv,dayKey,vendedorNombre,carneNoVa,ocEnMano,faltan){
+  /* (1156) Lo que no se tildó en la bolsa (Recorrido): vale 10 min para esas claves (la carne abre su cuadro y vuelve). */
+  if(Array.isArray(faltan))_rutFaltanK[keysCsv]={t:Date.now(),l:faltan};
+  var _flt=(_rutFaltanK[keysCsv]&&Date.now()-_rutFaltanK[keysCsv].t<600000)?_rutFaltanK[keysCsv].l:null;
   var keys=(keysCsv||'').split(',').filter(Boolean);
   if(keys.length===0)return;
   /* (27/11/2026, Mi viernes) `ocEnMano`: lo de OC ya está en la bolsa (se retiró del proveedor en el recorrido) y se recibe
@@ -6967,7 +6975,7 @@ function entregarAVendedor(keysCsv,dayKey,vendedorNombre,carneNoVa,ocEnMano){
     var pzB=[]; keys.forEach(function(k){var ent=findByKey(k); if(ent&&ent.pz)pzB=pzB.concat(ent.pz);});
     if(pzB.length&&rutCarnePend!==null){ _rutCarneBolsaAbrir(keysCsv,dayKey,vendedorNombre,pzB); return; }
     var msg='¿Confirmás que ya le despachaste la bolsa a '+(vendedorNombre||'el representante')+'?\n\nPasa a su cuenta de mercadería en su poder, y saca los '+keys.length+' pedido'+(keys.length>1?'s':'')+' de Armado y Ruta.';
-    if(!confirm(msg))return;
+    if(!(_flt&&_flt.length)&&!confirm(msg))return;
   }
   /* (5/11/2026, 533) Los pedidos nacidos en Supabase tienen fila NEGATIVA (Red|2365 = -2365): tambien van. */
   var rows=keys.map(function(k){var ent=findByKey(k);return ent?Number(ent.r)||0:0;}).filter(function(r){return r>=2||r<0});
@@ -6977,6 +6985,7 @@ function entregarAVendedor(keysCsv,dayKey,vendedorNombre,carneNoVa,ocEnMano){
   // sin que esten adentro. Se marcan las filas que se ven en la card.
   var payload={action:'marcarEntregadoAVendedor',rows:rows,dia:dayKey||'',vendedor:vendedorNombre||'',ts:Date.now()};
   if(carneNoVa&&carneNoVa.length)payload.carneNoVa=carneNoVa;
+  if(_flt&&_flt.length){ payload.faltan=_flt; delete _rutFaltanK[keysCsv]; }
   /* AL INSTANTE (2/11/2026). Hasta hoy el loader tapaba la pantalla hasta que contestaba la base (o Apps Script).
      Ahora la bolsa sale de Armado y Ruta al toque y la guarda la cola: primero la base (284, BOLSA_DIRECTO) y si
      no la acepta directo, Apps Script, con el mismo `ts` (el mismo id: un reintento no marca dos veces). `__keys`
@@ -15037,6 +15046,9 @@ function _mvPasos(d) {
         Object.keys(it.deps || {}).forEach(function (dep) { var q = Number(it.deps[dep]) || 0; if (q > 0) { var lb = _mvDepCorto(d, dep); f.de[lb] = (f.de[lb] || 0) + q;
           f.src.push({ pid: 'dep:' + dep, fid: dep + '|' + it.a + '|' + paraDe(p), q: q, que: 'sacar del ' + lb, ped: p.c, n: p.n }); } });
         (it.provs || []).forEach(function (x) { var q = Number(x.q) || 0; if (q > 0) { f.de[x.prov] = (f.de[x.prov] || 0) + q;
+          /* (1155) de qué OC, y si ya llegó: la bolsa dada dice «de Bernardo Pisano (OC-10171) · todavía no llegó». */
+          var _do = (f.deOc = f.deOc || {})[x.prov] = (f.deOc || {})[x.prov] || { ocs: {}, no: false };
+          if (x.oc) _do.ocs[x.oc] = 1; if (x.rec === false || (x.cli && x.est && x.est !== 'Recibido')) _do.no = true;
           var fid = x.prov + '|' + it.a;
           if (filaProv[fid]) f.src.push({ pid: filaProv[fid], fid: fid, q: q, que: 'retirar de ' + x.prov, pend: x.est === 'Pendiente', ped: p.c, n: p.n });
           else f.sin.push({ q: q, que: 'la ' + (x.oc || 'OC') + ' de ' + x.prov + ' no se retira en este recorrido' }); } });
@@ -15057,6 +15069,15 @@ function _mvPasos(d) {
   mias.forEach(function (p) {
     camino.push({ id: 'ent:' + p.k, tipo: 'entrega', p: p, peds: [p], filas: [], nom: p.c, t: 'Entregar a ' + p.c,
       s: _mvEntSub(p) || (p.h + ' #' + p.n + (p.barrio ? ' · ' + p.barrio : '')) });
+  });
+  /* (1156) Lo que le faltó a un representante en una bolsa anterior y todavía no se le llevó: si hoy tiene bolsa, va adentro
+     (lo dice la bolsa); si no, una parada propia hasta que se le lleve. */
+  var conBolsa = {}; camino.forEach(function (x) { if (x.tipo === 'bolsa' && !x.dada) conBolsa[x.rep] = 1; });
+  var flPor = {}; (d.faltantes || []).forEach(function (x) { if (x && x.rep && !conBolsa[x.rep]) (flPor[x.rep] = flPor[x.rep] || []).push(x); });
+  Object.keys(flPor).forEach(function (rep) {
+    var l = flPor[rep], q = l.reduce(function (s, x) { return s + (Number(x.q) || 0); }, 0);
+    camino.push({ id: 'falto:' + rep, tipo: 'falto', rep: rep, nom: rep, t: 'Llevale a ' + _mvPrimer(rep) + ' lo que faltó', s: q + (q === 1 ? ' unidad' : ' unidades') + ' de una bolsa anterior',
+      faltos: l, filas: [], peds: [] });
   });
   camino.sort(function (a, b) { return _mvNorm(a.nom).localeCompare(_mvNorm(b.nom)); });
   camino.forEach(function (x) { pasos.push(x); });
@@ -15332,6 +15353,7 @@ function _mvPasoListo(ps, tics) {
   if (ps.tipo === 'bolsa') return ps.dada || !!ps.esp || _mvBolsaDadaLocal(ps);
   if (ps.tipo === 'aparte') return (ps.esp && ps.esp.estado === 'aparte') || _mvBolsaDadaLocal(ps);
   if (ps.tipo === 'espera') return _mvBolsaDadaLocal(ps);
+  if (ps.tipo === 'falto') return !_mvFaltoDe(_mv.d, ps.rep).length;
   if (ps.tipo === 'entrega') return _mvEntregado(ps.p);
   if (ps.tipo === 'fin') return ps.provs.every(_mvRecOtro);
   /* (4/12/2026, Organizador) POR LOS HECHOS, no solo por el tilde: «Contá» está hecha si hoy ya se contó en el Depósito
@@ -15690,6 +15712,7 @@ function _mvParada(d, ps, H, tics) {
 }
 /* (F) La acción grande de cada parada (una sola): freezer «Saqué todo», proveedor «Retiré todo», carne «Cargar la carne»,
    bolsa «Le di la bolsa a …». Hecha: «Siguiente parada» (o, en la última, volver al principio). */
+var _mvFaltoEnvio = {};   /* (1156) «Se lo llevé» en viaje, por representante */
 function _mvAccion(d, ps, P, tics, H, i) {
   var listo = _mvPasoListo(P, tics), k = H.idx.indexOf(i), ult = k === H.idx.length - 1;
   var seguir = ult ? { txt: 'Volver a la primera parada', on: 'mvIr(' + H.idx[0] + ')', cls: 'mv-sec mv-accion' }
@@ -15697,6 +15720,7 @@ function _mvAccion(d, ps, P, tics, H, i) {
   /* Una parada de otro día, abierta a propósito: se puede hacer igual (su acción); hecha, vuelve a la hoja. */
   if (k < 0) seguir = { txt: 'Volver a la hoja de ruta', on: 'mvIr(' + H.idx[0] + ')', cls: 'mv-sig mv-accion' };
   /* (1047) Las paradas nuevas: entregar (el mismo «Entregado» de RUTA), dejar la bolsa aparte, darla otro día. */
+  if (P.tipo === 'falto' && !listo) return { txt: _mvFaltoEnvio[P.rep] ? 'Guardando…' : 'Se lo llevé a ' + _mvE(_mvPrimer(P.rep)), on: 'mvFaltoLlevado(\'' + _mvE(P.rep).replace(/'/g, "\\'") + '\')', cls: 'mv-dar mv-accion', dis: !!_mvFaltoEnvio[P.rep] };
   if (P.tipo === 'entrega' && !listo) return { txt: 'Entregado', on: 'mvEntregar(\'' + _mvE(P.p.k).replace(/'/g, "\\'") + '\')', cls: 'mv-dar mv-accion' };
   if (P.tipo === 'aparte' && !listo) return { txt: 'Dejé la bolsa aparte', on: 'mvAparte(\'' + P.espDia + '\',\'' + _mvE(P.rep).replace(/'/g, "\\'") + '\')', cls: 'mv-sig mv-accion' };
   if (P.tipo === 'espera' && !listo) return { txt: 'Le di la bolsa a ' + _mvE(_mvPrimer(P.rep)), on: 'mvDarEspera(\'' + _mvE(P.id).replace(/'/g, "\\'") + '\')', cls: 'mv-dar mv-accion' };
@@ -15755,7 +15779,7 @@ function _mvPasoHTML(d, P, i, tics) {
   /* (1047) La llegada a lo de Tadeo cuenta sus paradas (con una bolsa esperando son 4). */
   var psX = _mvPasos(d), lleg = psX.filter(function (x) { return ['aparte', 'contar', 'fin', 'casa'].indexOf(x.tipo) >= 0; }), nl = lleg.indexOf(lleg.filter(function (x) { return x.id === P.id; })[0]);
   var tipo = nl >= 0 ? 'Al llegar a lo de Tadeo · ' + (nl + 1) + ' de ' + lleg.length
-    : ({ dep: 'Depósito', prov: 'Proveedor', carne: 'Proveedor de carne', bolsa: 'Representante', entrega: 'Entrega', espera: 'Bolsa esperando' }[P.tipo] || '');
+    : ({ dep: 'Depósito', prov: 'Proveedor', carne: 'Proveedor de carne', bolsa: 'Representante', entrega: 'Entrega', espera: 'Bolsa esperando', falto: 'Lo que faltó' }[P.tipo] || '');
   /* (F) Su número en la hoja de ruta; si es de otro día, su día. */
   var Hx = _mvHoja(d, psX, tics), kx = Hx.idx.indexOf(i);
   var h = '<div class="mv-donde"><small>' + (kx >= 0 ? 'Parada ' + (kx + 1) : _mvE(_mvDiaTxt(P.dia || d.dia))) + ' · ' + _mvE(tipo) + '</small><h2>' + _mvE(P.t) + '</h2>' + (P.s ? '<p>' + _mvE(P.s) + '</p>' : '') + '</div>' + _mvQuienHTML(P);
@@ -15872,15 +15896,22 @@ function _mvPasoHTML(d, P, i, tics) {
         return '<b>' + _mvE(_mvLaLlevaTxt(g.x.quien, g.x.prov)) + ':</b> ' + _mvSumaTxt(g.it) + '. No va en esta bolsa: ' + (g.x.quien === 'tadeo' && _mvSoyTadeo() ? 'se lo das vos' : 'se lo da ' + _mvE(g.x.quien.charAt(0).toUpperCase() + g.x.quien.slice(1))) + ' a ' + _mvE(_mvPrimer(P.rep)) + ' aparte. Dale la bolsa sin eso.';
       }).join('<br>') + '</div>';
     }
+    var flB = _mvFaltoDe(d, P.rep);
+    if (flB.length && !P.dada) h += '<div class="mv-aviso mv-falto-box"><b>Sumá lo que le faltó en una bolsa anterior:</b>' + _mvFaltoLista(flB) + '<small>Sale del Depósito Ustariz y va en esta bolsa.</small></div>';
     h += '<div class="mv-sub">La bolsa completa: todo esto va junto. ' + P.peds.map(function (p) { return _mvE(p.c); }).join(' · ') + '</div><ul class="mv-filas mv-bolsa">';
     P.filas.forEach(function (f) {
-      var de = Object.keys(f.de).map(function (o) { return '<span class="mv-de">' + _mvQ(f.de[o], f.kg) + ' de ' + _mvE(o) + '</span>'; }).join('');
+      var de = Object.keys(f.de).map(function (o) { var oo = (f.deOc || {})[o], ocs = oo ? Object.keys(oo.ocs) : [];
+        return '<span class="mv-de">' + _mvQ(f.de[o], f.kg) + ' de ' + _mvE(o) + (ocs.length ? ' (' + _mvE(ocs.join(', ')) + ')' : '')
+          + (P.dada && oo && oo.no ? ' · <b class="mv-nollego">todavía no llegó</b>' : '') + '</span>'; }).join('');
       var sinF = (f.sin || []).filter(function (s) { return s.que !== 'no tiene de dónde salir'; });
       var lleva = {}; (f.src || []).forEach(function (s) { var st = porId[s.pid], ll = _mvLaLleva(st); if (ll) lleva[_mvLaLlevaTxt(ll, st.prov)] = 1; });
       de += Object.keys(lleva).map(function (t) { return '<span class="mv-otro">' + _mvE(t) + '</span>'; }).join('');
-      h += '<li class="mv-f mv-fb">' + _mvQHTML(f) + '<span class="mv-n"><b>' + _mvE(f.nom) + '</b>' + (f.kg && f.pz.length ? '' : de) + _mvPzHTML(f.pz)
+      var cuerpoB = _mvQHTML(f) + '<span class="mv-n"><b>' + _mvE(f.nom) + '</b>' + _mvBolsaClis(P, f) + (f.kg && f.pz.length ? '' : de) + _mvPzHTML(f.pz)
         + (f.falta > 0 ? '<span class="mv-falta">Falta ' + _mvQ(f.falta, f.kg) + ': no tiene de dónde salir</span>' : '')
-        + sinF.map(function (s) { return '<span class="mv-falta">Falta ' + _mvQ(s.q, f.kg) + ': ' + _mvE(s.que) + '</span>'; }).join('') + '</span></li>';
+        + sinF.map(function (s) { return '<span class="mv-falta">Falta ' + _mvQ(s.q, f.kg) + ': ' + _mvE(s.que) + '</span>'; }).join('') + '</span>';
+      /* (1156, Tadeo 11/12 12:58) Un tilde por producto al armar la bolsa: lo que no se tilda, al darla, pregunta «Faltó
+         esto: ¿lo llevás después?». La carne por pieza no: va con su cuadro de piezas. */
+      h += _mvBolsaTildable(P, f) ? _mvFilaHTML(P, f, tics, cuerpoB) : '<li class="mv-f mv-fb">' + cuerpoB + '</li>';
     });
     h += '</ul>';
     if (P.dada) return h + '<div class="mv-listo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg> Ya le diste la bolsa a ' + _mvE(_mvPrimer(P.rep)) + '</div>';
@@ -15895,6 +15926,12 @@ function _mvPasoHTML(d, P, i, tics) {
   }
   /* (1047, N08/S09) Entregar a un cliente en el camino: lo mismo que la tarjeta de RUTA (ver pedido, cobrar, Entregado),
      con las mismas funciones: un cobro escribe igual que desde RUTA. */
+  if (P.tipo === 'falto') {
+    var lF = _mvFaltoDe(d, P.rep);
+    h += '<div class="mv-sub">No vino en su bolsa: está en el Depósito Ustariz y es de ' + _mvE(_mvPrimer(P.rep)) + ', no es sobrante. Llevaselo, o va solo en su próxima bolsa.</div>';
+    h += lF.length ? _mvFaltoLista(lF) : '<div class="mv-listo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg> Ya lo tiene</div>';
+    return h;
+  }
   if (P.tipo === 'entrega') {
     var p = P.p, e = _mvRutE(p), kJs = _mvE(p.k).replace(/'/g, "\\'"), ok = _mvEntregado(p), cob = _mvCobrado(p);
     var fr = _mvHorarioTxt(e), dst = '';
@@ -16330,6 +16367,29 @@ function mvTic(pid, fid) {
   if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
   mvRender(true); _mvContar();
 }
+/* (1156) Los renglones de la bolsa: tildables (la carne por pieza va con su cuadro), y de qué cliente es cada unidad. */
+function _mvBolsaTildable(P, f) { return P.tipo === 'bolsa' && !P.dada && !P.esp && !_mvBolsaDadaLocal(P) && !(f.kg && f.pz && f.pz.length) && !f.kg; }
+function _mvBolsaClisL(P, f) {
+  var l = []; (P.peds || []).forEach(function (p) { var q = 0; (p.items || []).forEach(function (it) { if (it.a === f.a) q += Number(it.q) || 0; }); if (q > 0) l.push({ q: q, c: _mvPrimer(p.c || '') }); });
+  return l;
+}
+function _mvBolsaClis(P, f) { var l = _mvBolsaClisL(P, f); return l.length ? '<small class="mv-clis">' + l.map(function (x) { return _mvQ(x.q, f.kg) + ' de ' + _mvE(x.c); }).join(', ') + '</small>' : ''; }
+function _mvBolsaClisTxt(P, f) { var l = _mvBolsaClisL(P, f); return l.length ? ' (' + l.map(function (x) { return x.q + ' de ' + x.c; }).join(', ') + ')' : ''; }
+/* Lo que le falta llevar a un representante (base: `faltantes` de mi_viernes_pantalla). */
+function _mvFaltoDe(d, rep) { return ((d && d.faltantes) || []).filter(function (x) { return x && x.rep === rep; }); }
+function _mvFaltoLista(l) {
+  return '<ul class="mv-falto-l">' + l.map(function (x) { return '<li><b>' + _mvQ(Number(x.q) || 0) + ' ' + _mvE(x.nom || x.a) + '</b> · de ' + _mvE(_mvPrimer(x.c || '')) + ' (#' + _mvE(x.n) + ')</li>'; }).join('') + '</ul>';
+}
+function mvFaltoLlevado(rep) {
+  var d = _mv.d; if (!d || _mvFaltoEnvio[rep]) return;
+  var l = _mvFaltoDe(d, rep); if (!l.length) return;
+  if (!confirm('¿Le llevaste a ' + _mvPrimer(rep) + ':\n' + l.map(function (x) { return '• ' + x.q + ' ' + (x.nom || x.a) + ' (de ' + _mvPrimer(x.c || '') + ')'; }).join('\n') + '?\n\nSale del depósito y queda en su mano para entregarlo.')) return;
+  _mvFaltoEnvio[rep] = true; mvRender(true);
+  _baseRpc('red_faltante_llevado_directo', { p: { clientOpId: 'llevado-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7), ids: l.map(function (x) { return x.id; }), items: l.map(function (x) { return { k: x.k, a: x.a }; }) } })
+    .then(function () { showToast('Listo: ' + _mvPrimer(rep) + ' ya lo tiene'); d.faltantes = (d.faltantes || []).filter(function (x) { return x.rep !== rep; }); })
+    .catch(function (e) { showToast('No se guardó: ' + ((e && e.message) || 'probá de nuevo')); })
+    .then(function () { delete _mvFaltoEnvio[rep]; mvRender(true); setTimeout(function () { mvPedir(true); }, 1500); });
+}
 function mvDarBolsa(rep) {
   var d = _mv.d; if (!d) return; var ps = _mvPasos(d), tics = _mvTics(d.dia);
   var P = ps.filter(function (p) { return p.tipo === 'bolsa' && p.rep === rep; })[0]; if (!P || P.dada) return;
@@ -16344,7 +16404,19 @@ function mvDarBolsa(rep) {
   if (F.sin.length && !confirm('Va sin ' + _mvSumaTxt(F.sin, true) + '.\n\n¿Le avisaste a ' + _mvPrimer(rep) + ' y se la das igual?')) return;
   var faltan = P.keys.filter(function (k) { return !findByKey(k); });
   if (faltan.length) { showToast('Actualizando los pedidos de la bolsa… tocá de nuevo en un momento'); try { refresh(true); } catch (e) {} return; }
-  entregarAVendedor(P.keys.join(','), '', rep, undefined, true);
+  /* (1156) Lo que no se tildó: «Faltó esto: ¿lo llevás después?». Sí = queda pendiente para el representante (vuelve al
+     depósito como suyo) y aparece en el Recorrido hasta que se lo lleves. */
+  var sinT = P.esp ? [] : P.filas.filter(function (f) { return _mvBolsaTildable(P, f) && !_mvHecha(P, f, tics); });
+  var falt = null;
+  if (sinT.length) {
+    var txt = sinT.map(function (f) { return '• ' + _mvQ(f.q) + ' ' + f.nom + _mvBolsaClisTxt(P, f); }).join('\n');
+    if (!confirm('Faltó esto:\n' + txt + '\n\n¿Lo llevás después? Queda pendiente para ' + _mvPrimer(rep) + ' y te aparece en el Recorrido hasta que se lo lleves.\n\nSi sí va en la bolsa, tocá Cancelar y tildalo.')) return;
+    falt = [];
+    sinT.forEach(function (f) { P.peds.forEach(function (p) { if (p.dada) return; (p.items || []).forEach(function (it) {
+      if (it.a === f.a && !it.pieza && (Number(it.q) || 0) > 0) falt.push({ k: p.k, a: it.a, q: Number(it.q) });
+    }); }); });
+  }
+  entregarAVendedor(P.keys.join(','), '', rep, undefined, true, falt);
   setTimeout(function () { mvPedir(true); }, 2500);
 }
 /* (1047) La bolsa de otro día que esperaba en lo de Tadeo: se da por el camino de siempre. Ya está armada y lo de proveedor
