@@ -6,7 +6,8 @@
  * solo se va el día del recorrido, cuando está terminado. Probado al revés: con `_mvTabVer` devolviendo siempre true, los casos
  * «se va» dan MAL.
  * (5/12/2026, Tadeo 13:44) Solo cuando hay recorrido hoy: un sábado o un jueves sin nada no se ve; una OC que llega hoy la
- * hace aparecer; abrir Ruta guardada en RECORRIDO sin recorrido va a ARMADO. Probado al revés con `_mvHayHoy` → true. */
+ * hace aparecer; abrir Ruta guardada en RECORRIDO sin recorrido va a ARMADO. Probado al revés con `_mvHayHoy` → true.
+ * (11/12/2026) El jueves con el recorrido mañana se ve (v1590, vista previa v1592); el que no se ve es el miércoles. */
 'use strict';
 const { abrir, evaluar } = require('./cdp.js');
 const BASE = process.env.BASE || 'http://localhost:8155';
@@ -63,8 +64,12 @@ const VE = `(function(){ var t=document.querySelector('.tab[data-tab="viernes"]'
     chk('sábado con una OC que llega hoy: aparece', await evaluar(cli, VE));
     await evaluar(cli, armar('2026-12-04', false, true, SAB) + `; _mvTabPintar(); 1`);
     chk('sábado con la OC de hoy ya recibida: se va', !(await evaluar(cli, VE)));
+    /* (v1590/v1592, 10/12/2026) El jueves a la noche Lucas mira su viernes: con el recorrido MAÑANA, se ve como vista previa.
+       Dos días antes (miércoles), sin nada para hoy, no. Probado al revés con `_mvHayManana` → false: el primero da MAL. */
+    await evaluar(cli, `_mvHoyIso=function(){return '2026-12-02';}; ` + armar('2026-12-04', false, false) + `; _mvTabPintar(); 1`);
+    chk('miércoles sin nada para hoy (el recorrido es pasado mañana): NO se ve', !(await evaluar(cli, VE)));
     await evaluar(cli, `_mvHoyIso=function(){return '2026-12-03';}; ` + armar('2026-12-04', false, false) + `; _mvTabPintar(); 1`);
-    chk('jueves sin nada para hoy: NO se ve', !(await evaluar(cli, VE)));
+    chk('jueves sin nada para hoy, con el recorrido mañana: se ve (vista previa, v1590)', await evaluar(cli, VE));
     await evaluar(cli, armar('2026-12-04', false, false) + `; _mv.d.adel={dia:'2026-12-04',hoy:'2026-12-03',por:'luqui',porNom:''}; _mvTabPintar(); 1`);
     chk('jueves con el recorrido adelantado a hoy: se ve', await evaluar(cli, VE));
     await evaluar(cli, `_mvHoyIso=function(){return '2026-12-04';}; _mv.d={ok:true,dia:'2026-12-04',hoy:'2026-12-04',depositos:{},capacidad:{},pedidos:[],provs:[]}; _mv.t=Date.now(); _mvTabPintar(); 1`);

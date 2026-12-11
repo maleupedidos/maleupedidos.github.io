@@ -25,8 +25,9 @@ const NAV = process.env.NAV || 'chromium', ANCHO = Number(process.env.ANCHO || 3
 const DIA = process.env.DIA || '2026-12-11', USU = process.env.USU || 'luqui', OUT = process.env.OUT || '';
 const QUIEN = process.env.QUIEN === undefined ? 'Cuverry' : (process.env.QUIEN || null);
 /* El proveedor que busca Tadeo (recorrido_quien), lo reciba o no en el ensayo: su parada no es de Lucas (no le traba ni le falta). */
-const OTRO = QUIEN || process.env.QUIEN_BASE || 'Cuverry';
-const deLucas = (x) => USU === 'tadeo' || x.replace(/✓$/, '') !== 'prov:' + OTRO;
+/* QUIEN_BASE=- : ese día nadie busca por otro (sin la línea «no es tuyo» y todas las paradas son de Lucas). */
+const OTRO = QUIEN || (process.env.QUIEN_BASE === '-' ? null : (process.env.QUIEN_BASE || 'Cuverry'));
+const deLucas = (x) => USU === 'tadeo' || !OTRO || x.replace(/✓$/, '') !== 'prov:' + OTRO;
 const SECO = process.env.SECO; if (!SECO) throw new Error('falta SECO (estancias/scripts/diagnostico/seco_ensayo.py)');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ensayo-vie-'));
 let ok = 0, mal = 0; const hallazgos = [];
@@ -249,8 +250,8 @@ async function escribir(w) {
       const abrio = await pg.waitForFunction(() => { const o = document.getElementById('cyrOv'); return o && !o.hidden && _CYR && _CYR.d && (o.querySelector('.cyr-f') || o.querySelector('.cyr-pri') || o.querySelector('.cyr-ok')); }, null, { timeout: 120000 }).then(() => true).catch(() => false);
       await quieto();
       if (!chk('Contá y recibí abre con sus datos', abrio, await pg.evaluate(() => ({ cyr: !!_CYR, d: !!(_CYR && _CYR.d), err: _CYR && _CYR.err, txt: ((document.getElementById('cyrOv') || {}).innerText || '').replace(/\s+/g, ' ').slice(0, 400) })))) { await foto('contar_no_abre'); continue; }
-      {
-        const QQ = QUIEN || process.env.QUIEN_BASE || 'Cuverry';   /* sin recibir, el de recorrido_quien igual */
+      if (OTRO) {
+        const QQ = OTRO;   /* sin recibir, el de recorrido_quien igual */
         /* (Organizador CRM 23:17) A Lucas, lo de QUIEN solo como una línea: sin casilla, sin botón, sin trabar nada. A Tadeo, como siempre. */
         const cy = await pg.evaluate((q) => { const o = document.getElementById('cyrOv'), C = _CYR || {};
           return { linea: !!o && (o.innerText || '').indexOf('Lo recibe Tadeo: ' + q + ' (no es tuyo)') >= 0,

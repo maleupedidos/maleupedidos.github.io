@@ -89,10 +89,19 @@ async function verificar(pg, cuando) {
 /* Un toque con el dedo, comprobando que no haya nada encima. */
 async function tocar(pg, sel, i) {
   const loc = pg.locator(sel).nth(i || 0);
+  /* (11/12/2026) Un repintado saca y vuelve a poner el pie: el 10/12 a 1440 dio «sin caja .mv-pie .mv-accion» una vez de
+     tres y arrastró 4 MAL falsos. Se espera hasta 6 s a que esté y tenga caja; si no vuelve, es la pantalla (MAL). */
+  let b = null;
+  for (let n = 0; n < 20; n++) {
+    if (await loc.count()) {
+      await pg.evaluate(([s, i]) => { const el = document.querySelectorAll(s)[i]; if (el) el.scrollIntoView({ block: 'center' }); }, [sel, i || 0]);
+      await T(150);
+      b = await loc.boundingBox(); if (b) break;
+    }
+    await T(300);
+  }
   if (!(await loc.count())) return { ok: false, motivo: 'no está ' + sel };
-  await pg.evaluate(([s, i]) => { const el = document.querySelectorAll(s)[i]; if (el) el.scrollIntoView({ block: 'center' }); }, [sel, i || 0]);
-  await T(150);
-  const b = await loc.boundingBox(); if (!b) return { ok: false, motivo: 'sin caja ' + sel };
+  if (!b) return { ok: false, motivo: 'sin caja ' + sel };
   const x = b.x + b.width / 2, y = b.y + Math.min(b.height / 2, 30);
   const tapa = await pg.evaluate(([s, i, x, y]) => { const el = document.querySelectorAll(s)[i]; const top = document.elementFromPoint(x, y); return el && top && (el === top || el.contains(top)) ? '' : (top ? (top.className || top.tagName) : 'nada'); }, [sel, i || 0, x, y]);
   /* (3/12) «tapado por nada» = el punto quedó fuera de la pantalla: el botón se movió entre bajar y medir (un repintado
