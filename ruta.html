@@ -14618,7 +14618,10 @@ function mvPedir(forzar) {
   var pPago = _baseRpc('recorrido_pago_prov_pantalla', { p: { dia: p.dia || '' } }).then(function (x) { return x && x.ok ? x : null; }, function () { return null; });
   return Promise.all([_baseRpc('mi_viernes_pantalla', { p: p }), pCat, pExtra, pCnt, pPago]).then(function (rr) {
     var d = rr[0];
-    d.pagoProv = rr[4] || (_mv.d && _mv.d.dia === (d && d.dia) ? _mv.d.pagoProv : null);
+    /* (10/12/2026) Un quién de OTRO día (se pidió sin día y la base contestó el de hoy) no le gana al del día del
+       recorrido que ya había: `_mvMezclar` lo usa para saber qué renglón lleva otra persona (`_mvOtroSigue`). */
+    var ppPrev = _mv.d && d && _mv.d.dia === d.dia ? _mv.d.pagoProv : null;
+    d.pagoProv = (rr[4] && d && rr[4].dia === d.dia) ? rr[4] : (ppPrev || rr[4] || null);
     /* El día del recorrido lo decide la base (el jueves, el del viernes): si el quién se pidió de otro día, se repide. */
     if (d && d.ok && rr[4] && rr[4].dia !== d.dia) _mvPagoPedir(d.dia);
     _mv.pidiendo = false;
@@ -14644,12 +14647,13 @@ function mvPedir(forzar) {
 function _mvMezclar(d) {
   var kc = 'mv_plan_' + d.dia, c = _mvLS(kc) || {};
   c.peds = c.peds || {}; c.para = c.para || {}; c.lin = c.lin || {};
-  var dada = {};
+  var dada = {}, abierta = {};
+  (d.provs || []).forEach(function (v) { (v.lineas || []).forEach(function (l) { if (!l.rec) abierta[l.oc] = 1; }); });
   (d.pedidos || []).forEach(function (p) {
     /* (879, 27/11/2026) Un Red que el representante marcó entregado SIN la bolsa sigue en la bolsa: lo congelado es solo
        lo que ya se dio (o, en el equipo, lo ya entregado). */
     if (p.dada || (!p.red && p.ent)) { dada[p.k] = 1; if (c.peds[p.k]) p.items = c.peds[p.k]; }
-    else c.peds[p.k] = p.items;
+    else { _mvOtroSigue(d, p, c.peds[p.k], abierta, c.lin); c.peds[p.k] = p.items; }
   });
   var vistas = {};
   (d.provs || []).forEach(function (v) {
@@ -14682,6 +14686,29 @@ function _mvMezclar(d) {
   /* (1013) El adelanto ya no vive en el teléfono: se borra la copia vieja (v1449–v1450). */
   try { localStorage.removeItem('mv_adel'); } catch (e) {}
   return d;
+}
+/* (10/12/2026, Organizador CRM 22:55; Tadeo 18:29, v1589: «La lleva Tadeo (Cuverry)… Dale la bolsa sin eso») Un renglón
+   de bolsa que sale de la OC de un proveedor que busca OTRA persona lo lleva esa persona, se reciba la OC antes o después
+   de dar la bolsa. Cuando Tadeo recibe Cuverry a las 9, la base pasa ese renglón al Depósito Ustariz (la OC ya no está
+   abierta): sin esto, a Lucas se le reabría la parada «Depósito Ustariz» para sacar una torta que da Tadeo, y la bolsa
+   dejaba de decir «La lleva Tadeo». Se lo devuelve a la OC según la copia del día (`prev`, lo que se vio antes de
+   recibir). Solo OCs que se vieron hoy (`conocida`) y ya no están abiertas. */
+function _mvOtroSigue(d, p, prev, abierta, conocida) {
+  if (!prev || !prev.length) return;
+  (p.items || []).forEach(function (it) {
+    var pi = prev.filter(function (y) { return y && y.a === it.a; })[0];
+    if (!pi) return;
+    (pi.provs || []).forEach(function (x) {
+      if (!x || !x.oc || abierta[x.oc] || !conocida[x.oc] || _mvQuien(x.prov, d).q === 'lucas') return;
+      if ((it.provs || []).some(function (y) { return y.oc === x.oc; })) return;
+      var dp = it.deps || {}, u = Number(dp.ustariz) || 0, q = Math.min(Number(x.q) || 0, u);
+      if (!(q > 0)) return;
+      var nd = {}; Object.keys(dp).forEach(function (k) { nd[k] = dp[k]; });
+      if (u - q > 0) nd.ustariz = u - q; else delete nd.ustariz;
+      it.deps = nd;
+      it.provs = (it.provs || []).concat([{ q: q, oc: x.oc, cli: x.cli, prov: x.prov }]);
+    });
+  });
 }
 /* (1047, 3/12/2026, Tadeo 20:30 y 20:32; flujos N07b/N08/N09, S08b/S09/S11) Lo que suma `mv_recorrido_extra`:
    - `orden`: el orden de las paradas que eligió quien hace el recorrido («Ver toda la hoja de ruta», ↑ ↓), por día.
@@ -16392,8 +16419,9 @@ function _mvPagoHTML(P, comoTotal) {
    encargar de buscar mañana a la mañana las tortas de Cuverry») Cada parada de proveedor dice QUIÉN LA BUSCA: Lucas por
    defecto, se puede pasar a Tadeo. El recorrido es uno (1050): los dos ven lo mismo; a Lucas la de Tadeo no le cuenta como
    pendiente (no traba la hoja ni suma al contador) y a Tadeo, todo como siempre. */
-function _mvQuien(prov) {
-  var q = _mv.d && _mv.d.pagoProv && _mv.d.pagoProv.quien, x = null;
+function _mvQuien(prov, dd) {
+  dd = dd || _mv.d;
+  var q = dd && dd.pagoProv && dd.pagoProv.quien, x = null;
   if (q) { var k = Object.keys(q).filter(function (y) { return _mvNorm(y) === _mvNorm(prov); })[0]; if (k !== undefined) x = q[k]; }
   if (x && typeof x === 'string') x = { q: x };
   return x && x.q === 'tadeo' ? { q: 'tadeo', nota: x.nota || '' } : { q: 'lucas', nota: '' };

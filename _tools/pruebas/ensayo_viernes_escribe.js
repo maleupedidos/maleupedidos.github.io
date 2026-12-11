@@ -278,6 +278,9 @@ async function escribir(w) {
   const cuadre = await pg.evaluate(() => { const c = document.querySelector('.mv-cuadre'); if (c) c.open = true; return c ? c.innerText.replace(/\s+/g, ' ') : null; });
   await foto('cuadre');
   nota('hoja de ruta al final: ' + F.hoja.join(' → '));
+  /* (10/12/2026) Un depósito por el que Lucas ya pasó no se le vuelve a abrir (lo que recibe Tadeo lo lleva Tadeo). */
+  const depVeces = {}; recorrido.filter((r) => r.tipo === 'dep' && r.acc).forEach((r) => { depVeces[r.id] = (depVeces[r.id] || 0) + 1; });
+  chk('ningún depósito se le reabre a Lucas', Object.values(depVeces).every((n) => n === 1), depVeces);
   chk('todas las paradas de Lucas quedaron hechas', F.hoja.every((x) => /✓$/.test(x) || /^carne:/.test(x)), F.hoja);
   if (cuadre) chk('El cuadre del recorrido: «' + cuadre.slice(0, 220) + '»', /· cierra/.test(cuadre) && !/no cierra/.test(cuadre), cuadre);
   else nota('no hay «El cuadre del recorrido» a la vista al final');
