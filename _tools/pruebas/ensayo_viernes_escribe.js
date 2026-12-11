@@ -172,7 +172,9 @@ async function escribir(w) {
     for (let n = 0; n < 4; n++) {
       await pg.evaluate(([s, i]) => { const el = document.querySelectorAll(s)[i]; if (el) el.scrollIntoView({ block: 'center' }); }, [sel, i || 0]);
       await T(250);
-      const b = await loc.boundingBox(); if (!b) return { ok: false, motivo: 'sin caja ' + sel };
+      /* (11/12/2026) Sin caja = la parada se repintó entre que se lo encontró y se lo midió (el botón es otro, igual): se lo
+         vuelve a buscar. El corredor de las 3:15 dio un MAL por esto y el mismo botón se tocó bien en la vuelta siguiente. */
+      const b = await loc.boundingBox(); if (!b) { await T(400); if (n === 3) return { ok: false, motivo: 'sin caja ' + sel }; continue; }
       const x = b.x + b.width / 2, y = b.y + Math.min(b.height / 2, 30);
       const tapa = await pg.evaluate(([s, i, x, y]) => { const el = document.querySelectorAll(s)[i]; const top = document.elementFromPoint(x, y); return el && top && (el === top || el.contains(top)) ? '' : (top ? String(top.className || top.tagName) : 'nada'); }, [sel, i || 0, x, y]);
       if (tapa) { await T(400); if (n === 3) return { ok: false, motivo: 'tapado por ' + tapa.slice(0, 60) }; continue; }
