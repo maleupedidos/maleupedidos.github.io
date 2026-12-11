@@ -22,8 +22,11 @@ const pw = require(process.env.PW || 'playwright-core');
 const sbses = require('./sbses_guarda.js');
 const BASE = process.env.BASE || 'http://localhost:8173/app.html';
 const NAV = process.env.NAV || 'chromium', ANCHO = Number(process.env.ANCHO || 390);
-const DIA = process.env.DIA || '2026-12-11', USU = 'luqui', OUT = process.env.OUT || '';
+const DIA = process.env.DIA || '2026-12-11', USU = process.env.USU || 'luqui', OUT = process.env.OUT || '';
 const QUIEN = process.env.QUIEN === undefined ? 'Cuverry' : (process.env.QUIEN || null);
+/* El proveedor que busca Tadeo (recorrido_quien), lo reciba o no en el ensayo: su parada no es de Lucas (no le traba ni le falta). */
+const OTRO = QUIEN || process.env.QUIEN_BASE || 'Cuverry';
+const deLucas = (x) => USU === 'tadeo' || x.replace(/✓$/, '') !== 'prov:' + OTRO;
 const SECO = process.env.SECO; if (!SECO) throw new Error('falta SECO (estancias/scripts/diagnostico/seco_ensayo.py)');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ensayo-vie-'));
 let ok = 0, mal = 0; const hallazgos = [];
@@ -106,7 +109,7 @@ async function escribir(w) {
   const ctx = await br.newContext(Object.assign({ timezoneId: 'America/Argentina/Buenos_Aires' },
     movil ? { viewport: { width: ANCHO, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { viewport: { width: ANCHO, height: 900 } }));
   await ctx.clock.install({ time: hora('08:00') });
-  await ctx.addInitScript(`try{localStorage.setItem('mv_siempre','1');localStorage.setItem('maleu_panel_session',JSON.stringify({usuario:${JSON.stringify(USU)},rol:'admin',nombre:'Lucas Moresco',ts:Date.now()}));}catch(e){}
+  await ctx.addInitScript(`try{localStorage.setItem('mv_siempre','1');localStorage.setItem('maleu_panel_session',JSON.stringify({usuario:${JSON.stringify(USU)},rol:'admin',nombre:${JSON.stringify(USU === 'tadeo' ? 'Tadeo Ustariz' : 'Lucas Moresco')},ts:Date.now()}));}catch(e){}
     window.__toasts=[]; window.__confirms=[]; window.confirm=function(m){window.__confirms.push(String(m).slice(0,300));return true;}; window.alert=function(m){window.__confirms.push('ALERT '+String(m).slice(0,300));};
     try{ Object.defineProperty(window.navigator,'standalone',{get:function(){return true;}}); }catch(e){}` + sbses(process.env.SBSES, USU, ESCRIBE));
 
@@ -193,6 +196,11 @@ async function escribir(w) {
     if (E.tipo === 'prov' && !tadeoHecho && QUIEN) {
       /* 9:00, Tadeo en su casa: recibe lo del proveedor que busca él (Compras › Recibir, todo lo pedido). */
       tadeoHecho = true;
+      /* (1149) Lo que la BASE dice que sale de una OC de QUIEN (renglones de bolsa), antes y después de recibir, sin la copia
+         del teléfono: tiene que ser lo mismo. */
+      const deOtro = () => pg.evaluate((q) => { const out = []; ((_mv.d && _mv.d.pedidos) || []).forEach((p) => (p.items || []).forEach((it) =>
+        (it.provs || []).forEach((x) => { if (x.prov === q) out.push(p.k + '|' + it.a + '|' + x.oc + '|' + x.q + '|ust=' + ((it.deps || {}).ustariz || 0)); }))); return out.sort(); }, QUIEN);
+      const antes = await deOtro();
       const ocs = A.oc.filter((o) => o.supplier === QUIEN);
       const grupos = {}; ocs.forEach((o) => { const g = grupos[o.product_abbr] = grupos[o.product_abbr] || { prov: QUIEN, prod: o.product_name, abbr: o.product_abbr, qtyRecibida: 0, pedido: 0, rows: [], ocs: [] };
         g.qtyRecibida += Number(o.quantity); g.pedido += Number(o.quantity); g.rows.push(o.source_row); g.ocs.push(o.order_no); });
@@ -200,7 +208,10 @@ async function escribir(w) {
       const resp = await escribir(w);
       chk('9:00 Tadeo recibe ' + QUIEN + ' (' + ocs.length + ' OC) en Compras › Recibir', w.ok, resp);
       await pg.clock.setSystemTime(hora('09:05'));
-      await pg.evaluate(() => { try { mvPedir(true); } catch (e) {} }); await T(1500); await quieto();
+      await pg.evaluate(() => { Object.keys(localStorage).forEach((k) => { if (/^mv_plan_/.test(k)) localStorage.removeItem(k); }); try { mvPedir(true); } catch (e) {} }); await T(1500); await quieto();
+      const despues = await deOtro();
+      chk('(1149) la base: lo que sale de ' + QUIEN + ' sigue saliendo de su OC después de recibirla (sin la copia del teléfono)',
+        antes.length > 0 && JSON.stringify(antes) === JSON.stringify(despues), { antes, despues });
       continue;
     }
     if (E.id !== ultId) { if (ultId) h++; ultId = E.id; est.hora = horas[Math.min(h, horas.length - 1)]; await pg.clock.setSystemTime(hora(est.hora)); }
@@ -209,7 +220,7 @@ async function escribir(w) {
     recorrido.push({ h: est.hora, id: E.id, tipo: E.tipo, acc: E.acc, dis: E.dis, bolsa: E.bolsa, ov: E.ov });
     console.log('  [' + est.hora + '] ' + (E.t || E.id) + ' — «' + E.acc + '»' + (E.dis ? ' (APAGADO)' : '') + (E.bolsa ? ' ' + JSON.stringify(E.bolsa) : '') + (E.ov.length ? '\n         ENCIMA: ' + E.ov.join(' | ') : ''));
     const tz = await pg.evaluate(() => window.__toasts.splice(0)); if (tz.length) nota('toasts: ' + tz.join(' | '));
-    if (/^Volver a la primera parada$/.test(E.acc) || (!E.acc && E.hoja.every((x) => /✓$/.test(x)))) break;
+    if (/^Volver a la primera parada$/.test(E.acc) || (!E.acc && E.hoja.every((x) => /✓$/.test(x) || !deLucas(x)))) break;
     if (E.ov.some((o) => /^confirmOverlay: Esta bolsa lleva carne/.test(o))) {
       /* La carne de la bolsa: Lucas dice «Va» pieza por pieza y confirma. */
       await foto('bolsa_carne');
@@ -238,6 +249,15 @@ async function escribir(w) {
       const abrio = await pg.waitForFunction(() => { const o = document.getElementById('cyrOv'); return o && !o.hidden && _CYR && _CYR.d && (o.querySelector('.cyr-f') || o.querySelector('.cyr-pri') || o.querySelector('.cyr-ok')); }, null, { timeout: 120000 }).then(() => true).catch(() => false);
       await quieto();
       if (!chk('Contá y recibí abre con sus datos', abrio, await pg.evaluate(() => ({ cyr: !!_CYR, d: !!(_CYR && _CYR.d), err: _CYR && _CYR.err, txt: ((document.getElementById('cyrOv') || {}).innerText || '').replace(/\s+/g, ' ').slice(0, 400) })))) { await foto('contar_no_abre'); continue; }
+      {
+        const QQ = QUIEN || process.env.QUIEN_BASE || 'Cuverry';   /* sin recibir, el de recorrido_quien igual */
+        /* (Organizador CRM 23:17) A Lucas, lo de QUIEN solo como una línea: sin casilla, sin botón, sin trabar nada. A Tadeo, como siempre. */
+        const cy = await pg.evaluate((q) => { const o = document.getElementById('cyrOv'), C = _CYR || {};
+          return { linea: !!o && (o.innerText || '').indexOf('Lo recibe Tadeo: ' + q + ' (no es tuyo)') >= 0,
+            f2: (C.f2 || []).filter((g) => g.prov === q).length, boton: [].some.call(o ? o.querySelectorAll('.cyr-otros button') : [], (b) => b.textContent.trim() === q) }; }, QQ);
+        if (USU === 'tadeo') chk('Contá y recibí (Tadeo): ' + QQ + ' sin la línea «no es tuyo»', !cy.linea, cy);
+        else chk('Contá y recibí: «Lo recibe Tadeo: ' + QQ + ' (no es tuyo)», sin casilla ni botón', cy.linea && !cy.f2 && !cy.boton, cy);
+      }
       if (await pg.locator('#cyrOv .cyr-pri').count()) { await tocar('#cyrOv .cyr-pri'); await T(600); }
       const nF = await pg.locator('#cyrOv .cyr-cierra').count();
       let tocados = 0;
@@ -281,7 +301,7 @@ async function escribir(w) {
   /* (10/12/2026) Un depósito por el que Lucas ya pasó no se le vuelve a abrir (lo que recibe Tadeo lo lleva Tadeo). */
   const depVeces = {}; recorrido.filter((r) => r.tipo === 'dep' && r.acc).forEach((r) => { depVeces[r.id] = (depVeces[r.id] || 0) + 1; });
   chk('ningún depósito se le reabre a Lucas', Object.values(depVeces).every((n) => n === 1), depVeces);
-  chk('todas las paradas de Lucas quedaron hechas', F.hoja.every((x) => /✓$/.test(x) || /^carne:/.test(x)), F.hoja);
+  chk('todas las paradas de Lucas quedaron hechas', F.hoja.every((x) => /✓$/.test(x) || /^carne:/.test(x) || !deLucas(x)), F.hoja);
   if (cuadre) chk('El cuadre del recorrido: «' + cuadre.slice(0, 220) + '»', /· cierra/.test(cuadre) && !/no cierra/.test(cuadre), cuadre);
   else nota('no hay «El cuadre del recorrido» a la vista al final');
 
@@ -294,6 +314,7 @@ async function escribir(w) {
   if (cortadas.length) nota('cortadas por la guarda (no llegaron a ningún lado): ' + JSON.stringify(cortadas).slice(0, 600));
 
   /* Lo que se esperaba que cambiara el físico, por depósito y producto. */
+  const abiertasFin = new Set((D.oc || []).map((o) => o.order_no));
   const esp = {}; const sum = (dep, a, q) => { const k = dep + '|' + a; esp[k] = (esp[k] || 0) + q; };
   const bolsasDadas = new Set();
   est.escr.forEach((w) => {
@@ -305,7 +326,8 @@ async function escribir(w) {
   });
   (A.mv.pedidos || []).filter((p) => p.red && bolsasDadas.has(Number(p.r))).forEach((p) => (p.items || []).forEach((it) => {
     Object.keys(it.deps || {}).forEach((dep) => sum(dep, it.a, -Number(it.deps[dep])));
-    (it.provs || []).forEach((pv) => sum('ustariz', it.a, -Number(pv.q)));   /* lo de la OC entra a Ustariz y sale en la bolsa */
+    /* lo de la OC entra a Ustariz y sale en la bolsa; si la OC sigue sin recibir (nadie la recibió), la base lo descuenta al recibirla */
+    (it.provs || []).forEach((pv) => { if (!abiertasFin.has(pv.oc)) sum('ustariz', it.a, -Number(pv.q)); });
   }));
   const fis = (sb) => { const m = {}; (sb || []).forEach((x) => { m[x.dep + '|' + x.sku] = Number(x.fisico) || 0; }); return m; };
   const f0 = fis(A.sb), f1 = fis(D.sb);
@@ -318,7 +340,9 @@ async function escribir(w) {
   chk('ningún físico negativo nuevo', !negs.length, negs);
   const dispNeg = (D.sb || []).filter((x) => x.dep !== 'prueba' && Number(x.disponible) < -1e-9).map((x) => x.dep + '|' + x.sku + ' disp ' + x.disponible + ' (fís ' + x.fisico + ', res ' + x.reservado + ')');
   if (dispNeg.length) nota('disponible negativo después (reservado de más): ' + dispNeg.join(' · '));
-  chk('0 OC abiertas de los proveedores del día (había ' + A.oc.length + ')', D.oc.length === 0, D.oc.map((o) => o.supplier + ' ' + o.order_no + ' ' + o.product_abbr + ' ' + o.quantity));
+  const ocAb = D.oc.filter((o) => QUIEN || o.supplier !== OTRO);
+  if (!QUIEN && ocAb.length !== D.oc.length) nota('las OC de ' + OTRO + ' siguen abiertas: en este caso Tadeo no las recibe (QUIEN vacío)');
+  chk('0 OC abiertas de los proveedores del día (había ' + A.oc.length + ')', ocAb.length === 0, ocAb.map((o) => o.supplier + ' ' + o.order_no + ' ' + o.product_abbr + ' ' + o.quantity));
   const red1 = (D.mv.pedidos || []).filter((p) => p.red);
   chk('las bolsas entregadas: ' + red1.filter((p) => p.dada).length + ' de ' + red1.length + ' pedidos Red del día', red1.length > 0 && red1.every((p) => p.dada), red1.map((p) => p.k + ' ' + p.quien + ' dada=' + p.dada));
   const deb = (pc) => { const m = {}; ((pc || {}).detalle || []).forEach((x) => { m[x.rep] = (m[x.rep] || 0) + Number(x.m || 0); }); return m; };

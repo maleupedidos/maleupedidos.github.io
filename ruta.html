@@ -14619,7 +14619,7 @@ function mvPedir(forzar) {
   return Promise.all([_baseRpc('mi_viernes_pantalla', { p: p }), pCat, pExtra, pCnt, pPago]).then(function (rr) {
     var d = rr[0];
     /* (10/12/2026) Un quién de OTRO día (se pidió sin día y la base contestó el de hoy) no le gana al del día del
-       recorrido que ya había: `_mvMezclar` lo usa para saber qué renglón lleva otra persona (`_mvOtroSigue`). */
+       recorrido que ya había. */
     var ppPrev = _mv.d && d && _mv.d.dia === d.dia ? _mv.d.pagoProv : null;
     d.pagoProv = (rr[4] && d && rr[4].dia === d.dia) ? rr[4] : (ppPrev || rr[4] || null);
     /* El día del recorrido lo decide la base (el jueves, el del viernes): si el quién se pidió de otro día, se repide. */
@@ -14647,13 +14647,12 @@ function mvPedir(forzar) {
 function _mvMezclar(d) {
   var kc = 'mv_plan_' + d.dia, c = _mvLS(kc) || {};
   c.peds = c.peds || {}; c.para = c.para || {}; c.lin = c.lin || {};
-  var dada = {}, abierta = {};
-  (d.provs || []).forEach(function (v) { (v.lineas || []).forEach(function (l) { if (!l.rec) abierta[l.oc] = 1; }); });
+  var dada = {};
   (d.pedidos || []).forEach(function (p) {
     /* (879, 27/11/2026) Un Red que el representante marcó entregado SIN la bolsa sigue en la bolsa: lo congelado es solo
        lo que ya se dio (o, en el equipo, lo ya entregado). */
     if (p.dada || (!p.red && p.ent)) { dada[p.k] = 1; if (c.peds[p.k]) p.items = c.peds[p.k]; }
-    else { _mvOtroSigue(d, p, c.peds[p.k], abierta, c.lin); c.peds[p.k] = p.items; }
+    else c.peds[p.k] = p.items;
   });
   var vistas = {};
   (d.provs || []).forEach(function (v) {
@@ -14687,29 +14686,9 @@ function _mvMezclar(d) {
   try { localStorage.removeItem('mv_adel'); } catch (e) {}
   return d;
 }
-/* (10/12/2026, Organizador CRM 22:55; Tadeo 18:29, v1589: «La lleva Tadeo (Cuverry)… Dale la bolsa sin eso») Un renglón
-   de bolsa que sale de la OC de un proveedor que busca OTRA persona lo lleva esa persona, se reciba la OC antes o después
-   de dar la bolsa. Cuando Tadeo recibe Cuverry a las 9, la base pasa ese renglón al Depósito Ustariz (la OC ya no está
-   abierta): sin esto, a Lucas se le reabría la parada «Depósito Ustariz» para sacar una torta que da Tadeo, y la bolsa
-   dejaba de decir «La lleva Tadeo». Se lo devuelve a la OC según la copia del día (`prev`, lo que se vio antes de
-   recibir). Solo OCs que se vieron hoy (`conocida`) y ya no están abiertas. */
-function _mvOtroSigue(d, p, prev, abierta, conocida) {
-  if (!prev || !prev.length) return;
-  (p.items || []).forEach(function (it) {
-    var pi = prev.filter(function (y) { return y && y.a === it.a; })[0];
-    if (!pi) return;
-    (pi.provs || []).forEach(function (x) {
-      if (!x || !x.oc || abierta[x.oc] || !conocida[x.oc] || _mvQuien(x.prov, d).q === 'lucas') return;
-      if ((it.provs || []).some(function (y) { return y.oc === x.oc; })) return;
-      var dp = it.deps || {}, u = Number(dp.ustariz) || 0, q = Math.min(Number(x.q) || 0, u);
-      if (!(q > 0)) return;
-      var nd = {}; Object.keys(dp).forEach(function (k) { nd[k] = dp[k]; });
-      if (u - q > 0) nd.ustariz = u - q; else delete nd.ustariz;
-      it.deps = nd;
-      it.provs = (it.provs || []).concat([{ q: q, oc: x.oc, cli: x.cli, prov: x.prov }]);
-    });
-  });
-}
+/* (1149, 10/12/2026) Lo que sale de la OC de un proveedor que busca OTRA persona sigue saliendo de esa OC aunque ya se haya
+   recibido: lo resuelve la base (`mi_viernes_pantalla` + `_oc_cubre(p_reabre)`), igual en cualquier teléfono. Hasta la
+   v1596 lo tapaba `_mvOtroSigue` acá con la copia del teléfono. */
 /* (1047, 3/12/2026, Tadeo 20:30 y 20:32; flujos N07b/N08/N09, S08b/S09/S11) Lo que suma `mv_recorrido_extra`:
    - `orden`: el orden de las paradas que eligió quien hace el recorrido («Ver toda la hoja de ruta», ↑ ↓), por día.
      Mientras no subió, vive en el teléfono (`mv_ord_<día>`) y gana.
@@ -16071,7 +16050,11 @@ function mvCyrAbrir() {
   var d = _mv.d; if (!d) return;
   if (typeof cyrAbrir !== 'function') { showToast('Esta pantalla necesita el ERP completo'); return; }
   var P = _mvPasos(d).filter(function (x) { return x.tipo === 'contar'; })[0];
-  cyrAbrir({ dep: 'ustariz', desde: 'recorrido', abbrs: ((P && P.filas) || []).map(function (f) { return f.a; }), provs: ((P && P.provs) || []).filter(function (v) { return !v.rec; }).map(function (v) { return v.prov; }),
+  /* (10/12/2026, Organizador CRM 23:17) Lo que recibe otra persona (Cuverry → Tadeo) no se le ofrece a Lucas: una línea y nada más. */
+  var deOtro = ((P && P.provs) || []).filter(function (v) { return _mvProvDeOtro(v.prov); }).map(function (v) { return v.prov; });
+  cyrAbrir({ dep: 'ustariz', desde: 'recorrido', abbrs: ((P && P.filas) || []).map(function (f) { return f.a; }),
+    provs: ((P && P.provs) || []).filter(function (v) { return !v.rec && !_mvProvDeOtro(v.prov); }).map(function (v) { return v.prov; }),
+    otro: deOtro.length ? { quien: 'Tadeo', provs: deOtro } : null,
     listo: function () { if (P) _mvTicSet([P.id + '||listo'], true); mvPedir(true); } });
 }
 /* Lo que este teléfono acaba de dar o entregar y todavía viaja a la base: ya no está afuera (la pantalla no lo resta). */

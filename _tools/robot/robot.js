@@ -857,8 +857,10 @@ const rpc = (fn, p) => ev(`(async function(){ var sb=await _sbPermiso(true); if(
       var j=null; try{ j=await x.json(); }catch(e){} return {paso:'autopedido',http:x.status,r:j,rol:lp.rol}; })()`, 30000);
     };
     let r = null;
-    /* (5/11/2026) También si el día cae antes del corte del autopedido (jueves 21:00, regla 544): «van desde el viernes …». */
-    for (const dias of [2, 4, 6, 8, 10]) { r = await cargar(dias); if (!(r && r.r && r.r.ok === false && /ya tiene el pedido|van desde el/.test(String(r.r.err || '')))) break; }
+    /* (5/11/2026) También si el día cae antes del corte del autopedido (jueves 21:00, regla 544): «van desde el viernes …».
+       (11/12/2026) Y si el día cae en la semana de la búsqueda con lo que queda limitado (1139/1147): «no alcanza … pasá el
+       pedido al viernes 18/12, que no tiene límite». El producto PRUEBA no tiene stock: se prueba un día sin límite. */
+    for (const dias of [2, 4, 6, 8, 10]) { r = await cargar(dias); if (!(r && r.r && r.r.ok === false && /ya tiene el pedido|van desde el|no alcanza/.test(String(r.r.err || '')))) break; }
     if (r.paso === 'login') return { ok: false, detalle: 'el representante no pudo entrar por la base: ' + JSON.stringify(r.r).slice(0, 150) };
     const d = r.r || {};
     /* (24/11/2026) El número del autopedido: lo entrega y lo cobra el paso de Mi Portal con toques. */
