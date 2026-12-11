@@ -725,6 +725,10 @@ button.rtc-stop:active{background:var(--beige)}
 .rtc-hecha-t b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rtc-hecha-t small{font-size:11.5px;color:var(--muted)}
 .rtc-hecha-b{flex:0 0 auto}
+.rtc-hecha.rtc-hecha-mal{flex-wrap:wrap}
+.rtc-hecha.rtc-hecha-mal .rtc-hecha-t{flex-basis:100%}
+.rtc-hecha.rtc-hecha-mal .rtc-hecha-b{flex:1 1 0}
+.rtc-mal-b{border-color:#c98a3a;color:#8a4b0f}
 .rtc-hechas-mas{width:100%;margin-top:8px}
 .rtc-vacio{text-align:center;padding:28px 18px 22px;display:flex;flex-direction:column;align-items:center;gap:8px}
 .rtc-vacio-t{font-size:17px;font-weight:900;color:var(--brown);display:inline-flex;align-items:center;gap:6px}
@@ -7690,8 +7694,10 @@ function _rtcHechasHTML(){
        componente es como se rompio el chip Dormidos (3/9/2026), y de paso hacia
        que cualquier selector de `.rtc-fila` contara estas filas, que no son
        paradas del recorrido. */
-    h+='<div class="rtc-hecha">'
+    var mal=_rutMermaYo()&&(p.p||[]).length>0;
+    h+='<div class="rtc-hecha'+(mal?' rtc-hecha-mal':'')+'">'
       +'<span class="rtc-hecha-t"><b>'+_rtcEsc(String(p.c||'').trim())+'</b><small>'+_rtcEsc(det)+' · '+formatMoney(p.$)+'</small></span>'
+      +(mal?'<button type="button" class="rtc-mini rtc-hecha-b rtc-mal-b" onclick="rutLlegoMal(\''+_rtcArg(x.key)+'\')">Llegó mal</button>':'')
       +'<button type="button" class="rtc-mini rtc-hecha-b" onclick="rutDeshacerEntrega(\''+_rtcArg(x.key)+'\')">No se entregó</button>'
       +'</div>';
   });
@@ -7702,6 +7708,39 @@ function _rtcHechasHTML(){
   return h+'</div>';
 }
 function rutHechasToggle(){_rutHechasAbierto=!_rutHechasAbierto;rutRenderRuta();}
+/* (1154, 11/12/2026) «LLEGÓ MAL»: el cliente avisa que algo de un pedido entregado vino mal. Lo carga quien reparte
+   (Tatu, además de Lucas y Tadeo) con la misma merma del ERP (`stMermaAbrir`, del panel), con el motivo ya escrito.
+   Quién puede lo decide la base (`merma_puedo`); los representantes no ven el botón. */
+function _rutMermaYo(){
+  if(typeof _mermaPuedeYo!=='function')return false;
+  if(_mermaPuedeYo())return true;
+  if(typeof _mermaYoCargar==='function')_mermaYoCargar(function(){ try{ rutRenderRuta(); }catch(e){} });
+  return false;
+}
+function rutLlegoMal(key){
+  var h=null;
+  for(var i=0;i<(rutHechas||[]).length;i++)if(rutHechas[i].key===key){h=rutHechas[i];break;}
+  if(!h||typeof stMermaAbrir!=='function'){showToast('No encuentro ese pedido');return;}
+  var ped=h.ped||{}, its=_sortProds((ped.p||[]).filter(function(it){return it&&it.a&&Number(it.q)>0;}).map(function(it){return {a:it.a,q:Number(it.q)};}));
+  if(!its.length){showToast('Ese pedido no tiene productos');return;}
+  var mot='El cliente avisa que llegó mal ('+String(ped.c||'').trim()+(ped.id?', #'+ped.id:'')+')';
+  var abrir=function(a){ var ov=document.getElementById('rutMalOv'); if(ov)ov.hidden=true;
+    stMermaAbrir({abbr:a,nombre:PROD_NAMES[a]||a,mot:mot,cant:1}); };
+  if(its.length===1){abrir(its[0].a);return;}
+  var ov=document.getElementById('rutMalOv');
+  if(!ov){ov=document.createElement('div');ov.id='rutMalOv';ov.className='stmerma-ov';document.body.appendChild(ov);
+    ov.onclick=function(e){if(e.target===ov)ov.hidden=true;};}
+  var b='<div class="stmerma-box" role="dialog" aria-label="Llegó mal"><div class="stmerma-t">¿Qué llegó mal?</div>'
+    +'<div class="mer-nota">'+_rtcEsc(String(ped.c||'').trim())+(ped.id?' · #'+_rtcEsc(ped.id):'')+'</div>';
+  its.forEach(function(it){
+    b+='<button type="button" class="stmerma-b" data-a="'+_rtcEsc(it.a)+'" onclick="rutLlegoMalProd(this.dataset.a)">'
+      +_rtcEsc((_esKg(it.a)&&PROD_LARGOS[it.a])||PROD_NAMES[it.a]||it.a)+'<small>llevó '+_rtcEsc(_esKg(it.a)?_cantTxt(it.q,it.a):String(it.q))+'</small></button>';
+  });
+  b+='<button type="button" class="stmerma-x" onclick="document.getElementById(\'rutMalOv\').hidden=true">Cerrar</button></div>';
+  ov.innerHTML=b; ov.hidden=false;
+  rutLlegoMal._abrir=abrir;
+}
+function rutLlegoMalProd(a){ if(rutLlegoMal._abrir)rutLlegoMal._abrir(a); }
 
 function _rtcVacio(titulo,texto,boton){
   return '<div class="rtc-vacio"><div class="rtc-vacio-t">'+titulo+'</div>'
@@ -7749,6 +7788,8 @@ function rutRenderRuta(){
     }else{
       h='<div class="rtc-nada">No hay entregas para hoy</div>';   /* (13/11/2026, poda) una línea, sin tilde ni espacio vacío */
     }
+    /* (1154) Con el recorrido terminado, lo entregado hoy sigue a mano: es cuando el cliente avisa que algo llegó mal. */
+    h+=_rtcHechasHTML();
     var futuros=_agruparPedidos(sortByZona(getOtrosDias().filter(function(e){return e.h!=='Red';})));
     if(futuros.length>0){
       var porDia={},dias=[];
