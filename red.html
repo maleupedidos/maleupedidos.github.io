@@ -682,6 +682,7 @@
     .hy-s { font-size: .78rem; color: #8a7a70; }
     .hy-bt { flex: 0 0 auto; min-height: 44px; min-width: 112px; border-radius: 10px; border: 2px solid #e65100; background: #fff; color: #e65100; font-family: inherit; font-weight: 800; font-size: .88rem; display: inline-flex; align-items: center; justify-content: center; gap: 5px; cursor: pointer; }
     .hy-bt:active { background: #fff3e0; }
+    .hy-bt.nob, .big-btn.entr.nob { border-color: #bbb; color: #888; background: #f4f4f4; }
     .hy-bt:disabled { opacity: .6; }
     .hy-bt.ok { border-color: #c8e6c9; background: #e8f5e9; color: #1b5e20; cursor: default; }
     .hy-vacio { color: #8a7a70; font-size: .88rem; padding: .3rem 0 .8rem; }
@@ -1870,7 +1871,8 @@ function showScreen(name) {
 function redToast(msg) {
   const t = $id('redToastBox');
   t.textContent = msg; t.classList.add('show');
-  setTimeout(() => t.classList.remove('show'), 2000);
+  /* (1152) Un texto largo se tiene que poder leer: ~45 ms por letra, nunca menos de 2 s. */
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), Math.max(2000, String(msg || '').length * 45));
 }
 
 /* ═══════ LOGIN ═══════ */
@@ -3324,17 +3326,22 @@ function _redSinEnt(p) {
   if (!p || !m || p.es === 'Entregado') return null;
   return m[String(p.n)] || null;
 }
+/* (1152, 11/12/2026) Sin la bolsa no se marca Entregado. Tadeo: «no le debería dejar al representante marcar algo como
+   "entregado" cuando en realidad todavía no recibió la Bolsa». Antes preguntaba «¿Lo tenías vos?» y dejaba seguir (Lou,
+   27/11, #2583 y #2590). Se pregunta a la base en el momento (la copia del tablero puede ser de antes de que Lucas le dé la
+   bolsa); si no contesta, manda la copia. La base lo frena igual (`_red_no_entregable`). */
+function _redSinBolsa(p) { const se = _redSinEnt(p); return !!(se && !se.reserva); }
+const RED_SIN_BOLSA_TXT = 'Todavía no te dieron la bolsa de este pedido. Cuando Maleu te la dé, lo vas a poder marcar Entregado.';
 function _redAvisoBolsa(p, seguir, cancelar) {
   const _se = _redSinEnt(p);
-  if (_se) { redToast(_se.msg || 'Este pedido no se puede marcar entregado'); if (typeof cancelar === 'function') cancelar(); return; }
-  const k = String((p && p.n) || '') + '|' + (Number(p && p.row) || 0);
-  if (!p || p.es === 'Entregado' || _redBolsaPreg[k]) { seguir(); return; }
+  const _no = function (txt) { redToast(txt); if (typeof cancelar === 'function') cancelar(); };
+  if (_se && _se.reserva) { _no(_se.msg || 'Este pedido no se puede marcar entregado'); return; }
+  if (!p || p.es === 'Entregado') { seguir(); return; }
   let listo = false;
   const fin = function (bolsa) {
     if (listo) return; listo = true;
-    if (bolsa !== false) { seguir(); return; }
-    _redBolsaPreg[k] = 1;
-    if (confirm('Todavía no te dimos la bolsa de este pedido.\n\n¿Lo tenías vos?')) seguir(); else if (cancelar) cancelar();
+    if (bolsa === true || (bolsa === null && !_se)) { seguir(); return; }
+    _no((_se && _se.msg) || RED_SIN_BOLSA_TXT);
   };
   setTimeout(function () { fin(null); }, 2500);
   _redEfRpc('red_bolsa_de_pedido', { p: { n: String(p.n), row: Number(p.row) || 0 } })
@@ -4251,8 +4258,9 @@ function renderRuta() {
     + '</div>';
   html += '<h4 style="margin-top:.8rem">Entrega</h4>';
   if (_redSinEnt(p) && _redSinEnt(p).reserva) html += '<div class="ctrl-label" style="font-size:.8rem;color:#777">Es mercadería apartada para vos: se entrega cargando el pedido de cada cliente.</div>';
-  else html += '<button class="big-btn entr' + (entregado ? ' on' : '') + '" onclick="rutaToggleEntrega()">' +
-    (entregado ? 'Entregado · tocar para deshacer' : 'Marcar Entregado') + '</button>';
+  else html += '<button class="big-btn entr' + (entregado ? ' on' : '') + (!entregado && _redSinBolsa(p) ? ' nob' : '') + '" onclick="rutaToggleEntrega()">' +
+    (entregado ? 'Entregado · tocar para deshacer' : 'Marcar Entregado') + '</button>'
+    + (!entregado && _redSinBolsa(p) ? '<div class="ctrl-label" style="margin-top:.35rem;font-size:.8rem;color:#b5651d;font-weight:700">' + RED_SIN_BOLSA_TXT + '</div>' : '');
   html += '<div class="ctrl-label" style="margin-top:.4rem;font-size:.72rem;color:#777">Si te equivocaste podés deshacer acá mismo o desde la solapa Inicio.</div>';
   // Editar pedido: solo si NO está entregado ni cobrado (el backend bloquea igual, esto evita el roundtrip)
   var puedeEditar = !entregado && !cobrado && p.es !== 'Cancelado';
@@ -4650,7 +4658,7 @@ function _hoyFila(p, det) {
     + '<button type="button" class="hy-q" ' + (ok ? 'disabled' : 'onclick="redIrAPedido(' + k + ')"') + '>'
     + '<span class="hy-n">' + redEsc(p.c || ('Pedido ' + p.n)) + '</span><span class="hy-s">' + redEsc(det) + '</span></button>'
     + (ok ? '<span class="hy-bt ok"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>Entregado</span>'
-          : (_redSinEnt(p) && _redSinEnt(p).reserva ? '' : '<button type="button" class="hy-bt" onclick="redMarcarEntregado(' + k + ',this)">Entregado</button>'))
+          : (_redSinEnt(p) && _redSinEnt(p).reserva ? '' : '<button type="button" class="hy-bt' + (_redSinBolsa(p) ? ' nob' : '') + '" onclick="redMarcarEntregado(' + k + ',this)">' + (_redSinBolsa(p) ? 'Sin bolsa' : 'Entregado') + '</button>'))
     + '</div>';
 }
 function renderVencidos(pedidos) {
@@ -4741,8 +4749,10 @@ let _hoyDeshacerT = null;
 function redMarcarEntregado(n, row, btn) {
   const p = ((lastDashboardData && lastDashboardData.pedidos) || []).find(function (x) { return String(x.n) === String(n) && (!row || Number(x.row) === row); });
   if (!p || p.es === 'Entregado') return;
+  const _txt = btn ? btn.textContent : '';
   if (btn) { btn.disabled = true; btn.textContent = 'Guardando…'; }
-  _redAvisoBolsa(p, function () { _redMarcarEntregadoSeguir(p); }, function () { if (btn) { btn.disabled = false; btn.textContent = 'Entregado'; } });
+  /* (1152) Frenado: el botón vuelve a decir lo que decía («Sin bolsa» si no se la dieron). */
+  _redAvisoBolsa(p, function () { _redMarcarEntregadoSeguir(p); }, function () { if (btn) { btn.disabled = false; btn.textContent = _txt || 'Entregado'; if (_txt !== 'Sin bolsa' && p.es !== 'Entregado') { btn.textContent = 'Sin bolsa'; btn.classList.add('nob'); } } });
 }
 function _redMarcarEntregadoSeguir(p) {
   currentPedido = p;
@@ -5190,8 +5200,8 @@ function rutaToggleEntrega() {
   const msg = nuevo
     ? '¿Confirmás que entregaste el pedido de ' + (p.c || '—') + '?'
     : '¿Deshacer la entrega de ' + (p.c || 'este pedido') + '?';
-  if (!confirm(msg)) return;
-  const seguir = function () { _rutaUpdate({ entrega: nuevo }); redToast(nuevo ? 'Entregado a ' + (p.c || '—') : 'Entrega deshecha'); };
+  /* (1152) Primero la bolsa (si no la tiene, se frena sin preguntar nada) y después la confirmación. */
+  const seguir = function () { if (!confirm(msg)) return; _rutaUpdate({ entrega: nuevo }); redToast(nuevo ? 'Entregado a ' + (p.c || '—') : 'Entrega deshecha'); };
   if (nuevo) _redAvisoBolsa(p, seguir); else seguir();
 }
 function rutaCancelar() {
