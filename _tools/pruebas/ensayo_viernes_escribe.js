@@ -109,7 +109,7 @@ async function escribir(w) {
   const movil = ANCHO < 500;
   const ctx = await br.newContext(Object.assign({ timezoneId: 'America/Argentina/Buenos_Aires' },
     movil ? { viewport: { width: ANCHO, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { viewport: { width: ANCHO, height: 900 } }));
-  await ctx.clock.install({ time: hora('08:00') });
+  await ctx.clock.install({ time: hora(process.env.INICIO || '08:00') });
   await ctx.addInitScript(`try{localStorage.setItem('mv_siempre','1');localStorage.setItem('maleu_panel_session',JSON.stringify({usuario:${JSON.stringify(USU)},rol:'admin',nombre:${JSON.stringify(USU === 'tadeo' ? 'Tadeo Ustariz' : 'Lucas Moresco')},ts:Date.now()}));}catch(e){}
     window.__toasts=[]; window.__confirms=[]; window.confirm=function(m){window.__confirms.push(String(m).slice(0,300));return true;}; window.alert=function(m){window.__confirms.push('ALERT '+String(m).slice(0,300));};
     try{ Object.defineProperty(window.navigator,'standalone',{get:function(){return true;}}); }catch(e){}` + sbses(process.env.SBSES, USU, ESCRIBE));
@@ -196,7 +196,7 @@ async function escribir(w) {
   });
 
   /* ---------- EL DÍA: Lucas va parada por parada con el botón grande ---------- */
-  const horas = ['08:00', '08:25', '09:10', '09:40', '10:10', '10:40', '11:05', '11:30', '11:55', '12:30', '13:15', '13:40', '13:50', '14:00'];
+  const horas = [process.env.INICIO || '08:00', '08:25', '09:10', '09:40', '10:10', '10:40', '11:05', '11:30', '11:55', '12:30', '13:15', '13:40', '13:50', '14:00'];
   let h = 0, tadeoHecho = false, ant = null, igual = 0, ultId = null; const recorrido = [];
   for (let paso = 0; paso < 45; paso++) {
     await quieto();
@@ -227,6 +227,7 @@ async function escribir(w) {
     igual = clave === ant ? igual + 1 : 0; ant = clave;
     recorrido.push({ h: est.hora, id: E.id, tipo: E.tipo, acc: E.acc, dis: E.dis, bolsa: E.bolsa, ov: E.ov });
     console.log('  [' + est.hora + '] ' + (E.t || E.id) + ' — «' + E.acc + '»' + (E.dis ? ' (APAGADO)' : '') + (E.bolsa ? ' ' + JSON.stringify(E.bolsa) : '') + (E.ov.length ? '\n         ENCIMA: ' + E.ov.join(' | ') : ''));
+    if (process.env.FOTOS && igual === 0) await foto(String(recorrido.length).padStart(2, '0') + '_' + String(E.id).replace(/\W+/g, '_'));   /* FOTOS=1: una por parada (auditoría a ojo) */
     const tz = await pg.evaluate(() => window.__toasts.splice(0)); if (tz.length) nota('toasts: ' + tz.join(' | '));
     if (/^Volver a la primera parada$/.test(E.acc) || (!E.acc && E.hoja.every((x) => /✓$/.test(x) || !deLucas(x)))) break;
     if (E.ov.some((o) => /^confirmOverlay: Esta bolsa lleva carne/.test(o))) {
