@@ -195,6 +195,75 @@ async function escribir(w) {
         falta: (function () { try { const F = _mvBolsaFalta(ps, P, tics); return { sacar: F.sacar.length, sin: F.sin.length }; } catch (e) { return String(e); } })() } : null };
   });
 
+  /* ---------- BOTONES=1: los botones que el camino del botón grande no toca, ida y vuelta (11/12/2026, auditoría) ---------- */
+  async function tocarTxt(raiz, re) {
+    const n = await pg.evaluate(([raiz, src]) => { const re = new RegExp(src); document.querySelectorAll('[data-ens]').forEach((e) => e.removeAttribute('data-ens'));
+      const b = [].find.call(document.querySelectorAll(raiz + ' button'), (x) => x.getClientRects().length && re.test(x.textContent.trim()) && !x.disabled);
+      if (b) b.setAttribute('data-ens', '1'); return !!b; }, [raiz, re.source]);
+    return n ? tocar('[data-ens="1"]') : { ok: false, motivo: 'no hay botón ' + re };
+  }
+  const irA = (id) => pg.evaluate((id) => { const ps = _mvPasos(_mv.d), j = ps.findIndex((p) => p.id === id); if (j >= 0) mvIr(j); return j; }, id);
+  const textoParada = () => pg.evaluate(() => ((document.querySelector('.mv-paso') || {}).innerText || '').replace(/\s+/g, ' '));
+  if (process.env.BOTONES) {
+    await quieto(); const E0 = await estado();
+    /* a) «Contar lo que saco de acá» en el primer depósito: abre Contá y recibí de ESE depósito; «Cerrar» no guarda nada. */
+    const dep0 = E0.hoja.map((x) => x.replace(/✓$/, '')).find((x) => /^dep:/.test(x));
+    if (dep0) {
+      await irA(dep0); await T(600);
+      const n0 = est.escr.length;
+      const r = await tocarTxt('#mvBody', /^Contar lo que saco de acá$/);
+      if (chk('(botones) «Contar lo que saco de acá» se puede tocar en ' + dep0, r.ok, r)) {
+        await pg.waitForFunction(() => { const o = document.getElementById('cyrOv'); return o && o.getClientRects().length && _CYR && _CYR.d; }, null, { timeout: 60000 }).catch(() => {});
+        const cy = await pg.evaluate(() => ((document.getElementById('cyrOv') || {}).innerText || '').replace(/\s+/g, ' ').slice(0, 300));
+        chk('(botones) abre Contá y recibí del ' + dep0.replace('dep:', 'depósito '), new RegExp(dep0.replace('dep:', ''), 'i').test(cy), cy);
+        const c = await tocarTxt('#cyrOv', /^Cerrar$/); await T(800); await quieto();
+        chk('(botones) «Cerrar» lo cierra sin escribir nada', c.ok && est.escr.length === n0 && !(await pg.evaluate(() => { const o = document.getElementById('cyrOv'); return !!(o && o.getClientRects().length && !o.hidden && !o.classList.contains('hidden')); })), { c, escr: est.escr.length - n0 });
+      }
+    }
+    /* b) La hoja: bajar una parada y volver a subirla. */
+    if (!(await pg.evaluate(() => { const x = document.querySelector('details.mv-todos'); return !!(x && x.open); }))) await tocar('details.mv-todos > summary'); await T(600);
+    const ordenH = async () => (await estado()).hoja.join(' → ');
+    const h0 = await ordenH();
+    const nMv = await pg.locator('.mv-mv[aria-label^="Bajar"]:not([disabled])').count();
+    if (nMv) {
+      const lbl = await pg.locator('.mv-mv[aria-label^="Bajar"]:not([disabled])').first().getAttribute('aria-label');
+      const r1 = await tocar('.mv-mv[aria-label="' + lbl + '"]'); await T(800); await quieto();
+      const h1 = await ordenH();
+      chk('(botones) «↓» baja la parada (' + lbl + ')', r1.ok && h1 !== h0, { r1, h0, h1 });
+      const sub = 'Subir' + lbl.slice(5);
+      const r2 = await tocar('.mv-mv[aria-label="' + sub + '"]'); await T(800); await quieto();
+      chk('(botones) «↑» la vuelve a su lugar', r2.ok && (await ordenH()) === h0, { h0, ahora: await ordenH() });
+    } else nota('(botones) la hoja no tiene paradas para mover');
+    if (await pg.evaluate(() => { const x = document.querySelector('details.mv-todos'); return !!(x && x.open); })) await tocar('details.mv-todos > summary'); await T(400);
+    /* c) «Lo busca Lucas | Tadeo» en un proveedor de Lucas: a Tadeo y de vuelta. */
+    const prov0 = E0.hoja.map((x) => x.replace(/✓$/, '')).find((x) => /^prov:/.test(x) && deLucas(x));
+    if (prov0 && USU === 'luqui') {
+      await irA(prov0); await T(600);
+      const r1 = await tocarTxt('#mvBody', /^Tadeo$/); await T(800); await quieto();
+      const t1 = await textoParada();
+      chk('(botones) «Tadeo» en ' + prov0 + ': la parada dice que la busca Tadeo', r1.ok && /No es tuya/.test(t1), { r1, t1: t1.slice(0, 300) });
+      await irA(prov0); await T(600);
+      const r2 = await tocarTxt('#mvBody', /^Lucas$/); await T(800); await quieto();
+      const E2 = await estado();
+      chk('(botones) «Lucas» la devuelve: vuelve a ser parada de Lucas', r2.ok && /Retiré todo/.test(E2.acc), { r2, acc: E2.acc, t: E2.txt.slice(0, 200) });
+    }
+    /* d) «X la retira después» en la primera bolsa, y «Deshacer». */
+    const bol0 = E0.hoja.map((x) => x.replace(/✓$/, '')).find((x) => /^bolsa:/.test(x));
+    if (bol0) {
+      await irA(bol0); await T(600);
+      const r1 = await tocarTxt('#mvBody', /la retira después$/); await T(800); await quieto();
+      await irA(bol0); await T(600);
+      const t1 = await textoParada();
+      chk('(botones) «la retira después» en ' + bol0 + ': queda esperando, con «Deshacer»', r1.ok && /Deshacer/.test(t1), { r1, t1: t1.slice(0, 300) });
+      const r2 = await tocarTxt('#mvBody', /^Deshacer$/); await T(800); await quieto();
+      await irA(bol0); await T(600);
+      const E2 = await estado();
+      chk('(botones) «Deshacer» la devuelve a «Le di la bolsa»', r2.ok && /Le di la bolsa/.test(E2.acc), { r2, acc: E2.acc });
+    }
+    const z = await pg.evaluate(() => window.__toasts.splice(0)); if (z.length) nota('(botones) toasts: ' + z.join(' | '));
+    await pg.evaluate(() => { const ps = _mvPasos(_mv.d), H = _mvHoja(_mv.d, ps, _mvTics(_mv.d.dia)); mvIr(H.idx[0]); }); await T(600); await quieto();
+  }
+
   /* ---------- EL DÍA: Lucas va parada por parada con el botón grande ---------- */
   const horas = [process.env.INICIO || '08:00', '08:25', '09:10', '09:40', '10:10', '10:40', '11:05', '11:30', '11:55', '12:30', '13:15', '13:40', '13:50', '14:00'];
   let h = 0, tadeoHecho = false, ant = null, igual = 0, ultId = null; const recorrido = [];
@@ -308,7 +377,8 @@ async function escribir(w) {
   await foto('cuadre');
   nota('hoja de ruta al final: ' + F.hoja.join(' → '));
   /* (10/12/2026) Un depósito por el que Lucas ya pasó no se le vuelve a abrir (lo que recibe Tadeo lo lleva Tadeo). */
-  const depVeces = {}; recorrido.filter((r) => r.tipo === 'dep' && r.acc).forEach((r) => { depVeces[r.id] = (depVeces[r.id] || 0) + 1; });
+  /* Una «visita» = llegar a la parada (dos acciones seguidas en la misma, «Saqué todo» y «Siguiente parada», son una). */
+  const depVeces = {}; recorrido.forEach((r, i) => { if (r.tipo === 'dep' && r.acc && !(i && recorrido[i - 1].id === r.id)) depVeces[r.id] = (depVeces[r.id] || 0) + 1; });
   chk('ningún depósito se le reabre a Lucas', Object.values(depVeces).every((n) => n === 1), depVeces);
   chk('todas las paradas de Lucas quedaron hechas', F.hoja.every((x) => /✓$/.test(x) || /^carne:/.test(x) || !deLucas(x)), F.hoja);
   if (cuadre) chk('El cuadre del recorrido: «' + cuadre.slice(0, 220) + '»', /· cierra/.test(cuadre) && !/no cierra/.test(cuadre), cuadre);
