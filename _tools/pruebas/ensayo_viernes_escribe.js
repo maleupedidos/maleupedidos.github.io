@@ -260,6 +260,23 @@ async function escribir(w) {
       const E2 = await estado();
       chk('(botones) «Deshacer» la devuelve a «Le di la bolsa»', r2.ok && /Le di la bolsa/.test(E2.acc), { r2, acc: E2.acc });
     }
+    /* e) (11/12/2026, Organizador CRM) Lucas va a mano (‹ › o la hoja) a una parada pendiente que no es la primera, la
+       termina con el botón grande y la pantalla pasa SOLA a la próxima pendiente (antes se quedaba en «Siguiente parada»). */
+    const vista = () => pg.evaluate(() => { const d = _mv.d, ps = _mvPasos(d), t = _mvTics(d.dia), H = _mvHoja(d, ps, t), P = ps[_mvParada(d, ps, H, t)];
+      return { id: P.id, pend: _mvTraba(P, t), pends: H.idx.filter((j) => _mvTraba(ps[j], t)).map((j) => ps[j].id) }; });
+    const V0 = await vista();
+    const pend2 = V0.pends.filter((x) => /^(dep|prov):/.test(x) && (!/^prov:/.test(x) || deLucas(x)))[1];
+    if (pend2) {
+      await irA(pend2); await T(600);
+      const filas = await pg.evaluate((id) => { const P = _mvPasos(_mv.d).find((p) => p.id === id), t = _mvTics(_mv.d.dia);
+        return P.filas.filter((f) => !_mvHecha(P, f, t)).map((f) => P.id + '||' + f.id).concat([P.id + '||listo']); }, pend2);
+      const r = await tocarTxt('#mvBody', /^(Saqué todo|Retiré todo)$/); await T(800); await quieto();
+      const V1 = await vista();
+      chk('(botones) terminar ' + pend2 + ' (elegida a mano) pasa sola a la próxima pendiente', r.ok && V1.id !== pend2 && V1.pend, { r, ahora: V1.id, pend: V1.pend });
+      await pg.evaluate((ks) => { _mvTicSet(ks, false); mvRender(true); }, filas); await T(600); await quieto();
+      const V2 = await irA(pend2) >= 0 ? await vista() : null;
+      chk('(botones) destildada vuelve a estar pendiente', V2 && V2.id === pend2 && V2.pend, V2);
+    } else nota('(botones) no hay una segunda parada pendiente de Lucas para probar el avance');
     const z = await pg.evaluate(() => window.__toasts.splice(0)); if (z.length) nota('(botones) toasts: ' + z.join(' | '));
     await pg.evaluate(() => { const ps = _mvPasos(_mv.d), H = _mvHoja(_mv.d, ps, _mvTics(_mv.d.dia)); mvIr(H.idx[0]); }); await T(600); await quieto();
   }

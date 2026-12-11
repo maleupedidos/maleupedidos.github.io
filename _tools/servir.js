@@ -167,13 +167,17 @@ function armar(motivo) {
 // fs.watch dispara varias veces por un solo guardado (el editor escribe, renombra,
 // toca mtime), asi que se espera a que se quede quieto 150 ms.
 let pendiente = null;
-FUENTES.forEach((f) => {
-  if (!fs.existsSync(f)) return;
-  fs.watch(f, () => {
-    clearTimeout(pendiente);
-    pendiente = setTimeout(() => armar('rearmado por ' + path.basename(f)), 150);
-  });
-});
+// (11/12/2026) En Windows, cuando git o un editor REEMPLAZA el archivo (renombrar encima), el watcher tira 'error'
+// (EPERM) y, sin quien lo atienda, mata el servidor: el ensayo de la noche se quedaba sin servidor a mitad de la
+// corrida (ERR_CONNECTION_REFUSED). Ahora el error se atiende y se vuelve a vigilar el archivo.
+function vigilar(f) {
+  if (!fs.existsSync(f)) return setTimeout(() => vigilar(f), 1000);
+  let w;
+  try { w = fs.watch(f, () => { clearTimeout(pendiente); pendiente = setTimeout(() => armar('rearmado por ' + path.basename(f)), 150); }); }
+  catch (e) { return setTimeout(() => vigilar(f), 1000); }
+  w.on('error', () => { try { w.close(); } catch (e) {} setTimeout(() => vigilar(f), 500); });
+}
+FUENTES.forEach((f) => { if (fs.existsSync(f)) vigilar(f); });
 
 const servidor = http.createServer((req, res) => {
   const partes = req.url.split('?');
