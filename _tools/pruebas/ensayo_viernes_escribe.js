@@ -114,14 +114,21 @@ async function escribir(w) {
     window.__toasts=[]; window.__confirms=[]; window.confirm=function(m){window.__confirms.push(String(m).slice(0,300));return true;}; window.alert=function(m){window.__confirms.push('ALERT '+String(m).slice(0,300));};
     try{ Object.defineProperty(window.navigator,'standalone',{get:function(){return true;}}); }catch(e){}` + sbses(process.env.SBSES, USU, ESCRIBE));
 
-  /* TODA la base pasa por acá: nada que escriba llega a la red. */
+  /* (11/12) NADA sale a la red de la base ni de Apps Script: lo que no es una RPC (Auth, funciones, storage, tablas,
+     script.google.com) se corta acá y se cuenta. Las RPC, lecturas incluidas y desde la primera, van TODAS al seco,
+     que es UNA transacción que termina en RAISE: no queda nada escrito ni encolado (pg_net se deshace con ella). */
+  est.afuera = [];
+  await ctx.route((u) => /supabase\.co\/(auth|functions|storage|realtime)\/v1\/|supabase\.co\/rest\/v1\/(?!rpc\/)|script\.google(usercontent)?\.com/.test(String(u)), (r) => {
+    est.afuera.push(r.request().method() + ' ' + r.request().url().replace(/[?#].*/, '').slice(0, 100));
+    return r.abort();
+  });
+  /* TODA la base pasa por acá: nada llega a la red. */
   await ctx.route(/\/rest\/v1\/rpc\/([a-z0-9_]+)/, async (r) => {
     const n = /\/rest\/v1\/rpc\/([a-z0-9_]+)/.exec(r.request().url())[1];
     let args = {}; try { args = JSON.parse(r.request().postData() || '{}'); } catch (e) {}
     est.vuelo++;
     try {
       if (r.request().method() !== 'POST' || esLectura(n)) {
-        if (!est.escr.length) { const res = await r.fetch(); const body = await res.body(); return r.fulfill({ response: res, body }); }
         const k = n + '|' + JSON.stringify(args);
         if (!est.lect.has(k)) est.lect.set(k, { usu: USU, rpc: n, args });
         const c = await leerTodo([k]);
@@ -356,6 +363,9 @@ async function escribir(w) {
   console.log('  confirmaciones que vio Lucas: ' + JSON.stringify(await pg.evaluate(() => window.__confirms)).slice(0, 1500));
   if (process.env.JSON) fs.writeFileSync(process.env.JSON, JSON.stringify({ recorrido, trabado: est.trab, escrituras: est.escr, fallidas: est.fallidas, difs, negs, cuadre, hallazgos, A: { oc: A.oc.length, sb: A.sb, pc: A.pc }, D: { oc: D.oc, sb: D.sb, pc: D.pc, mv: D.mv } }, null, 1));
   console.log('\n' + ok + ' ok · ' + mal + ' mal');
+  const af = [...new Set(est.afuera)];
+  console.log('\n=== Fuera de la transacción: ' + est.afuera.length + ' pedidos cortados (ninguno llegó) ===');
+  af.slice(0, 20).forEach((x) => console.log('  cortado ' + x));
   await br.close();
   process.exit(mal ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(2); });

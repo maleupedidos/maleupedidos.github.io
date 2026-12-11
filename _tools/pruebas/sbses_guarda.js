@@ -21,7 +21,7 @@ function sbses(archivo, usuario, deja) {
   const j = JSON.parse(require('fs').readFileSync(archivo, 'utf8'));
   const g = { u: usuario || j.usuario || '', url: j.url || SB_URL, key: j.key || SB_PUB,
     access: j.access_token || j.access, refresh: j.refresh_token || j.refresh,
-    hasta: Date.now() + 50 * 60e3, modo: 'si', todos: true };
+    hasta: Number(j.hasta) || Date.now() + 50 * 60e3, modo: 'si', todos: true };
   return `;try{localStorage.setItem('mc_sbses',${JSON.stringify(JSON.stringify(g))});}catch(e){}`
     + `;(function(){var f=window.fetch;window.__bloqueados=[];window.fetch=function(u,x){var s=String(u&&u.url||u),m=String((x&&x.method)||(u&&u.method)||'GET').toUpperCase();
       if(m!=='GET'&&m!=='HEAD'){var r=/\\/rest\\/v1\\/rpc\\/([a-z0-9_]+)/.exec(s);
